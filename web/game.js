@@ -111,6 +111,15 @@ const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
 const DRUM_Z = BASE_H + 1.0, DRUM_X = 0.1;                 // drum axis height and offset toward the kite [m]
 const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
 drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // cylinder axis = its local y = crosswind
+// spin marks, children of the drum so they turn with it: a dark and an orange stripe along the
+// drum, on opposite sides (the flange faces are hidden behind the gearboxes)
+{
+  const stripe = (angle, color) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.02, DRUM_LEN, 0.1), new THREE.MeshLambertMaterial({ color }));
+    m.position.set((DRUM_R + 0.005) * Math.cos(angle), 0, (DRUM_R + 0.005) * Math.sin(angle)); m.rotation.y = -angle; drum.add(m);
+  };
+  stripe(0, 0x404850); stripe(Math.PI, 0xff6a1a);
+}
 // drive train after the GS2 photos: at each drum end a flange, a bearing pedestal, a gearbox
 // and a motor on its stand
 {
@@ -996,6 +1005,7 @@ function frame(now) {
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
   updateWindsock();
+  drum.rotation.y += o.vWinch / DRUM_R * stepped;   // rim speed = tether speed; stepped is 0 when paused; + = reel-out, top toward the kite
 
   // trail
   const tr = trailGeom.attributes.position.array;
