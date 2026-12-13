@@ -69,11 +69,67 @@ const grid = new THREE.GridHelper(2000, 80, 0x557a40, 0x5f8848);
 grid.rotation.x = Math.PI / 2; grid.position.z = 0.05;
 scene.add(grid);
 
-// ground station
-const gs = new THREE.Mesh(new THREE.BoxGeometry(4, 2.5, 2.2), new THREE.MeshLambertMaterial({ color: 0xd0d4d8 }));
-gs.position.set(0, 0, 1.1); scene.add(gs);
-const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.6, 24), new THREE.MeshLambertMaterial({ color: 0x404850 }));
-drum.position.set(0, 0, 2.6); scene.add(drum);
+// ground station, after Kitepower's GS2 (photos in _dev/references): a base frame and a
+// tarp housing, open on the kite side (+x) around the drum. One group, so it can swivel.
+// Sizes are guesses from the photos until we have the real numbers.
+const GS_LEN = 6.0, GS_WID = 2.6, BASE_H = 0.3;              // base frame [m]: along the drum axis (y), across (x), height
+const HOUSE_LEN = 4.6, HOUSE_WID = 2.4, HOUSE_H = 2.2;       // tarp housing [m]
+const HOUSE_WALL_H = 1.4, HOUSE_CHAMF = 0.9, HOUSE_OPEN = 2.6;   // kite-side wall height, slope depth, window length [m]
+const TARP_COLOR = 0x1f4fbf, TARP_EDGE = 0x0d2458;           // tarp blue
+const TARP_OPACITY = 0.3;                                    // tuning knob: lower shows the drum better from upwind
+const DRUM_R = 0.5, DRUM_LEN = 1.8;                          // drum [m]
+const groundStation = new THREE.Group(); scene.add(groundStation);
+const gsBase = new THREE.Mesh(new THREE.BoxGeometry(GS_WID, GS_LEN, BASE_H), new THREE.MeshLambertMaterial({ color: 0x234a9a }));
+gsBase.position.z = BASE_H / 2; groundStation.add(gsBase);
+const tarpMat = new THREE.MeshLambertMaterial({ color: TARP_COLOR, transparent: true, opacity: TARP_OPACITY, side: THREE.DoubleSide, depthWrite: false });
+const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
+{
+  const z0 = BASE_H, T = 0.04, L2 = HOUSE_LEN / 2, O2 = HOUSE_OPEN / 2;
+  // cross-section (x, z), the same along the drum axis: upwind wall full height, kite side up to the slope
+  const xs = [[-HOUSE_WID / 2, 0], [HOUSE_WID / 2, 0], [HOUSE_WID / 2, HOUSE_WALL_H], [HOUSE_WID / 2 - HOUSE_CHAMF, HOUSE_H], [-HOUSE_WID / 2, HOUSE_H]];
+  const P = (c, y) => new THREE.Vector3(c[0], y, z0 + c[1]);
+  const edge = (a, b) => groundStation.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), tarpEdgeMat));
+  const strip = (a, b, y0, y1) => {                          // a tarp panel between two cross-section corners
+    const w = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, T), tarpMat);
+    m.position.set((a[0] + b[0]) / 2, (y0 + y1) / 2, z0 + (a[1] + b[1]) / 2);
+    m.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    groundStation.add(m);
+  };
+  const endShape = new THREE.Shape(xs.map(([x, z]) => new THREE.Vector2(x, z)));
+  for (const y of [-L2, L2]) {                               // end panels: the cross-section, stood up
+    const e = new THREE.Mesh(new THREE.ShapeGeometry(endShape), tarpMat);
+    e.rotation.x = Math.PI / 2; e.position.set(0, y, z0); groundStation.add(e);
+    xs.forEach((c, i) => edge(P(c, y), P(xs[(i + 1) % xs.length], y)));
+  }
+  strip(xs[4], xs[0], -L2, L2);                              // upwind wall
+  strip(xs[3], xs[4], -L2, L2);                              // roof
+  for (const [y0, y1] of [[-L2, -O2], [O2, L2]]) { strip(xs[1], xs[2], y0, y1); strip(xs[2], xs[3], y0, y1); }   // kite side, beside the window
+  for (const i of [0, 2, 3, 4]) edge(P(xs[i], -L2), P(xs[i], L2));
+  for (const y of [-O2, O2]) { edge(P(xs[1], y), P(xs[2], y)); edge(P(xs[2], y), P(xs[3], y)); }
+}
+const DRUM_Z = BASE_H + 1.0, DRUM_X = 0.1;                 // drum axis height and offset toward the kite [m]
+const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
+drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // cylinder axis = its local y = crosswind
+// drive train after the GS2 photos: at each drum end a flange, a bearing pedestal, a gearbox
+// and a motor on its stand
+{
+  const blue = new THREE.MeshLambertMaterial({ color: 0x2f5fd0 }), dark = new THREE.MeshLambertMaterial({ color: 0x1b3c8c });
+  const box = (sx, sy, sz, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
+  const cyl = (r, len, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
+  const MOTOR_R = 0.28, MOTOR_LEN = 0.7, MOTOR_Z = BASE_H + 0.75, GAP = 0.65;   // motor [m]; GAP: flange to motor
+  const yOut = DRUM_LEN / 2 + GAP + MOTOR_LEN;            // drum centre to the outer end of a motor
+  box(0.9, 2 * yOut, 0.25, DRUM_X - 0.1, 0, BASE_H + 0.125, dark);                // subframe under the drive train
+  for (const s of [-1, 1]) {
+    const yEnd = s * DRUM_LEN / 2, yMotor = yEnd + s * (GAP + MOTOR_LEN / 2);
+    cyl(DRUM_R + 0.12, 0.05, DRUM_X, yEnd, DRUM_Z, blue);                         // flange
+    box(0.5, 0.2, DRUM_Z - BASE_H - 0.25, DRUM_X, yEnd + s * 0.15, (DRUM_Z + BASE_H + 0.25) / 2, blue);   // bearing pedestal
+    box(0.5, 0.4, 0.6, DRUM_X, yEnd + s * 0.45, DRUM_Z - 0.1, blue);              // gearbox
+    cyl(MOTOR_R, MOTOR_LEN, DRUM_X - 0.1, yMotor, MOTOR_Z, blue);                 // motor
+    box(0.6, MOTOR_LEN * 0.8, MOTOR_Z - MOTOR_R - BASE_H - 0.25, DRUM_X - 0.1, yMotor, (MOTOR_Z - MOTOR_R + BASE_H + 0.25) / 2, dark);   // motor stand
+  }
+}
+
 // windsock ahead-left of the pilot, in the default view: points downwind (+x), droops in light wind
 const SOCK_POLE = 6, SOCK_LEN = 2.6, SOCK_FULL_WIND = 8;   // [m], [m], [m/s] fully stretched
 const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, SOCK_POLE, 8), new THREE.MeshLambertMaterial({ color: 0xb8bec4 }));
