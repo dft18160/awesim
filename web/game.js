@@ -149,7 +149,64 @@ function updateDrum(o, dt) {
   wound.visible = b.width > 0.005;
   wound.scale.y = Math.max(b.width, 0.001); wound.position.y = -DRUM_LEN / 2 + b.width / 2;
   turnTex.repeat.set(1, b.width / DATA.tether.diameter);   // one texture repeat per turn
+  runner.position.y = b.edgeY;
+  const dp = drumPiece.geometry.attributes.position;
+  dp.setXYZ(0, DRUM_X, b.edgeY, DRUM_Z - b.rTurn);                 // off the drum's underside
+  dp.setXYZ(1, SHEAVE_X, b.edgeY, SHEAVE_Z - SHEAVE_R);            // under the sheave
+  dp.setXYZ(2, SHEAVE_X + SHEAVE_R, b.edgeY, SHEAVE_Z);            // round its far side
+  dp.setXYZ(3, GUIDE_X, b.edgeY, GUIDE_Z);                         // through the guide rollers
+  drumPiece.geometry.attributes.position.needsUpdate = true;
   drum.rotation.y -= o.vWinch / b.rTurn * dt;   // rim speed = tether speed (one layer: fixed radius); dt = stepped, 0 when paused; the tether leaves from the BOTTOM (GS2), so on reel-out the bottom moves toward the kite: - about +y
+}
+
+// level-wind runner (GS2 photo 4): a carriage sliding on a square beam low on the kite side, a forked
+// arm holding the sheave close under the drum, and a bracket with two guide rollers out toward the kite.
+// It sits at the wound band's edge, where the next turn goes. Tether path: drum underside -> under the
+// sheave -> up through the guide rollers -> kite. Drawn only: the physics anchor stays at the origin.
+const RUNNER_X = DRUM_X + DRUM_R + 0.18, RAIL_Z = BASE_H + 0.32;  // [m] beam position (kite side, low)
+const SHEAVE_R = 0.2, SHEAVE_X = RUNNER_X, SHEAVE_Z = DRUM_Z - DRUM_R + 0.02;   // [m] sheave, close under the drum's front
+const GUIDE_X = RUNNER_X + 0.24, GUIDE_Z = SHEAVE_Z + 0.2;       // [m] guide rollers, out and up toward the kite
+const runner = new THREE.Group(); groundStation.add(runner);
+{
+  const blue = new THREE.MeshLambertMaterial({ color: 0x2f5fd0 }), dark = new THREE.MeshLambertMaterial({ color: 0x1b3c8c });
+  const black = new THREE.MeshLambertMaterial({ color: 0x151515 }), rubber = new THREE.MeshLambertMaterial({ color: 0x2a2a2a });
+  const steel = new THREE.MeshLambertMaterial({ color: 0xb8bec4 }), white = new THREE.MeshLambertMaterial({ color: 0xeeeeee });
+  const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
+  const bar = (parent, x0, z0, x1, z1, w, t, mat) => {             // a flat plate/bar between two points in the x-z plane
+    const m = add(parent, new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), t, w), mat, (x0 + x1) / 2, 0, (z0 + z1) / 2);
+    m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); return m;
+  };
+  // the beam it slides on, with an end bracket at each end
+  add(groundStation, new THREE.BoxGeometry(0.14, DRUM_LEN + 0.3, 0.14), blue, RUNNER_X, 0, RAIL_Z);
+  for (const s of [-1, 1]) add(groundStation, new THREE.BoxGeometry(0.2, 0.06, RAIL_Z - BASE_H + 0.07), dark, RUNNER_X, s * (DRUM_LEN / 2 + 0.12), (RAIL_Z + BASE_H) / 2 + 0.035);
+  // carriage around the beam, with dark slide pads
+  add(runner, new THREE.BoxGeometry(0.24, 0.3, 0.22), blue, 0, 0, RAIL_Z);
+  for (const s of [-1, 1]) add(runner, new THREE.BoxGeometry(0.25, 0.04, 0.23), dark, 0, s * 0.15, RAIL_Z);
+  // forked arm: two side plates from the carriage up to the sheave axle
+  const sx = SHEAVE_X - RUNNER_X;
+  for (const s of [-1, 1]) {
+    const plate = bar(runner, 0, RAIL_Z + 0.08, sx, SHEAVE_Z, 0.07, 0.015, blue); plate.position.y = s * 0.05;
+  }
+  // sheave: black disc, lighter grooved rim, steel hub, blue guard over a quarter of its face
+  add(runner, new THREE.CylinderGeometry(SHEAVE_R, SHEAVE_R, 0.06, 32), black, sx, 0, SHEAVE_Z);
+  const rim = add(runner, new THREE.TorusGeometry(SHEAVE_R - 0.01, 0.018, 8, 32), rubber, sx, 0, SHEAVE_Z); rim.rotation.x = Math.PI / 2;
+  add(runner, new THREE.CylinderGeometry(0.045, 0.045, 0.14, 16), steel, sx, 0, SHEAVE_Z);
+  const guard = add(runner, new THREE.CylinderGeometry(SHEAVE_R + 0.02, SHEAVE_R + 0.02, 0.012, 24, 1, false, 0, Math.PI / 2), blue, sx, -0.045, SHEAVE_Z);
+  guard.rotation.y = Math.PI / 4;
+  // bracket from the sheave axle out to the guide rollers, with two rubber rollers and a sensor box
+  const gx = GUIDE_X - RUNNER_X;
+  for (const s of [-1, 1]) { const p = bar(runner, sx, SHEAVE_Z, gx, GUIDE_Z, 0.04, 0.012, blue); p.position.y = s * 0.05; }
+  for (const dz of [-0.033, 0.033]) add(runner, new THREE.CylinderGeometry(0.028, 0.028, 0.085, 16), rubber, gx, 0, GUIDE_Z + dz);
+  add(runner, new THREE.BoxGeometry(0.06, 0.07, 0.05), white, gx - 0.08, 0.08, GUIDE_Z + 0.05);   // sensor box
+  const enc = add(runner, new THREE.CylinderGeometry(0.035, 0.035, 0.12, 12), steel, sx, -0.11, SHEAVE_Z);   // encoder on the axle
+  runner.position.x = RUNNER_X;
+}
+const drumPiece = new THREE.Line(new THREE.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: 0x222222 }));   // same colour as tetherMat (defined further down)
+drumPiece.frustumCulled = false; groundStation.add(drumPiece);
+// the guide rollers, in world coordinates: where the drawn flying tether starts instead of the origin
+function tetherExit(L) {
+  const v = groundStation.localToWorld(new THREE.Vector3(GUIDE_X, woundBand(L).edgeY, GUIDE_Z));
+  return [v.x, v.y, v.z];
 }
 
 // drive train after the GS2 photos: at each drum end a flange, a bearing pedestal, a gearbox
@@ -1032,7 +1089,8 @@ function frame(now) {
 
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;
-  drawTether(tether, j === null ? sim.nodes : sim.nodes.slice(0, j + 1));
+  const drumNodes = j === null ? sim.nodes : sim.nodes.slice(0, j + 1);
+  drawTether(tether, drumNodes.length ? [tetherExit(o.L), ...drumNodes.slice(1)] : drumNodes);   // drawn from the guide rollers, not the origin
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
