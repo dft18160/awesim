@@ -1460,17 +1460,22 @@ function winchBar(o) {
          `<u style="left:${at(0)}%;opacity:0.5"></u><u style="left:${at(DATA.winch.speed_max)}%;background:#ff8a5c"></u></span>`;
 }
 // depower (power-tape length): powered on the left; marks at the optimum's
-// reel-out and reel-in settings at the set wind
+// reel-out (solid, green) and reel-in (hollow, blue) settings at the set wind
 function depowerBar(o) {
   const [lo, hi] = DATA.controls.depower_range, at = (u) => 100 * Math.min(Math.max((u - lo) / (hi - lo), 0), 1);
   const p = sim.cmd.pump;
   return `<span class="bar wide"><i style="left:0;width:${at(o.up)}%;background:#c9a2ff"></i>` +
-         `<u style="left:${at(p.upOut)}%;background:#5ccf7f"></u><u style="left:${at(p.upIn)}%;background:#5aa0ff"></u></span>`;
+         `<u style="left:${at(p.upOut)}%;background:#5ccf7f"></u>` +
+         `<u style="left:${at(p.upIn)}%;width:6px;margin-left:-3px;background:none;border:2px solid #5aa0ff;box-sizing:border-box"></u></span>`;
 }
+// marks at 80 % and 100 % of the rating, and a "!" above it, so the warning
+// does not rest on the colour alone
 function tensionBar(T) {
   const Tmax = DATA.tether.force_max, hi = 1.25 * Tmax, f = Math.min(Math.max(T, 0) / hi, 1);
   const col = T > Tmax ? "#ff6b6b" : T > 0.8 * Tmax ? "#ffb347" : "#6fc2ff";
-  return `<span class="bar wide"><i style="left:0;width:${f * 100}%;background:${col}"></i><u style="left:${100 / 1.25}%"></u></span>`;
+  return `<span class="bar wide"><i style="left:0;width:${f * 100}%;background:${col}"></i>` +
+         `<u style="left:${80 / 1.25}%;opacity:0.5"></u><u style="left:${100 / 1.25}%"></u></span>` +
+         (T > Tmax ? ` <b class="bad">!</b>` : "");
 }
 // The phase pill: what to fly now; chasing the optimum, a countdown to the
 // recommended switch so the pilot can start changing the trajectory.
@@ -1499,9 +1504,9 @@ function updatePhase(o) {
     cls = "soon"; html = `Reel-out in ${Math.max((o.L - lIn) / Math.max(-o.vWinch, 0.3), 0).toFixed(0)} s <small>· get ready to dive into figure-eights, then release Space</small>`;
   } else if (!easy && !PLANE && ph === "in" && o.up < pump.upIn - DEPOWER_TOL) {
     // Hard: the depower is the pilot's; point at the optimum's setting
-    cls = "soon"; html = `REEL-IN <small>· depower (↓) to the blue mark, ${pump.upIn.toFixed(2)} m</small>`;
+    cls = "soon"; html = `REEL-IN <small>· depower (↓) to the hollow mark, ${pump.upIn.toFixed(2)} m</small>`;
   } else if (!easy && !PLANE && ph === "out" && o.up > pump.upOut + DEPOWER_TOL) {
-    cls = "soon"; html = `REEL-OUT <small>· power up (↑) to the green mark, ${pump.upOut.toFixed(2)} m</small>`;
+    cls = "soon"; html = `REEL-OUT <small>· power up (↑) to the solid mark, ${pump.upOut.toFixed(2)} m</small>`;
   }
   phaseEl.className = cls;
   phaseEl.innerHTML = html;
@@ -1524,7 +1529,7 @@ function tetherLine(o) {
   let note;
   if (runLength > 0) {
     const inSpan = o.L >= lIn - 1 && o.L <= lOut + 1;
-    note = `<span style="color:${inSpan ? "#ffe27a" : "#ffb347"}">${SPAN} ${lIn.toFixed(0)}–${lOut.toFixed(0)} m</span>`;
+    note = `<span style="color:${inSpan ? "#ffe27a" : "#ffb347"}">${SPAN} ${lIn.toFixed(0)}–${lOut.toFixed(0)} m${inSpan ? "" : " (outside)"}</span>`;
   } else note = `<span class="dim">of ${o.Lmax.toFixed(0)} m</span>`;
   return row("tether", `${strokeBar(o)} ${o.L.toFixed(0)} m ${note}`);
 }
