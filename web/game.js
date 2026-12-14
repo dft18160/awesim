@@ -149,7 +149,7 @@ function updateDrum(o, dt) {
   wound.visible = b.width > 0.005;
   wound.scale.y = Math.max(b.width, 0.001); wound.position.y = -DRUM_LEN / 2 + b.width / 2;
   turnTex.repeat.set(1, b.width / DATA.tether.diameter);   // one texture repeat per turn
-  drum.rotation.y += o.vWinch / b.rTurn * dt;   // rim speed = tether speed (one layer: fixed radius); dt = stepped, 0 when paused; + = reel-out, top toward the kite
+  drum.rotation.y -= o.vWinch / b.rTurn * dt;   // rim speed = tether speed (one layer: fixed radius); dt = stepped, 0 when paused; the tether leaves from the BOTTOM (GS2), so on reel-out the bottom moves toward the kite: - about +y
 }
 
 // drive train after the GS2 photos: at each drum end a flange, a bearing pedestal, a gearbox
