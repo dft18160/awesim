@@ -9,8 +9,7 @@
     --font-mono: ui-monospace, Consolas, monospace;
     --font-ui: system-ui, sans-serif;
     --sky: #9cc4e4;
-    --panel-bg: rgba(10,20,30,0.72);
-    --panel-bg-light: rgba(10,20,30,0.6);
+    --panel-bg: rgba(10,20,30,0.85);           /* 0.85: all text colours at least 4.5:1 over the sky (07 step 4b) */
     --panel-bg-strong: rgba(10,20,30,0.85);
     --overlay-bg: rgba(8,16,26,0.55);
     --overlay-bg-light: rgba(8,16,26,0.45);
@@ -30,9 +29,9 @@
     --dim: #8ea4b6;
     --white: #fff;
     --accent: #6fc2ff;
-    --out: rgba(46,150,80,0.92);
+    --out: rgba(30,120,60,0.95);               /* darker green and orange: white text at least 4.5:1 (07 step 4b) */
     --in: rgba(40,110,200,0.92);
-    --soon: rgba(220,140,20,0.95);
+    --soon: rgba(170,95,0,0.95);
     --ok: #8fe38f;
     --warn: #ffb347;
     --bad: #ff6b6b;
@@ -48,11 +47,13 @@
   #phase.out { background: var(--out); }
   #phase.in { background: var(--in); }
   #phase.soon { background: var(--soon); animation: pulse 0.8s ease-in-out infinite alternate; }
-  #phase small { font-weight: 400; opacity: 0.9; }
+  #phase small { font-weight: 400; }
   @keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }
   #status { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); font: 600 22px var(--font-ui);
-            color: var(--white); text-shadow: 0 1px 4px #000; pointer-events: none; text-align: center; }
-  #help { position: absolute; bottom: 10px; left: 10px; background: var(--panel-bg-light); color: var(--text-help); padding: 8px 12px;
+            color: var(--white); background: var(--panel-bg-strong); padding: 6px 14px; border-radius: 8px;
+            pointer-events: none; text-align: center; }
+  #status:empty { display: none; }   /* the dark backing only when there is a message */
+  #help { position: absolute; bottom: 10px; left: 10px; background: var(--panel-bg); color: var(--text-help); padding: 8px 12px;
           border-radius: 8px; font: 15px var(--font-ui); line-height: 1.5; pointer-events: none; }
   .bar { display: inline-block; width: 120px; height: 9px; background: var(--bar-bg); position: relative; vertical-align: middle; border-radius: 3px; }
   .bar > i { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
