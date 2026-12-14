@@ -89,9 +89,13 @@
   .dim { color: var(--dim); }
   #details { position: absolute; top: 10px; right: 10px; background: var(--panel-bg); color: var(--text); padding: 10px 12px;
              border-radius: 8px; font-size: 12px; line-height: 1.45; pointer-events: none; white-space: pre; }
-  #winchplot { position: absolute; bottom: 96px; right: 10px; background: var(--panel-bg); color: var(--text); padding: 8px 10px;
+  #hud-more { pointer-events: auto; margin-top: 6px; padding: 2px 8px; font: 12px var(--font-ui); color: var(--muted);
+              background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 4px; cursor: pointer; }
+  #hud-more:hover { color: var(--text); border-color: var(--accent); }
+  #plots { position: absolute; bottom: 96px; right: 10px; display: flex; gap: 10px; align-items: flex-end; pointer-events: none; }
+  #winchplot { background: var(--panel-bg); color: var(--text); padding: 8px 10px;
                border-radius: 8px; font-size: 12px; line-height: 1.5; pointer-events: none; }
-  #powerplot { position: absolute; bottom: 96px; right: 10px; background: var(--panel-bg); color: var(--text); padding: 8px 10px;
+  #powerplot { background: var(--panel-bg); color: var(--text); padding: 8px 10px;
                border-radius: 8px; font-size: 12px; line-height: 1.5; pointer-events: none; }
   #powerplot svg text { fill: var(--muted); font: 10px var(--font-ui); }
   #winchplot svg text { fill: var(--muted); font: 10px var(--font-ui); }
@@ -107,7 +111,7 @@
 </style>
 </head>
 <body>
-<div id="hud"></div>
+<div id="hud"><div id="hud-lines"></div><button id="hud-more" tabindex="-1"></button></div>
 <div id="phase"></div>
 <div id="status"></div>
 <div id="menu" style="display:none"><div class="card">
@@ -129,8 +133,7 @@
   <div class="note">Steer with ←/→ or A/D. Fly figure-eights across the wind while reeling out, then climb toward the zenith and hold Space to reel in. Paid out to its full length, the tether snaps at the drum. Score: the net energy of complete pumping cycles (at least 50 m stroke, tether reeled back in). In Hard, three strikes (overload or drum overspeed) end the run; Easy only warns of overloads. Esc returns here.</div>
 </div></div>
 <div id="details" style="display:none"></div>
-<div id="winchplot" style="display:none"></div>
-<div id="powerplot" style="display:none"></div>
+<div id="plots"><div id="powerplot" style="display:none"></div><div id="winchplot" style="display:none"></div></div>
 <div id="toast"></div>
 <div id="results" style="display:none"></div>
 <div id="help">

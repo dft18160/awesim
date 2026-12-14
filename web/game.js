@@ -746,6 +746,7 @@ window.addEventListener("keydown", (e) => {
     case "e": powerOn = !powerOn; break;
     case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on: AWETrim's optimal cycle, restarted with each reel-out" : "Ghost off", 3); break;
     case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1; break;   // view 1 -> view 2 -> off -> view 1
+    case "l": setLayer(infoLayer % 3 + 1); toast(`Info layer ${infoLayer} of 3`, 1.5); break;
     case "h": helpVisible = !helpVisible; document.getElementById("help").style.display = helpVisible ? "" : "none"; break;
   }
 });
@@ -801,9 +802,30 @@ const STRIKES_MAX = 3, OVERLOAD_STRIKE_TIME = 0.3, OVERSPEED_STRIKE_TIME = 2;   
 const OVERLOAD_TRIP = 1.1;                                                     // x the tether rating
 // Easy is for learning the cycle: overloads only warn there (strikes in Hard).
 let runLength = 300;                                   // [s]; 0 = free flight
-let detailsOn = false;
+// Information layers: 1 = the essentials, 2 = the whole HUD, 3 = also the
+// details and both plots. L or the HUD's button cycles them; remembered.
+const LAYER_KEY = "awesim-layer";
+let infoLayer = 1;
+try { const v = +localStorage.getItem(LAYER_KEY); if (v >= 1 && v <= 3) infoLayer = v; } catch (e) { /* storage off */ }
+const layerBtn = document.getElementById("hud-more");
+layerBtn.textContent = infoLayer < 3 ? "more (L)" : "less (L)";
+layerBtn.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
+layerBtn.addEventListener("click", () => setLayer(infoLayer % 3 + 1));
+function setLayer(n) {
+  // details and plots open on entering layer 3 and close on leaving it;
+  // between 1 and 2, Tab, F and E stay as the player set them
+  if ((n >= 3) !== (infoLayer >= 3)) {
+    detailsOn = plotOn = powerOn = n >= 3;
+    details.style.display = detailsOn ? "" : "none";
+  }
+  infoLayer = n;
+  try { localStorage.setItem(LAYER_KEY, String(n)); } catch (e) { /* storage off */ }
+  layerBtn.textContent = n < 3 ? "more (L)" : "less (L)";
+}
+let detailsOn = infoLayer >= 3;
 const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0 };
 const details = document.getElementById("details"), toastEl = document.getElementById("toast"), results = document.getElementById("results");
+details.style.display = detailsOn ? "" : "none";
 let toastTimer = null;
 function toast(html, seconds = 6) {
   toastEl.innerHTML = html; toastEl.style.opacity = 1;
@@ -1281,7 +1303,7 @@ function frame(now) {
 // optimum's mean operating points (rings), and the drum's recent path with the
 // operating point now. F hides it, V switches the reel-in strategy.
 const plotEl = document.getElementById("winchplot");
-let plotOn = false;                                   // the winch plot: off by default (F)
+let plotOn = infoLayer >= 3;                          // the winch plot: F, or info layer 3
 const PLOT_TRAIL_TIME = 20, PLOT_TRAIL_DT = 0.1;       // [s] path shown, [s] between its points
 const plotTrail = [];
 let plotTrailT = -Infinity;
@@ -1347,7 +1369,7 @@ function updateWinchPlot(o) {
 // behind it, faint. Lines: the cycle's net mean so far (solid) and AWETrim's
 // optimum at the wind (dashed). E hides it.
 const powerEl = document.getElementById("powerplot");
-let powerOn = true;
+let powerOn = infoLayer >= 3;                         // E, or info layer 3
 const POWER_DT = 0.1;                                  // [s] between trace points
 let powerCur = [], powerPrev = [], powerRef = null, powerT0 = null, powerLastT = -Infinity;
 let powerInAt = null, powerPrevInAt = null, powerPrevMean = null;
@@ -1412,7 +1434,7 @@ function updatePowerPlot(o) {
 }
 
 // ---------------- HUD ----------------
-const hud = document.getElementById("hud"), status = document.getElementById("status");
+const hud = document.getElementById("hud-lines"), status = document.getElementById("status");
 function bar(x, lo, hi, centred) {
   const f = Math.min(Math.max((x - lo) / (hi - lo), 0), 1);
   const style = centred ? `left:${Math.min(f, 0.5) * 100}%;width:${Math.abs(f - 0.5) * 100}%` : `left:0;width:${f * 100}%`;
@@ -1503,25 +1525,28 @@ function updateHud(o) {
   const clock = runLength > 0 ? `⏱ ${fmtTime(runLength - o.t)}` : "free flight";
   const cycAvg = cy.open ? (o.energy - cy.eStart) / Math.max(o.t - cy.tStart, 1e-6) : null;
   const atLimit = o.vWinch >= DATA.winch.speed_max - 0.05;
+  // layer 1: the essentials (Hard adds the depower, the pilot's job there); layer 2: the rest
+  const more = infoLayer >= 2;
   const lines = [
-    `<b>${mode.toUpperCase()} · ${phase}</b>   ${clock}`,
+    more ? `<b>${mode.toUpperCase()} · ${phase}</b>   ${clock}` : clock,
     `power    <b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`,
-    `<span class="${o.overload ? "bad" : ""}">tension</span>  ${tensionBar(o.T)} ${(o.T / 1000).toFixed(1)} kN`,
+    `<span class="${o.overload ? "bad" : ""}">tension</span>  ${tensionBar(o.T)}${more ? ` ${(o.T / 1000).toFixed(1)} kN` : ""}`,
   ];
   const spd = o.overspeed ? ` <span class="bad">OVERSPEED</span>` : atLimit ? ` <span class="warn">at limit</span>` : "";
-  lines.push(`winch    ${winchBar(o)} ${o.vWinch >= 0 ? " " : ""}${o.vWinch.toFixed(1)} m/s${spd}`,
-             o.surf ? `surfaces ail ${fmtAil(o.surf[0])}  elev ${(o.surf[1] * 57.3).toFixed(1).padStart(5)}°  rud ${(o.surf[2] * 57.3).toFixed(1).padStart(5)}°   α ${o.alphaDeg.toFixed(1)}°  β ${o.betaDeg.toFixed(1)}°  va ${o.va.toFixed(0)} m/s`
-                    : `depower  ${depowerBar(o)} ${o.up.toFixed(2)} m`,
-             tetherLine(o),
-             `height   ${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`,
-             `wind     <b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`,
-             PLANE ? `turn     ${o.turnRate.toFixed(2)} rad/s` : `steer    ${bar(o.us, c.steering_range[0], c.steering_range[1], true)}`);
+  if (more) lines.push(`winch    ${winchBar(o)} ${o.vWinch >= 0 ? " " : ""}${o.vWinch.toFixed(1)} m/s${spd}`);
+  if (more || !easy)
+    lines.push(o.surf ? `surfaces ail ${fmtAil(o.surf[0])}  elev ${(o.surf[1] * 57.3).toFixed(1).padStart(5)}°  rud ${(o.surf[2] * 57.3).toFixed(1).padStart(5)}°   α ${o.alphaDeg.toFixed(1)}°  β ${o.betaDeg.toFixed(1)}°  va ${o.va.toFixed(0)} m/s`
+                      : `depower  ${depowerBar(o)} ${o.up.toFixed(2)} m`);
+  if (more)
+    lines.push(tetherLine(o),
+               `height   ${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`,
+               `wind     <b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`,
+               PLANE ? `turn     ${o.turnRate.toFixed(2)} rad/s` : `steer    ${bar(o.us, c.steering_range[0], c.steering_range[1], true)}`);
   if (runLength > 0)
     lines.push(`score    <b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`);
   else if (cy.last && cy.last.valid)
     lines.push(`<span class="dim">last cycle ${(cy.last.power / 1000).toFixed(1)} kW${pctOpt(cy.last.power)} (practice, not scored)</span>`);
   if (run.strikes) lines.push(`<span class="bad">strikes  ${"●".repeat(run.strikes)}${"○".repeat(STRIKES_MAX - run.strikes)}</span>`);
-  lines.push(`<span class="dim">Tab: details</span>`);
   hud.innerHTML = lines.join("\n");
 
   if (detailsOn) {
