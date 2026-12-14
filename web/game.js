@@ -1196,7 +1196,7 @@ let insetView = 0;                                                   // index in
 const insetCam = new THREE.PerspectiveCamera(38, INSET_W / INSET_H, 0.05, 500);
 const insetFrame = document.createElement("div");
 insetFrame.style.cssText = `position:absolute; top:${INSET_M}px; right:${INSET_M}px; width:${INSET_W}px; height:${INSET_H}px;
-  border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:11px system-ui,sans-serif; color:#e8f0f6;`;
+  border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:12px system-ui,sans-serif; color:#e8f0f6;`;
 const insetLabel = document.createElement("span");
 insetLabel.style.cssText = "position:absolute; left:6px; top:4px; text-shadow:0 0 3px #000";
 insetFrame.appendChild(insetLabel);
@@ -1526,8 +1526,10 @@ function tetherLine(o) {
     const inSpan = o.L >= lIn - 1 && o.L <= lOut + 1;
     note = `<span style="color:${inSpan ? "#ffe27a" : "#ffb347"}">${SPAN} ${lIn.toFixed(0)}–${lOut.toFixed(0)} m</span>`;
   } else note = `<span class="dim">of ${o.Lmax.toFixed(0)} m</span>`;
-  return `tether   ${strokeBar(o)} ${o.L.toFixed(0)} m ${note}`;
+  return row("tether", `${strokeBar(o)} ${o.L.toFixed(0)} m ${note}`);
 }
+// a HUD line: the label in a fixed-width column (.k), so the values line up in a proportional font
+function row(label, value) { return `<span class="k">${label}</span>${value}`; }
 function updateHud(o) {
   updatePhase(o);
   const c = DATA.controls, easy = mode !== "hard", cy = o.cycle, pump = sim.cmd.pump;
@@ -1539,24 +1541,24 @@ function updateHud(o) {
   const more = infoLayer >= 2;
   const lines = [
     more ? `<b>${mode.toUpperCase()} · ${phase}</b>   ${clock}` : clock,
-    `power    <b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`,
-    `<span class="${o.overload ? "bad" : ""}">tension</span>  ${tensionBar(o.T)}${more ? ` ${(o.T / 1000).toFixed(1)} kN` : ""}`,
+    row("power", `<b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`),
+    row(`<span class="${o.overload ? "bad" : ""}">tension</span>`, `${tensionBar(o.T)}${more ? ` ${(o.T / 1000).toFixed(1)} kN` : ""}`),
   ];
   const spd = o.overspeed ? ` <span class="bad">OVERSPEED</span>` : atLimit ? ` <span class="warn">at limit</span>` : "";
-  if (more) lines.push(`winch    ${winchBar(o)} ${o.vWinch >= 0 ? " " : ""}${o.vWinch.toFixed(1)} m/s${spd}`);
+  if (more) lines.push(row("winch", `${winchBar(o)} ${o.vWinch >= 0 ? " " : ""}${o.vWinch.toFixed(1)} m/s${spd}`));
   if (more || !easy)
-    lines.push(o.surf ? `surfaces ail ${fmtAil(o.surf[0])}  elev ${(o.surf[1] * 57.3).toFixed(1).padStart(5)}°  rud ${(o.surf[2] * 57.3).toFixed(1).padStart(5)}°   α ${o.alphaDeg.toFixed(1)}°  β ${o.betaDeg.toFixed(1)}°  va ${o.va.toFixed(0)} m/s`
-                      : `depower  ${depowerBar(o)} ${o.up.toFixed(2)} m`);
+    lines.push(o.surf ? row("surfaces", `ail ${fmtAil(o.surf[0])}  elev ${(o.surf[1] * 57.3).toFixed(1).padStart(5)}°  rud ${(o.surf[2] * 57.3).toFixed(1).padStart(5)}°   α ${o.alphaDeg.toFixed(1)}°  β ${o.betaDeg.toFixed(1)}°  va ${o.va.toFixed(0)} m/s`)
+                      : row("depower", `${depowerBar(o)} ${o.up.toFixed(2)} m`));
   if (more)
     lines.push(tetherLine(o),
-               `height   ${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`,
-               `wind     <b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`,
-               PLANE ? `turn     ${o.turnRate.toFixed(2)} rad/s` : `steer    ${bar(o.us, c.steering_range[0], c.steering_range[1], true)}`);
+               row("height", `${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`),
+               row("wind", `<b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`),
+               PLANE ? row("turn", `${o.turnRate.toFixed(2)} rad/s`) : row("steer", bar(o.us, c.steering_range[0], c.steering_range[1], true)));
   if (runLength > 0)
-    lines.push(`score    <b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`);
+    lines.push(row("score", `<b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`));
   else if (cy.last && cy.last.valid)
     lines.push(`<span class="dim">last cycle ${(cy.last.power / 1000).toFixed(1)} kW${pctOpt(cy.last.power)} (practice, not scored)</span>`);
-  if (run.strikes) lines.push(`<span class="bad">strikes  ${"●".repeat(run.strikes)}${"○".repeat(STRIKES_MAX - run.strikes)}</span>`);
+  if (run.strikes) lines.push(row(`<span class="bad">strikes</span>`, `<span class="bad">${"●".repeat(run.strikes)}${"○".repeat(STRIKES_MAX - run.strikes)}</span>`));
   hud.innerHTML = lines.join("\n");
 
   if (detailsOn) {
