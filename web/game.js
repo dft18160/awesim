@@ -75,6 +75,7 @@ scene.add(grid);
 const GS_LEN = 6.0, GS_WID = 2.6, BASE_H = 0.3;              // base frame [m]: along the drum axis (y), across (x), height
 const HOUSE_LEN = 4.6, HOUSE_WID = 2.4, HOUSE_H = 2.2;       // tarp housing [m]
 const HOUSE_WALL_H = 1.4, HOUSE_CHAMF = 0.9, HOUSE_OPEN = 2.6;   // kite-side wall height, slope depth, window length [m]
+const TETHER_COLOR = 0x33383d;                                // one tether colour: flying line, drum piece and (shaded) wound turns
 const TARP_COLOR = 0x1f4fbf, TARP_EDGE = 0x0d2458;           // tarp blue
 const TARP_OPACITY = 0.3;                                    // tuning knob: lower shows the drum better from upwind
 const DRUM_R = 0.5, DRUM_LEN = 1.8;                          // drum [m]
@@ -121,7 +122,7 @@ const BAND_T = 0.02;         // [m] shown band thickness (one real layer is d = 
 const turnTex = (() => {
   const c = document.createElement("canvas"); c.width = 4; c.height = 16;
   const g = c.getContext("2d"), grad = g.createLinearGradient(0, 0, 0, 16);
-  grad.addColorStop(0, "#15171a"); grad.addColorStop(0.5, "#5c636b"); grad.addColorStop(1, "#15171a");
+  grad.addColorStop(0, "#1a1d20"); grad.addColorStop(0.5, "#4c535b"); grad.addColorStop(1, "#1a1d20");   // shades around TETHER_COLOR
   g.fillStyle = grad; g.fillRect(0, 0, 4, 16);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -201,7 +202,7 @@ const runner = new THREE.Group(); groundStation.add(runner);
   const enc = add(runner, new THREE.CylinderGeometry(0.035, 0.035, 0.12, 12), steel, sx, -0.11, SHEAVE_Z);   // encoder on the axle
   runner.position.x = RUNNER_X;
 }
-const drumPiece = new THREE.Line(new THREE.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: 0x222222 }));   // same colour as tetherMat (defined further down)
+const drumPiece = new THREE.Line(new THREE.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: TETHER_COLOR }));
 drumPiece.frustumCulled = false; groundStation.add(drumPiece);
 // the guide rollers, in world coordinates: where the drawn flying tether starts instead of the origin
 function tetherExit(L) {
@@ -315,7 +316,7 @@ function updateStreaks(dt) {
 // tether (polyline, sags when slack)
 // After a break: two pieces, the drum's and the one the kite carries off.
 const TETHER_N = 120;   // smooth curve through the physics nodes
-const tetherMat = new THREE.LineBasicMaterial({ color: 0x222222 });
+const tetherMat = new THREE.LineBasicMaterial({ color: TETHER_COLOR });
 function makeTetherLine() {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * TETHER_N), 3));
@@ -644,6 +645,7 @@ window.addEventListener("keydown", (e) => {
     case "f": plotOn = !plotOn; break;
     case "e": powerOn = !powerOn; break;
     case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on: AWETrim's optimal cycle, restarted with each reel-out" : "Ghost off", 3); break;
+    case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1; break;   // view 1 -> view 2 -> off -> view 1
     case "h": helpVisible = !helpVisible; document.getElementById("help").style.display = helpVisible ? "" : "none"; break;
   }
 });
@@ -1051,6 +1053,38 @@ const camPos = new THREE.Vector3(-20, 0, 2), camLook = new THREE.Vector3();
 const basis = new THREE.Matrix4();
 const FRD_TO_SHAPE = new THREE.Quaternion(0, 1, 0, 0);   // pi about y: (x, y, z) -> (-x, y, -z)
 
+// inset view of the ground station (I cycles: view 1 three-quarter -> view 2 inside looking out -> off): the same scene
+// rendered a second time from a fixed camera, into a small framed box in the top-right corner
+const INSET_W = 256, INSET_H = 160, INSET_M = 10;                    // [CSS px] size and margin
+const INSET_VIEWS = [                                                // ground-station frame [m]
+  { name: "drum view 1", pos: new THREE.Vector3(2.6, -2.0, 1.6), at: new THREE.Vector3(DRUM_X + 0.2, -0.1, DRUM_Z - 0.25), fov: 38 },
+  { name: "drum view 2", pos: new THREE.Vector3(-0.95, 0.35, 1.75), at: new THREE.Vector3(3, -0.6, 2.6), fov: 70 },
+];
+let insetView = 0;                                                   // index into INSET_VIEWS, or -1 = off
+const insetCam = new THREE.PerspectiveCamera(38, INSET_W / INSET_H, 0.05, 500);
+const insetFrame = document.createElement("div");
+insetFrame.style.cssText = `position:absolute; top:${INSET_M}px; right:${INSET_M}px; width:${INSET_W}px; height:${INSET_H}px;
+  border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:11px system-ui,sans-serif; color:#e8f0f6;`;
+const insetLabel = document.createElement("span");
+insetLabel.style.cssText = "position:absolute; left:6px; top:4px; text-shadow:0 0 3px #000";
+insetFrame.appendChild(insetLabel);
+document.body.appendChild(insetFrame);
+function renderInset() {
+  const on = insetView >= 0 && !detailsOn;                           // the details panel (Tab) uses the same corner
+  insetFrame.style.display = on ? "" : "none";
+  if (!on) return;
+  const v = INSET_VIEWS[insetView];
+  insetLabel.textContent = `${v.name} · press I to switch`;
+  if (insetCam.fov !== v.fov) { insetCam.fov = v.fov; insetCam.updateProjectionMatrix(); }
+  insetCam.position.copy(groundStation.localToWorld(v.pos.clone()));
+  insetCam.up.set(0, 0, 1); insetCam.lookAt(groundStation.localToWorld(v.at.clone()));
+  const w = window.innerWidth, h = window.innerHeight, x = w - INSET_W - INSET_M, y = h - INSET_H - INSET_M;   // viewport y counts from the bottom
+  renderer.setScissorTest(true);
+  renderer.setViewport(x, y, INSET_W, INSET_H); renderer.setScissor(x, y, INSET_W, INSET_H);
+  renderer.render(scene, insetCam);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   const elapsed = Math.min((now - last) / 1000, 0.1); last = now;
@@ -1137,6 +1171,7 @@ function frame(now) {
   updateWinchPlot(o);
   updatePowerPlot(o);
   renderer.render(scene, camera);
+  renderInset();
 }
 
 // ---------------- winch plot: tension over reel speed ----------------
