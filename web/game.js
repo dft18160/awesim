@@ -111,15 +111,47 @@ const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
 const DRUM_Z = BASE_H + 1.0, DRUM_X = 0.1;                 // drum axis height and offset toward the kite [m]
 const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
 drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // cylinder axis = its local y = crosswind
-// spin marks, children of the drum so they turn with it: a dark and an orange stripe along the
-// drum, on opposite sides (the flange faces are hidden behind the gearboxes)
-{
-  const stripe = (angle, color) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.02, DRUM_LEN, 0.1), new THREE.MeshLambertMaterial({ color }));
-    m.position.set((DRUM_R + 0.005) * Math.cos(angle), 0, (DRUM_R + 0.005) * Math.sin(angle)); m.rotation.y = -angle; drum.add(m);
-  };
-  stripe(0, 0x404850); stripe(Math.PI, 0xff6a1a);
+// wound tether: ONE layer, turns side by side (never stacked), starting at the -y flange. Its
+// width follows the turns on the drum: turns = L_drum / (2 pi r_turn), width = turns * d. The
+// band's edge is where the level-wind runner lays the tether (step 5).
+const TETHER_RESERVE = 25;   // [m] dead turns that always stay on the drum (visual; the physics ends at length_max)
+const BAND_T = 0.02;         // [m] shown band thickness (one real layer is d = 8 mm; a little thicker so it reads)
+// one turn of tether as a texture: dark at the edges, light in the middle (a round rope seen side-on),
+// repeated once per turn along the band so the individual turns show
+const turnTex = (() => {
+  const c = document.createElement("canvas"); c.width = 4; c.height = 16;
+  const g = c.getContext("2d"), grad = g.createLinearGradient(0, 0, 0, 16);
+  grad.addColorStop(0, "#15171a"); grad.addColorStop(0.5, "#5c636b"); grad.addColorStop(1, "#15171a");
+  g.fillStyle = grad; g.fillRect(0, 0, 4, 16);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+})();
+const wound = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), new THREE.MeshLambertMaterial({ map: turnTex }));
+wound.scale.set(DRUM_R + BAND_T, 0.001, DRUM_R + BAND_T); drum.add(wound);
+// spin marks on the outer face of each flange, children of the drum so they turn with it:
+// four radial bars in the ring the gearbox doesn't hide, one orange so the direction reads
+for (const side of [-1, 1]) {
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI / 2, r = DRUM_R - 0.01;   // bar centre radius (the bar spans about 0.38 to 0.60 m)
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.06), new THREE.MeshLambertMaterial({ color: i === 0 ? 0xff6a1a : 0xf0f0f0 }));
+    m.position.set(r * Math.cos(angle), side * (DRUM_LEN / 2 + 0.03), r * Math.sin(angle)); m.rotation.y = -angle; drum.add(m);
+  }
 }
+function woundBand(L) {
+  const d = DATA.tether.diameter, rTurn = DRUM_R + d / 2;          // radius of the tether's centre line on the drum
+  const onDrum = Math.max(DATA.tether.length_max + TETHER_RESERVE - L, 0);
+  const width = Math.min(onDrum / (2 * Math.PI * rTurn) * d, DRUM_LEN);   // clamped: a longer tether would need a wider drum
+  return { rTurn, width, edgeY: -DRUM_LEN / 2 + width };           // edgeY: drum-local, where the next turn goes
+}
+function updateDrum(o, dt) {
+  const b = woundBand(o.L);
+  wound.visible = b.width > 0.005;
+  wound.scale.y = Math.max(b.width, 0.001); wound.position.y = -DRUM_LEN / 2 + b.width / 2;
+  turnTex.repeat.set(1, b.width / DATA.tether.diameter);   // one texture repeat per turn
+  drum.rotation.y += o.vWinch / b.rTurn * dt;   // rim speed = tether speed (one layer: fixed radius); dt = stepped, 0 when paused; + = reel-out, top toward the kite
+}
+
 // drive train after the GS2 photos: at each drum end a flange, a bearing pedestal, a gearbox
 // and a motor on its stand
 {
@@ -1005,7 +1037,7 @@ function frame(now) {
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
   updateWindsock();
-  drum.rotation.y += o.vWinch / DRUM_R * stepped;   // rim speed = tether speed; stepped is 0 when paused; + = reel-out, top toward the kite
+  updateDrum(o, stepped);
 
   // trail
   const tr = trailGeom.attributes.position.array;
