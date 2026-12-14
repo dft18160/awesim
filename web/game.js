@@ -69,15 +69,14 @@ const grid = new THREE.GridHelper(2000, 80, 0x557a40, 0x5f8848);
 grid.rotation.x = Math.PI / 2; grid.position.z = 0.05;
 scene.add(grid);
 
-// ground station, after Kitepower's GS2 (photos in _dev/references): a base frame and a
-// tarp housing, open on the kite side (+x) around the drum. One group, so it can swivel.
-// Sizes are guesses from the photos until we have the real numbers.
+// ground station, after Kitepower's GS2: base frame and tarp housing, open on the kite side (+x).
+// One group, so it can swivel. Sizes are estimates.
 const GS_LEN = 6.0, GS_WID = 2.6, BASE_H = 0.3;              // base frame [m]: along the drum axis (y), across (x), height
 const HOUSE_LEN = 4.6, HOUSE_WID = 2.4, HOUSE_H = 2.2;       // tarp housing [m]
 const HOUSE_WALL_H = 1.4, HOUSE_CHAMF = 0.9, HOUSE_OPEN = 2.6;   // kite-side wall height, slope depth, window length [m]
-const TETHER_COLOR = 0x33383d;                                // one tether colour: flying line, drum piece and (shaded) wound turns
+const TETHER_COLOR = 0x33383d;                                // flying tether, drum piece and wound turns
 const TARP_COLOR = 0x1f4fbf, TARP_EDGE = 0x0d2458;           // tarp blue
-const TARP_OPACITY = 0.3;                                    // tuning knob: lower shows the drum better from upwind
+const TARP_OPACITY = 0.3;                                    // lower = drum easier to see
 const DRUM_R = 0.5, DRUM_LEN = 1.8;                          // drum [m]
 const groundStation = new THREE.Group(); scene.add(groundStation);
 const gsBase = new THREE.Mesh(new THREE.BoxGeometry(GS_WID, GS_LEN, BASE_H), new THREE.MeshLambertMaterial({ color: 0x234a9a }));
@@ -86,11 +85,11 @@ const tarpMat = new THREE.MeshLambertMaterial({ color: TARP_COLOR, transparent: 
 const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
 {
   const z0 = BASE_H, T = 0.04, L2 = HOUSE_LEN / 2, O2 = HOUSE_OPEN / 2;
-  // cross-section (x, z), the same along the drum axis: upwind wall full height, kite side up to the slope
+  // cross-section (x, z): full-height upwind wall, sloped kite side
   const xs = [[-HOUSE_WID / 2, 0], [HOUSE_WID / 2, 0], [HOUSE_WID / 2, HOUSE_WALL_H], [HOUSE_WID / 2 - HOUSE_CHAMF, HOUSE_H], [-HOUSE_WID / 2, HOUSE_H]];
   const P = (c, y) => new THREE.Vector3(c[0], y, z0 + c[1]);
   const edge = (a, b) => groundStation.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), tarpEdgeMat));
-  const strip = (a, b, y0, y1) => {                          // a tarp panel between two cross-section corners
+  const strip = (a, b, y0, y1) => {                          // tarp panel between two corners
     const w = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, T), tarpMat);
     m.position.set((a[0] + b[0]) / 2, (y0 + y1) / 2, z0 + (a[1] + b[1]) / 2);
@@ -98,7 +97,7 @@ const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
     groundStation.add(m);
   };
   const endShape = new THREE.Shape(xs.map(([x, z]) => new THREE.Vector2(x, z)));
-  for (const y of [-L2, L2]) {                               // end panels: the cross-section, stood up
+  for (const y of [-L2, L2]) {                               // end panels
     const e = new THREE.Mesh(new THREE.ShapeGeometry(endShape), tarpMat);
     e.rotation.x = Math.PI / 2; e.position.set(0, y, z0); groundStation.add(e);
     xs.forEach((c, i) => edge(P(c, y), P(xs[(i + 1) % xs.length], y)));
@@ -111,18 +110,16 @@ const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
 }
 const DRUM_Z = BASE_H + 1.0, DRUM_X = 0.1;                 // drum axis height and offset toward the kite [m]
 const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
-drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // cylinder axis = its local y = crosswind
-// wound tether: ONE layer, turns side by side (never stacked), starting at the -y flange. Its
-// width follows the turns on the drum: turns = L_drum / (2 pi r_turn), width = turns * d. The
-// band's edge is where the level-wind runner lays the tether (step 5).
-const TETHER_RESERVE = 25;   // [m] dead turns that always stay on the drum (visual; the physics ends at length_max)
-const BAND_T = 0.02;         // [m] shown band thickness (one real layer is d = 8 mm; a little thicker so it reads)
-// one turn of tether as a texture: dark at the edges, light in the middle (a round rope seen side-on),
-// repeated once per turn along the band so the individual turns show
+drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // axis along y (crosswind)
+// wound tether: one layer, turns side by side from the -y flange.
+// width = turns * d, with turns = L_drum / (2 pi r_turn)
+const TETHER_RESERVE = 25;   // [m] always left on the drum (visual only)
+const BAND_T = 0.02;         // [m] drawn thickness (thicker than d so it shows)
+// texture of one turn (dark edges, light middle), repeated once per turn
 const turnTex = (() => {
   const c = document.createElement("canvas"); c.width = 4; c.height = 16;
   const g = c.getContext("2d"), grad = g.createLinearGradient(0, 0, 0, 16);
-  grad.addColorStop(0, "#1a1d20"); grad.addColorStop(0.5, "#4c535b"); grad.addColorStop(1, "#1a1d20");   // shades around TETHER_COLOR
+  grad.addColorStop(0, "#1a1d20"); grad.addColorStop(0.5, "#4c535b"); grad.addColorStop(1, "#1a1d20");   // shades of TETHER_COLOR
   g.fillStyle = grad; g.fillRect(0, 0, 4, 16);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -130,20 +127,19 @@ const turnTex = (() => {
 })();
 const wound = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), new THREE.MeshLambertMaterial({ map: turnTex }));
 wound.scale.set(DRUM_R + BAND_T, 0.001, DRUM_R + BAND_T); drum.add(wound);
-// spin marks on the outer face of each flange, children of the drum so they turn with it:
-// four radial bars in the ring the gearbox doesn't hide, one orange so the direction reads
+// spin marks on each flange (one orange), children of the drum so they turn with it
 for (const side of [-1, 1]) {
   for (let i = 0; i < 4; i++) {
-    const angle = i * Math.PI / 2, r = DRUM_R - 0.01;   // bar centre radius (the bar spans about 0.38 to 0.60 m)
+    const angle = i * Math.PI / 2, r = DRUM_R - 0.01;   // bar centre radius
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.06), new THREE.MeshLambertMaterial({ color: i === 0 ? 0xff6a1a : 0xf0f0f0 }));
     m.position.set(r * Math.cos(angle), side * (DRUM_LEN / 2 + 0.03), r * Math.sin(angle)); m.rotation.y = -angle; drum.add(m);
   }
 }
 function woundBand(L) {
-  const d = DATA.tether.diameter, rTurn = DRUM_R + d / 2;          // radius of the tether's centre line on the drum
+  const d = DATA.tether.diameter, rTurn = DRUM_R + d / 2;          // tether centre-line radius
   const onDrum = Math.max(DATA.tether.length_max + TETHER_RESERVE - L, 0);
-  const width = Math.min(onDrum / (2 * Math.PI * rTurn) * d, DRUM_LEN);   // clamped: a longer tether would need a wider drum
-  return { rTurn, width, edgeY: -DRUM_LEN / 2 + width };           // edgeY: drum-local, where the next turn goes
+  const width = Math.min(onDrum / (2 * Math.PI * rTurn) * d, DRUM_LEN);   // clamped to the drum length
+  return { rTurn, width, edgeY: -DRUM_LEN / 2 + width };           // edgeY: band edge, drum-local
 }
 function updateDrum(o, dt) {
   const b = woundBand(o.L);
@@ -157,44 +153,42 @@ function updateDrum(o, dt) {
   dp.setXYZ(2, SHEAVE_X + SHEAVE_R, b.edgeY, SHEAVE_Z);            // round its far side
   dp.setXYZ(3, GUIDE_X, b.edgeY, GUIDE_Z);                         // through the guide rollers
   drumPiece.geometry.attributes.position.needsUpdate = true;
-  drum.rotation.y -= o.vWinch / b.rTurn * dt;   // rim speed = tether speed (one layer: fixed radius); dt = stepped, 0 when paused; the tether leaves from the BOTTOM (GS2), so on reel-out the bottom moves toward the kite: - about +y
+  drum.rotation.y -= o.vWinch / b.rTurn * dt;   // rim speed = tether speed; the tether leaves from the bottom
 }
 
-// level-wind runner (GS2 photo 4): a carriage sliding on a square beam low on the kite side, a forked
-// arm holding the sheave close under the drum, and a bracket with two guide rollers out toward the kite.
-// It sits at the wound band's edge, where the next turn goes. Tether path: drum underside -> under the
-// sheave -> up through the guide rollers -> kite. Drawn only: the physics anchor stays at the origin.
-const RUNNER_X = DRUM_X + DRUM_R + 0.18, RAIL_Z = BASE_H + 0.32;  // [m] beam position (kite side, low)
-const SHEAVE_R = 0.2, SHEAVE_X = RUNNER_X, SHEAVE_Z = DRUM_Z - DRUM_R + 0.02;   // [m] sheave, close under the drum's front
-const GUIDE_X = RUNNER_X + 0.24, GUIDE_Z = SHEAVE_Z + 0.2;       // [m] guide rollers, out and up toward the kite
+// level-wind runner: carriage on a beam, sheave under the drum, two guide rollers; follows the band edge.
+// Tether: drum -> under the sheave -> guide rollers -> kite. Drawn only: the physics anchor stays at the origin.
+const RUNNER_X = DRUM_X + DRUM_R + 0.18, RAIL_Z = BASE_H + 0.32;  // [m] beam
+const SHEAVE_R = 0.2, SHEAVE_X = RUNNER_X, SHEAVE_Z = DRUM_Z - DRUM_R + 0.02;   // [m] sheave
+const GUIDE_X = RUNNER_X + 0.24, GUIDE_Z = SHEAVE_Z + 0.2;       // [m] guide rollers
 const runner = new THREE.Group(); groundStation.add(runner);
 {
   const blue = new THREE.MeshLambertMaterial({ color: 0x2f5fd0 }), dark = new THREE.MeshLambertMaterial({ color: 0x1b3c8c });
   const black = new THREE.MeshLambertMaterial({ color: 0x151515 }), rubber = new THREE.MeshLambertMaterial({ color: 0x2a2a2a });
   const steel = new THREE.MeshLambertMaterial({ color: 0xb8bec4 }), white = new THREE.MeshLambertMaterial({ color: 0xeeeeee });
   const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-  const bar = (parent, x0, z0, x1, z1, w, t, mat) => {             // a flat plate/bar between two points in the x-z plane
+  const bar = (parent, x0, z0, x1, z1, w, t, mat) => {             // plate between two x-z points
     const m = add(parent, new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), t, w), mat, (x0 + x1) / 2, 0, (z0 + z1) / 2);
     m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); return m;
   };
-  // the beam it slides on, with an end bracket at each end
+  // beam with end brackets
   add(groundStation, new THREE.BoxGeometry(0.14, DRUM_LEN + 0.3, 0.14), blue, RUNNER_X, 0, RAIL_Z);
   for (const s of [-1, 1]) add(groundStation, new THREE.BoxGeometry(0.2, 0.06, RAIL_Z - BASE_H + 0.07), dark, RUNNER_X, s * (DRUM_LEN / 2 + 0.12), (RAIL_Z + BASE_H) / 2 + 0.035);
-  // carriage around the beam, with dark slide pads
+  // carriage with slide pads
   add(runner, new THREE.BoxGeometry(0.24, 0.3, 0.22), blue, 0, 0, RAIL_Z);
   for (const s of [-1, 1]) add(runner, new THREE.BoxGeometry(0.25, 0.04, 0.23), dark, 0, s * 0.15, RAIL_Z);
-  // forked arm: two side plates from the carriage up to the sheave axle
+  // forked arm up to the sheave axle
   const sx = SHEAVE_X - RUNNER_X;
   for (const s of [-1, 1]) {
     const plate = bar(runner, 0, RAIL_Z + 0.08, sx, SHEAVE_Z, 0.07, 0.015, blue); plate.position.y = s * 0.05;
   }
-  // sheave: black disc, lighter grooved rim, steel hub, blue guard over a quarter of its face
+  // sheave with rim, hub and guard
   add(runner, new THREE.CylinderGeometry(SHEAVE_R, SHEAVE_R, 0.06, 32), black, sx, 0, SHEAVE_Z);
   const rim = add(runner, new THREE.TorusGeometry(SHEAVE_R - 0.01, 0.018, 8, 32), rubber, sx, 0, SHEAVE_Z); rim.rotation.x = Math.PI / 2;
   add(runner, new THREE.CylinderGeometry(0.045, 0.045, 0.14, 16), steel, sx, 0, SHEAVE_Z);
   const guard = add(runner, new THREE.CylinderGeometry(SHEAVE_R + 0.02, SHEAVE_R + 0.02, 0.012, 24, 1, false, 0, Math.PI / 2), blue, sx, -0.045, SHEAVE_Z);
   guard.rotation.y = Math.PI / 4;
-  // bracket from the sheave axle out to the guide rollers, with two rubber rollers and a sensor box
+  // bracket with guide rollers and sensor box
   const gx = GUIDE_X - RUNNER_X;
   for (const s of [-1, 1]) { const p = bar(runner, sx, SHEAVE_Z, gx, GUIDE_Z, 0.04, 0.012, blue); p.position.y = s * 0.05; }
   for (const dz of [-0.033, 0.033]) add(runner, new THREE.CylinderGeometry(0.028, 0.028, 0.085, 16), rubber, gx, 0, GUIDE_Z + dz);
@@ -204,14 +198,13 @@ const runner = new THREE.Group(); groundStation.add(runner);
 }
 const drumPiece = new THREE.Line(new THREE.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: TETHER_COLOR }));
 drumPiece.frustumCulled = false; groundStation.add(drumPiece);
-// the guide rollers, in world coordinates: where the drawn flying tether starts instead of the origin
+// guide-roller point in world coordinates: where the drawn tether starts
 function tetherExit(L) {
   const v = groundStation.localToWorld(new THREE.Vector3(GUIDE_X, woundBand(L).edgeY, GUIDE_Z));
   return [v.x, v.y, v.z];
 }
 
-// drive train after the GS2 photos: at each drum end a flange, a bearing pedestal, a gearbox
-// and a motor on its stand
+// drive train: per drum end a flange, bearing pedestal, gearbox and motor
 {
   const blue = new THREE.MeshLambertMaterial({ color: 0x2f5fd0 }), dark = new THREE.MeshLambertMaterial({ color: 0x1b3c8c });
   const box = (sx, sy, sz, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
@@ -1053,8 +1046,8 @@ const camPos = new THREE.Vector3(-20, 0, 2), camLook = new THREE.Vector3();
 const basis = new THREE.Matrix4();
 const FRD_TO_SHAPE = new THREE.Quaternion(0, 1, 0, 0);   // pi about y: (x, y, z) -> (-x, y, -z)
 
-// inset view of the ground station (I cycles: view 1 three-quarter -> view 2 inside looking out -> off): the same scene
-// rendered a second time from a fixed camera, into a small framed box in the top-right corner
+// ground-station inset: the scene rendered again from a fixed camera into a small top-right box.
+// I cycles view 1 -> view 2 -> off.
 const INSET_W = 256, INSET_H = 160, INSET_M = 10;                    // [CSS px] size and margin
 const INSET_VIEWS = [                                                // ground-station frame [m]
   { name: "drum view 1", pos: new THREE.Vector3(2.6, -2.0, 1.6), at: new THREE.Vector3(DRUM_X + 0.2, -0.1, DRUM_Z - 0.25), fov: 38 },
@@ -1070,7 +1063,7 @@ insetLabel.style.cssText = "position:absolute; left:6px; top:4px; text-shadow:0 
 insetFrame.appendChild(insetLabel);
 document.body.appendChild(insetFrame);
 function renderInset() {
-  const on = insetView >= 0 && !detailsOn;                           // the details panel (Tab) uses the same corner
+  const on = insetView >= 0 && !detailsOn;                           // hidden with the details panel (same corner)
   insetFrame.style.display = on ? "" : "none";
   if (!on) return;
   const v = INSET_VIEWS[insetView];
