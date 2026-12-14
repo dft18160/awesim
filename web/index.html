@@ -89,9 +89,12 @@
   .dim { color: var(--dim); }
   #details { position: absolute; top: 10px; right: 10px; background: var(--panel-bg); color: var(--text); padding: 10px 12px;
              border-radius: 8px; font-size: 12px; line-height: 1.45; pointer-events: none; white-space: pre; }
-  #hud-more { pointer-events: auto; margin-top: 6px; padding: 2px 8px; font: 12px var(--font-ui); color: var(--muted);
+  #hud-more, #help-tag { pointer-events: auto; margin-top: 6px; padding: 2px 8px; font: 12px var(--font-ui); color: var(--muted);
               background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 4px; cursor: pointer; }
-  #hud-more:hover { color: var(--text); border-color: var(--accent); }
+  #hud-more:hover, #help-tag:hover { color: var(--text); border-color: var(--accent); }
+  #help.collapsed { background: none; padding: 0; }
+  #help.collapsed #help-keys { display: none; }
+  #help.collapsed #help-tag { margin-top: 0; }
   #plots { position: absolute; bottom: 96px; right: 10px; display: flex; gap: 10px; align-items: flex-end; pointer-events: none; }
   #winchplot { background: var(--panel-bg); color: var(--text); padding: 8px 10px;
                border-radius: 8px; font-size: 12px; line-height: 1.5; pointer-events: none; }
@@ -136,10 +139,7 @@
 <div id="plots"><div id="powerplot" style="display:none"></div><div id="winchplot" style="display:none"></div></div>
 <div id="toast"></div>
 <div id="results" style="display:none"></div>
-<div id="help">
-  <b>←/→</b> or <b>A/D</b> steer &nbsp; <b>↑/↓</b> power / depower &nbsp; hold <b>Space</b> reel in &nbsp; <b>W/S</b> more / less &nbsp; <b>V</b> reel-in force / speed &nbsp; <b>F</b> winch plot<br>
-  <b>+/−</b> wind &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>H</b> hide help
-</div>
+<div id="help" class="collapsed"><div id="help-keys"></div><button id="help-tag" tabindex="-1">keys (H)</button></div>
 <script src="kites/v3.js"></script>
 <script src="kites/ap2.js"></script>
 <script src="kites/megawes.js"></script>

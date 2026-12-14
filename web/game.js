@@ -696,7 +696,7 @@ const MODEL = (() => {
   else console.warn(`&rigid=${name}: no such rigid_body_variants entry, flying the file's rigid body`);
 })();
 const sim = new KiteSim(DATA, { windRef: PLANE_TEXT ? PLANE_TEXT.windDefault : 8, launch: true, model: MODEL });
-let paused = false, camMode = 1, helpVisible = true;   // default: pilot wide
+let paused = false, camMode = 1;                       // default: pilot wide
 // game modes: the winch is automatic in both (force curve on the reel-out,
 // tension on the reel-in, trip after a break); the player holds Space to reel
 // in and releases it to reel out. "easy" = the depower is automatic too,
@@ -747,7 +747,7 @@ window.addEventListener("keydown", (e) => {
     case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on: AWETrim's optimal cycle, restarted with each reel-out" : "Ghost off", 3); break;
     case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1; break;   // view 1 -> view 2 -> off -> view 1
     case "l": setLayer(infoLayer % 3 + 1); toast(`Info layer ${infoLayer} of 3`, 1.5); break;
-    case "h": helpVisible = !helpVisible; document.getElementById("help").style.display = helpVisible ? "" : "none"; break;
+    case "h": setHelpOpen(!helpOpen); break;
   }
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -920,21 +920,31 @@ let menuWind = PLANE_TEXT ? PLANE_TEXT.windDefault : 8;
 const HELP = {
   easy: `<b>EASY</b> · automatic winch and depower<br>
 <b>←/→</b> or <b>A/D</b> steer &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
+<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
   hard: `<b>HARD</b> · automatic winch, manual depower<br>
 <b>←/→</b> or <b>A/D</b> steer &nbsp; <b>↑/↓</b> power / depower &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
+<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
 };
 if (PLANE) {
   HELP.easy = `<b>${PLANE_TEXT.short} · EASY</b> · attitude assist: you command the turn, it holds the angle of attack (lower on the reel-in)<br>
 <b>←/→</b> or <b>A/D</b> turn (as seen from the ground) &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
+<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
   HELP.hard = `<b>${PLANE_TEXT.short} · HARD</b> · direct surfaces, no assist<br>
 <b>←/→</b> aileron &nbsp; <b>↑/↓</b> elevator trim (more / less angle of attack, stays) &nbsp; <b>Q/E</b> rudder &nbsp; hold <b>Space</b> reel in &nbsp; <b>W/S</b> more / less &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
+<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
 }
 HELP.auto = `<b>AUTOPILOT</b> · it flies AWETrim's optimal cycle (the ghost) by itself: path following after awes-dynamics, the optimum's reel-in tension and depower<br>
-<b>←/→</b> take over the steering while held &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu`;
+<b>←/→</b> take over the steering while held &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu`;
+// The keys: a small "keys (H)" tag, opened by H or a click.
+const helpEl = document.getElementById("help"), helpKeys = document.getElementById("help-keys"), helpTag = document.getElementById("help-tag");
+let helpOpen = false;
+helpTag.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
+helpTag.addEventListener("click", () => setHelpOpen(!helpOpen));
+function setHelpOpen(on) {
+  helpOpen = on;
+  helpEl.classList.toggle("collapsed", !on);
+  helpTag.textContent = on ? "hide keys (H)" : "keys (H)";
+}
 const MODE_TEXT = {
   auto: "<b>Autopilot</b>: the kite flies AWETrim's optimal cycle at the wind (the ghost's path) by itself: gain-scheduled LQR path following on the tether sphere with curvature feedforward (awes-dynamics' V3 path-following controller), the course rate turned into steering through AWETrim's turn-rate law. Reel-out: Easy's winch and depower, one figure-eight more or less to end near the optimum's reel-out length. Reel-in: the drum holds the optimum's tension along the path, the KCU its depower. Starts in flight. <b>←/→</b> take over while held.",
   easy: "<b>Easy</b>: the winch and the depower follow AWETrim's optimal cycle at the wind (reel-out on its force–speed line, reel-in at its tension). You steer, hold <b>Space</b> to reel in and release it to reel out.",
@@ -1082,7 +1092,7 @@ function startGame(m, wind, fromMenu) {
   resetRun();
   menu.style.display = "none";
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  document.getElementById("help").innerHTML = HELP[m];
+  helpKeys.innerHTML = HELP[m];
   // the wind the run is flown in
   const gh = ghostHeights(wind);
   const zFly = gh ? gh.outMean : PLANE ? PLANE.start.tetherLength * Math.sin(PLANE.start.elevationDeg * Math.PI / 180) : 150;
@@ -1092,7 +1102,7 @@ function startGame(m, wind, fromMenu) {
 function showMenu() {
   inMenu = true; paused = true;
   if (!sim.out.er) sim.step(1 / 240);               // a first state, so the scene behind the menu is set up
-  document.getElementById("help").innerHTML = HELP[mode];
+  helpKeys.innerHTML = HELP[mode];
   selectMode(mode); selectRun(runLength); selectGhost(ghostOn); setMenuWind(Math.round(sim.cmd.windRef));
   hideResults();
   menu.style.display = "";
