@@ -319,12 +319,18 @@ function makeTetherLine() {
   return line;
 }
 const tether = makeTetherLine(), tetherTop = makeTetherLine();
-function drawTether(line, nodes) {
+function drawTether(line, nodes, start) {   // start: optional point to draw from instead of nodes[0]
   line.visible = nodes.length >= 2;
   if (!line.visible) return;
   const tp = line.geometry.attributes.position.array;
-  const curve = new THREE.CatmullRomCurve3(nodes.map((n) => V(n)));
-  curve.getSpacedPoints(TETHER_N - 1).forEach((q, i) => tp.set([q.x, q.y, q.z], 3 * i));
+  const pts = new THREE.CatmullRomCurve3(nodes.map((n) => V(n))).getSpacedPoints(TETHER_N - 1);
+  // moving the start: shift each point by (start - first point), fading linearly to zero at the kite,
+  // so a straight tether stays straight and the kite end stays put
+  const shift = start ? V(start).sub(pts[0]) : null;
+  pts.forEach((q, i) => {
+    if (shift) q.addScaledVector(shift, 1 - i / (pts.length - 1));   // the points are evenly spaced along the curve
+    tp.set([q.x, q.y, q.z], 3 * i);
+  });
   line.geometry.attributes.position.needsUpdate = true;
 }
 
@@ -1117,7 +1123,7 @@ function frame(now) {
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;
   const drumNodes = j === null ? sim.nodes : sim.nodes.slice(0, j + 1);
-  drawTether(tether, drumNodes.length ? [tetherExit(o.L), ...drumNodes.slice(1)] : drumNodes);   // drawn from the guide rollers, not the origin
+  drawTether(tether, drumNodes, tetherExit(o.L));   // drawn from the guide rollers, not the origin
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
