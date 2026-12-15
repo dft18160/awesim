@@ -26758,22 +26758,120 @@ function tetherExit(L) {
   }
 }
 
-// windsock ahead-left of the pilot, in the default view: points downwind (+x), droops in light wind
-const SOCK_POLE = 6, SOCK_LEN = 2.6, SOCK_FULL_WIND = 8;   // [m], [m], [m/s] fully stretched
-const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, SOCK_POLE, 8), new THREE.MeshLambertMaterial({ color: 0xb8bec4 }));
+// windsock ahead-left of the pilot, in the default view: points downwind (+x).
+// Like a real one it inflates band by band: below SOCK_U0 it hangs limp, then
+// each band lifts over its own step of wind (the aviation rule: a stripe per
+// ~3 kt, straight out at ~15 kt), so the number of bands up reads the wind.
+// The winds are at the sock's height (6 m: ~0.89 x the wind at 10 m).
+// Built like a real one: a rigid hoop at the mouth, hung from a swivel at the
+// pole top by four strings, and a fabric tube behind it (one mesh, bent along a
+// smooth curve each frame, so it never kinks; limp fabric flattens and wrinkles).
+const SOCK_POLE = 6, SOCK_LEN = 2.4, SOCK_BANDS = 4;        // [m] pole height, fabric length; stripes
+const SOCK_R = 0.42, SOCK_R_TIP = 0.14, POLE_R = 0.06;      // [m] hoop (mouth), tip, pole radius
+const SOCK_LINE = 0.55;                                     // [m] swivel to the hoop's centre (the strings' reach)
+const SOCK_U0 = 1.5, SOCK_FULL_WIND = 7;                    // [m/s] the first band starts to lift; all bands up
+const SOCK_HANG = 1.45, SOCK_UP = 0.04;                     // [rad] below level: limp fabric, lifted fabric
+const SOCK_EASE = 0.5;                                      // [s] time constant: the bands ease to a new wind
+// limp, the hoop hangs until its rim rests on the pole: SOCK_LINE cos p - SOCK_R sin p = POLE_R
+const SOCK_HOOP_HANG = (() => { let lo = 0, hi = Math.PI / 2;
+  for (let i = 0; i < 40; i++) { const p = (lo + hi) / 2; if (SOCK_LINE * Math.cos(p) - SOCK_R * Math.sin(p) > POLE_R + 0.005) lo = p; else hi = p; }
+  return lo; })();
+const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(POLE_R, 0.08, SOCK_POLE, 8), new THREE.MeshLambertMaterial({ color: 0xb8bec4 }));
 sockPole.rotation.x = Math.PI / 2; sockPole.position.set(3, 6, SOCK_POLE / 2); scene.add(sockPole);
-const windsock = new THREE.Group();                         // pivot at the pole top
+const windsock = new THREE.Group();                         // the swivel at the pole top; world-aligned axes
 windsock.position.set(3, 6, SOCK_POLE); scene.add(windsock);
-for (let i = 0; i < 4; i++) {                               // orange / white bands, narrowing downwind
-  const r0 = 0.42 - 0.07 * i, r1 = 0.42 - 0.07 * (i + 1), len = SOCK_LEN / 4;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 16, 1, true),
-    new THREE.MeshLambertMaterial({ color: i % 2 ? 0xf4f4f4 : 0xff6a1a, side: THREE.DoubleSide }));
-  band.rotation.z = -Math.PI / 2; band.position.x = len * (i + 0.5);
-  windsock.add(band);
+const sockSwivel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 12), new THREE.MeshLambertMaterial({ color: 0x8a9098 }));
+sockSwivel.rotation.x = Math.PI / 2; windsock.add(sockSwivel);
+const sockHoop = new THREE.Mesh(new THREE.TorusGeometry(SOCK_R, 0.018, 8, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
+windsock.add(sockHoop);
+const sockStrings = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3)),
+  new THREE.LineBasicMaterial({ color: 0x30363c }));
+sockStrings.frustumCulled = false; windsock.add(sockStrings);
+// the fabric: SOCK_RINGS rings of SOCK_SEG + 1 vertices (the seam doubled for the stripes' texture)
+const SOCK_RINGS = 25, SOCK_SEG = 16;
+const sockTex = (() => {                                    // the stripes along the tube, orange first
+  const c = document.createElement("canvas"); c.width = 2; c.height = 8 * SOCK_BANDS;
+  const g = c.getContext("2d");
+  for (let i = 0; i < SOCK_BANDS; i++) { g.fillStyle = i % 2 ? "#f4f4f4" : "#ff6a1a"; g.fillRect(0, 8 * i, 2, 8); }
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t;
+})();
+const sockGeom = new THREE.BufferGeometry();
+{
+  const nv = SOCK_RINGS * (SOCK_SEG + 1), uv = new Float32Array(nv * 2), idx = [];
+  for (let k = 0; k < SOCK_RINGS; k++) for (let j = 0; j <= SOCK_SEG; j++) {
+    const v = k * (SOCK_SEG + 1) + j; uv[2 * v] = j / SOCK_SEG; uv[2 * v + 1] = 1 - k / (SOCK_RINGS - 1);
+    if (k < SOCK_RINGS - 1 && j < SOCK_SEG) { const n = v + SOCK_SEG + 1; idx.push(v, n, v + 1, v + 1, n, n + 1); }
+  }
+  sockGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+  sockGeom.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+  sockGeom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  sockGeom.setIndex(idx);
 }
-function updateWindsock() {
-  const u = globalThis.KitePhysics.windSpeed(sim.cmd.windRef, SOCK_POLE);
-  windsock.rotation.y = 1.2 * Math.max(0, 1 - u / SOCK_FULL_WIND);   // droop [rad]
+const sockFabric = new THREE.Mesh(sockGeom, new THREE.MeshLambertMaterial({ map: sockTex, side: THREE.DoubleSide }));
+sockFabric.frustumCulled = false; windsock.add(sockFabric);
+const sockLift = new Array(SOCK_BANDS).fill(0);             // per band: 0 limp .. 1 lifted (eased)
+let sockTime = 0;                                           // [s] the flutter's clock
+// The wind the sock sees [m/s]: the profile's at its height. The one place to
+// add gusts and turbulence (#15, #16) later; the sock then follows them by itself.
+function sockWind() { return globalThis.KitePhysics.windSpeed(sim.cmd.windRef, SOCK_POLE); }
+// the direction at pitch p (below level) and yaw y (to the side), and the two
+// axes across it: side (stays near the world's y) and n (up when level, downwind when hanging)
+function sockFrame(p, y) {
+  const t = new THREE.Vector3(Math.cos(p) * Math.cos(y), Math.cos(p) * Math.sin(y), -Math.sin(p));
+  const side = new THREE.Vector3(0, 1, 0).addScaledVector(t, -t.y).normalize();
+  return { t, side, n: new THREE.Vector3().crossVectors(t, side) };
+}
+function updateWindsock(dt) {
+  const u = sockWind(), step = (SOCK_FULL_WIND - SOCK_U0) / SOCK_BANDS;
+  const k = 1 - Math.exp(-dt / SOCK_EASE);                  // the share of the way to the target this frame
+  sockTime += dt;
+  // flutter: faster and larger with the wind, a wave running down the sock (each
+  // band a little behind the one before), larger at the tail, none on a limp band
+  const w = 2 * Math.PI * (0.6 + 0.25 * u), amp = 0.03 + 0.05 * Math.min(u / 12, 1);
+  // control points along the fabric (arc length s): the hoop at 0, the band centres
+  const cs = [0], cp = [], cy = [], cl = [1];
+  for (let i = 0; i < SOCK_BANDS; i++) {
+    const x = THREE.MathUtils.clamp((u - SOCK_U0 - i * step) / step, 0, 1);
+    sockLift[i] += (x * x * (3 - 2 * x) - sockLift[i]) * k;   // smoothstep: eases in and out of the band's step
+    const lift = sockLift[i], a = amp * lift * (0.4 + 0.6 * i / (SOCK_BANDS - 1));
+    cs.push((i + 0.5) * SOCK_LEN / SOCK_BANDS); cl.push(lift);
+    cp[i + 1] = SOCK_HANG + (SOCK_UP - SOCK_HANG) * lift + a * Math.sin(w * sockTime - 0.9 * i);
+    cy[i + 1] = 0.8 * a * Math.sin(1.3 * w * sockTime - 0.9 * i + 1.7);
+  }
+  // the hoop: the first band's lift and flutter, but limp only down to where its rim meets the pole
+  const a0 = amp * sockLift[0] * 0.3;
+  cp[0] = SOCK_HOOP_HANG + (SOCK_UP - SOCK_HOOP_HANG) * sockLift[0] + a0 * Math.sin(w * sockTime + 0.9);
+  cy[0] = 0.8 * a0 * Math.sin(1.3 * w * sockTime + 2.6);
+  const at = (arr, s) => { let i = 0; while (i < cs.length - 2 && s > cs[i + 1]) i++;
+    const f = THREE.MathUtils.clamp((s - cs[i]) / (cs[i + 1] - cs[i]), 0, 1); return arr[i] + (arr[i + 1] - arr[i]) * f; };
+  const h = sockFrame(cp[0], cy[0]), c = h.t.clone().multiplyScalar(SOCK_LINE);   // the hoop's centre
+  sockHoop.position.copy(c); sockHoop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), h.t);
+  const sp = sockStrings.geometry.attributes.position;
+  for (let q = 0; q < 4; q++) {                             // four strings: the swivel to the hoop's rim
+    const th = Math.PI / 4 + q * Math.PI / 2;
+    const r = c.clone().addScaledVector(h.side, SOCK_R * Math.cos(th)).addScaledVector(h.n, SOCK_R * Math.sin(th));
+    sp.setXYZ(2 * q, 0, 0, 0); sp.setXYZ(2 * q + 1, r.x, r.y, r.z);
+  }
+  sp.needsUpdate = true;
+  // the fabric: rings along the curve from the hoop; round where full, a flat
+  // wrinkled sleeve where limp (it stays open right behind the hoop)
+  const pos = sockGeom.attributes.position, nor = sockGeom.attributes.normal, ds = SOCK_LEN / (SOCK_RINGS - 1);
+  const p = c.clone();
+  for (let kk = 0; kk < SOCK_RINGS; kk++) {
+    const s = kk * ds;
+    if (kk > 0) { const m = sockFrame(at(cp, s - ds / 2), at(cy, s - ds / 2)); p.addScaledVector(m.t, ds); }
+    const fr = sockFrame(at(cp, s), at(cy, s));
+    const full = Math.max(at(cl, s), 1 - s / 0.3), r = SOCK_R + (SOCK_R_TIP - SOCK_R) * s / SOCK_LEN;
+    const ra = r * (1 + 0.35 * (1 - full)), rb = r * (0.15 + 0.85 * full);   // across: wider and flatter when limp
+    for (let j = 0; j <= SOCK_SEG; j++) {
+      const th = 2 * Math.PI * j / SOCK_SEG, wr = 1 + 0.12 * (1 - full) * Math.sin(5 * th + 9 * s);   // wrinkles
+      const ca = Math.cos(th), sa = Math.sin(th), v = kk * (SOCK_SEG + 1) + j;
+      pos.setXYZ(v, p.x + wr * (ra * ca * fr.side.x + rb * sa * fr.n.x), p.y + wr * (ra * ca * fr.side.y + rb * sa * fr.n.y), p.z + wr * (ra * ca * fr.side.z + rb * sa * fr.n.z));
+      const nn = fr.side.clone().multiplyScalar(rb * ca).addScaledVector(fr.n, ra * sa).normalize();   // the ellipse's normal
+      nor.setXYZ(v, nn.x, nn.y, nn.z);
+    }
+  }
+  pos.needsUpdate = true; nor.needsUpdate = true;
 }
 
 // wind window guide on the tether-length sphere: elevation / azimuth lines,
@@ -27663,7 +27761,7 @@ function frame(now) {
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
-  updateWindsock();
+  updateWindsock(paused ? 0 : elapsed);
   updateDrum(o, stepped);
 
   // trail
