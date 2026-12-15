@@ -222,22 +222,59 @@ function tetherExit(L) {
   }
 }
 
-// windsock ahead-left of the pilot, in the default view: points downwind (+x), droops in light wind
-const SOCK_POLE = 6, SOCK_LEN = 2.6, SOCK_FULL_WIND = 8;   // [m], [m], [m/s] fully stretched
+// windsock ahead-left of the pilot, in the default view: points downwind (+x).
+// Like a real one it inflates band by band: below SOCK_U0 it hangs limp, then
+// each band lifts over its own step of wind (the aviation rule: a stripe per
+// ~3 kt, straight out at ~15 kt), so the number of bands up reads the wind.
+// The winds are at the sock's height (6 m: ~0.89 x the wind at 10 m).
+const SOCK_POLE = 6, SOCK_LEN = 2.6, SOCK_BANDS = 4;        // [m], [m]
+const SOCK_U0 = 1.5, SOCK_FULL_WIND = 7;                    // [m/s] the first band starts to lift; all bands up
+const SOCK_HANG = 1.3, SOCK_UP = 0.04;                      // [rad] below level: a limp band, a lifted band
+const SOCK_EASE = 0.5;                                      // [s] time constant: the bands ease to a new wind
 const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, SOCK_POLE, 8), new THREE.MeshLambertMaterial({ color: 0xb8bec4 }));
 sockPole.rotation.x = Math.PI / 2; sockPole.position.set(3, 6, SOCK_POLE / 2); scene.add(sockPole);
 const windsock = new THREE.Group();                         // pivot at the pole top
 windsock.position.set(3, 6, SOCK_POLE); scene.add(windsock);
-for (let i = 0; i < 4; i++) {                               // orange / white bands, narrowing downwind
-  const r0 = 0.42 - 0.07 * i, r1 = 0.42 - 0.07 * (i + 1), len = SOCK_LEN / 4;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 16, 1, true),
-    new THREE.MeshLambertMaterial({ color: i % 2 ? 0xf4f4f4 : 0xff6a1a, side: THREE.DoubleSide }));
-  band.rotation.z = -Math.PI / 2; band.position.x = len * (i + 0.5);
-  windsock.add(band);
+// a chain of bands: each hinges at the end of the one before (hinge: its own
+// group, turned relative to the parent band), so a limp tail hangs from a lifted root
+const sockHinges = [], sockMeshes = [];
+{
+  let parent = windsock;
+  const len = SOCK_LEN / SOCK_BANDS;
+  for (let i = 0; i < SOCK_BANDS; i++) {                    // orange / white bands, narrowing downwind
+    const hinge = new THREE.Group(); hinge.position.x = i === 0 ? 0 : len; parent.add(hinge);
+    const r0 = 0.42 - 0.07 * i, r1 = 0.42 - 0.07 * (i + 1);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 16, 1, true),
+      new THREE.MeshLambertMaterial({ color: i % 2 ? 0xf4f4f4 : 0xff6a1a, side: THREE.DoubleSide }));
+    band.rotation.z = -Math.PI / 2; band.position.x = len / 2; hinge.add(band);
+    sockHinges.push(hinge); sockMeshes.push(band); parent = hinge;
+  }
 }
-function updateWindsock() {
-  const u = globalThis.KitePhysics.windSpeed(sim.cmd.windRef, SOCK_POLE);
-  windsock.rotation.y = 1.2 * Math.max(0, 1 - u / SOCK_FULL_WIND);   // droop [rad]
+const sockLift = new Array(SOCK_BANDS).fill(0);             // per band: 0 limp .. 1 lifted (eased)
+let sockTime = 0;                                           // [s] the flutter's clock
+// The wind the sock sees [m/s]: the profile's at its height. The one place to
+// add gusts and turbulence (#15, #16) later; the sock then follows them by itself.
+function sockWind() { return globalThis.KitePhysics.windSpeed(sim.cmd.windRef, SOCK_POLE); }
+function updateWindsock(dt) {
+  const u = sockWind(), step = (SOCK_FULL_WIND - SOCK_U0) / SOCK_BANDS;
+  const k = 1 - Math.exp(-dt / SOCK_EASE);                  // the share of the way to the target this frame
+  sockTime += dt;
+  // flutter: faster and larger with the wind, a wave running down the sock (each
+  // band a little behind the one before), larger at the tail, none on a limp band
+  const w = 2 * Math.PI * (0.6 + 0.25 * u), amp = 0.03 + 0.05 * Math.min(u / 12, 1);
+  let prevPitch = 0, prevYaw = 0;
+  for (let i = 0; i < SOCK_BANDS; i++) {
+    const x = THREE.MathUtils.clamp((u - SOCK_U0 - i * step) / step, 0, 1);
+    sockLift[i] += (x * x * (3 - 2 * x) - sockLift[i]) * k;   // smoothstep: eases in and out of the band's step
+    const lift = sockLift[i], a = amp * lift * (0.4 + 0.6 * i / (SOCK_BANDS - 1));
+    // angles below level (pitch) and sideways (yaw), in the world; the hinges take the differences
+    const pitch = SOCK_HANG + (SOCK_UP - SOCK_HANG) * lift + a * Math.sin(w * sockTime - 0.9 * i);
+    const yaw = 0.8 * a * Math.sin(1.3 * w * sockTime - 0.9 * i + 1.7);
+    sockHinges[i].rotation.set(0, pitch - prevPitch, yaw - prevYaw);
+    prevPitch = pitch; prevYaw = yaw;
+    const full = 0.5 + 0.5 * lift;                          // a limp band is narrower (deflated)
+    sockMeshes[i].scale.set(full, 1, full);                 // the cylinder's radial axes: its local x and z
+  }
 }
 
 // wind window guide on the tether-length sphere: elevation / azimuth lines,
@@ -1127,7 +1164,7 @@ function frame(now) {
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
-  updateWindsock();
+  updateWindsock(paused ? 0 : elapsed);
   updateDrum(o, stepped);
 
   // trail
