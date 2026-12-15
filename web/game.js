@@ -745,7 +745,8 @@ window.addEventListener("keydown", (e) => {
     case "f": plotOn = !plotOn; break;
     case "e": powerOn = !powerOn; break;
     case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on<small>the optimal cycle (AWETrim)</small>" : "Ghost off", 3); break;
-    case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1; break;   // view 1 -> view 2 -> off -> view 1
+    case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1;   // view 1 -> view 2 -> off -> view 1
+      if (insetView < 0) insetBig = false; break;
     case "l": setLayer(infoLayer % 3 + 1); toast(`Info layer ${infoLayer} of 3`, 1.5); break;
     case "h": setHelpOpen(!helpOpen); break;
   }
@@ -1198,36 +1199,69 @@ const camPos = new THREE.Vector3(-20, 0, 2), camLook = new THREE.Vector3();
 const basis = new THREE.Matrix4();
 const FRD_TO_SHAPE = new THREE.Quaternion(0, 1, 0, 0);   // pi about y: (x, y, z) -> (-x, y, -z)
 
-// ground-station inset: the scene rendered again from a fixed camera into a small top-right box.
-// I cycles view 1 -> view 2 -> off.
+// ground-station inset: the scene rendered again from a fixed camera into a small top-right box,
+// or enlarged into a centred one. I cycles view 1 -> view 2 -> off; buttons on the frame do the
+// same with the mouse, and a small tag brings it back when hidden.
 const INSET_W = 256, INSET_H = 160, INSET_M = 10;                    // [CSS px] size and margin
+const INSET_BIG = 0.6;                                               // enlarged: this share of the window
 const INSET_VIEWS = [                                                // ground-station frame [m]
   { name: "drum view 1", pos: new THREE.Vector3(2.6, -2.0, 1.6), at: new THREE.Vector3(DRUM_X + 0.2, -0.1, DRUM_Z - 0.25), fov: 38 },
   { name: "drum view 2", pos: new THREE.Vector3(-0.95, 0.35, 1.75), at: new THREE.Vector3(3, -0.6, 2.6), fov: 70 },
 ];
-let insetView = 0;                                                   // index into INSET_VIEWS, or -1 = off
+let insetView = 0, insetBig = false;                                 // index into INSET_VIEWS, or -1 = off; enlarged
 const insetCam = new THREE.PerspectiveCamera(38, INSET_W / INSET_H, 0.05, 500);
+// the frame lets clicks through to the game; only its buttons take them
 const insetFrame = document.createElement("div");
-insetFrame.style.cssText = `position:absolute; top:${INSET_M}px; right:${INSET_M}px; width:${INSET_W}px; height:${INSET_H}px;
-  border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:12px system-ui,sans-serif; color:#e8f0f6;`;
+insetFrame.style.cssText = "position:absolute; border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:12px system-ui,sans-serif; color:#e8f0f6;";
 const insetLabel = document.createElement("span");
 insetLabel.style.cssText = "position:absolute; left:6px; top:4px; text-shadow:0 0 3px #000";
-insetFrame.appendChild(insetLabel);
+const insetBar = document.createElement("div");
+insetBar.style.cssText = "position:absolute; right:4px; bottom:4px; display:flex; gap:4px;";
+function insetButton(text, title, onClick) {
+  const b = document.createElement("button");
+  b.className = "inset-btn"; b.textContent = text; b.title = title; b.tabIndex = -1;
+  b.addEventListener("mousedown", (e) => e.preventDefault());       // no focus, or Space would press it
+  b.addEventListener("click", onClick);
+  return b;
+}
+const insetViewBtns = INSET_VIEWS.map((v, i) => insetButton(String(i + 1), v.name, () => { insetView = i; }));
+const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; });
+const insetHideBtn = insetButton("✕", "hide (I)", () => { insetView = -1; insetBig = false; });
+insetBar.append(...insetViewBtns, insetBigBtn, insetHideBtn);
+insetFrame.append(insetLabel, insetBar);
 document.body.appendChild(insetFrame);
+const insetShow = insetButton("drum view (I)", "show the ground-station view", () => { insetView = 0; });
+insetShow.style.cssText = `position:absolute; top:${INSET_M}px; right:${INSET_M}px;`;
+document.body.appendChild(insetShow);
+// the box in CSS px from the top-left: small top-right, or enlarged and centred (same 16:10 shape)
+function insetRect() {
+  const W = window.innerWidth, H = window.innerHeight;
+  if (!insetBig) return { left: W - INSET_W - INSET_M, top: INSET_M, w: INSET_W, h: INSET_H };
+  let w = INSET_BIG * W, h = w * INSET_H / INSET_W;
+  if (h > INSET_BIG * H) { h = INSET_BIG * H; w = h * INSET_W / INSET_H; }
+  w = Math.round(w); h = Math.round(h);
+  return { left: Math.round((W - w) / 2), top: Math.round((H - h) / 2), w, h };
+}
 function renderInset() {
-  const on = insetView >= 0 && !detailsOn;                           // hidden with the details panel (same corner)
+  // small, it shares the top-right corner with the details panel and hides for it
+  const on = insetView >= 0 && (insetBig || !detailsOn);
   insetFrame.style.display = on ? "" : "none";
+  insetShow.style.display = insetView < 0 && !detailsOn ? "" : "none";
   if (!on) return;
-  const v = INSET_VIEWS[insetView];
-  insetLabel.textContent = `${v.name} · press I to switch`;
+  const v = INSET_VIEWS[insetView], r = insetRect();
+  Object.assign(insetFrame.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.w}px`, height: `${r.h}px`,
+                                    boxShadow: insetBig ? "0 4px 30px rgba(0,0,0,0.5)" : "none" });
+  insetLabel.textContent = v.name;
+  insetViewBtns.forEach((b, i) => b.classList.toggle("sel", i === insetView));
+  insetBigBtn.textContent = insetBig ? "⤡" : "⤢"; insetBigBtn.title = insetBig ? "smaller" : "enlarge";
   if (insetCam.fov !== v.fov) { insetCam.fov = v.fov; insetCam.updateProjectionMatrix(); }
   insetCam.position.copy(groundStation.localToWorld(v.pos.clone()));
   insetCam.up.set(0, 0, 1); insetCam.lookAt(groundStation.localToWorld(v.at.clone()));
-  const w = window.innerWidth, h = window.innerHeight, x = w - INSET_W - INSET_M, y = h - INSET_H - INSET_M;   // viewport y counts from the bottom
+  const W = window.innerWidth, H = window.innerHeight, y = H - r.top - r.h;   // the viewport's y counts from the bottom
   renderer.setScissorTest(true);
-  renderer.setViewport(x, y, INSET_W, INSET_H); renderer.setScissor(x, y, INSET_W, INSET_H);
+  renderer.setViewport(r.left, y, r.w, r.h); renderer.setScissor(r.left, y, r.w, r.h);
   renderer.render(scene, insetCam);
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
 }
 
 function frame(now) {
