@@ -25,7 +25,7 @@ From a clone, `play.bat` serves `web/` locally and opens it (Python 3).
 - **Free flight**: launch from the ground and fly as long as you like, no score.
 
 **Modes**: the winch is automatic in both (the optimal cycle's force–speed line on the
-reel-out, its tension on the reel-in). Hold `Space` to reel in, release it to reel out. The power plot (`E`) traces the drum's power over
+reel-out, its tension on the reel-in). Hold `Space` to reel in, release it to reel out. The power plot (`O`) traces the drum's power over
 the cycle: the reel-out in green, the reel-in in blue, the previous cycle faint behind it,
 the cycle's net mean so far and the optimum. The winch plot (`F`, off at the start) shows
 the reel-out curve (`W/S` scale it) against the optimum's and the reel-in setpoint:
