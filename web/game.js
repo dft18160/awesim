@@ -223,17 +223,18 @@ function tetherExit(L) {
 }
 
 // windsock ahead-left of the pilot, in the default view: points downwind (+x).
-// Like a real one it inflates band by band: below SOCK_U0 it hangs limp, then
-// each band lifts over its own step of wind (the aviation rule: a stripe per
-// ~3 kt, straight out at ~15 kt), so the number of bands up reads the wind.
-// The winds are at the sock's height (6 m: ~0.89 x the wind at 10 m).
+// Like a real one it inflates stripe by stripe, after the aviation standard:
+// five stripes (orange at both ends), stripe n full at 3n kt, straight out at
+// 15 kt, so the number of stripes up reads the wind. The sock sees the profile's
+// wind at its height (the V3's wind is set at 6 m, so there it is the set wind).
 // Built like a real one: a rigid hoop at the mouth, hung from a swivel at the
 // pole top by four strings, and a fabric tube behind it (one mesh, bent along a
 // smooth curve each frame, so it never kinks; limp fabric flattens and wrinkles).
-const SOCK_POLE = 6, SOCK_LEN = 2.4, SOCK_BANDS = 4;        // [m] pole height, fabric length; stripes
+const SOCK_POLE = 6, SOCK_LEN = 2.4, SOCK_BANDS = 5;        // [m] pole height, fabric length; stripes
 const SOCK_R = 0.42, SOCK_R_TIP = 0.14, POLE_R = 0.06;      // [m] hoop (mouth), tip, pole radius
 const SOCK_LINE = 0.55;                                     // [m] swivel to the hoop's centre (the strings' reach)
-const SOCK_U0 = 1.5, SOCK_FULL_WIND = 7;                    // [m/s] the first band starts to lift; all bands up
+const KNOT = 0.5144;                                        // [m/s]
+const SOCK_U0 = 0, SOCK_FULL_WIND = 15 * KNOT;              // [m/s] the first stripe starts to lift; all up (15 kt = 7.7 m/s)
 const SOCK_HANG = 1.45, SOCK_UP = 0.04;                     // [rad] below level: limp fabric, lifted fabric
 const SOCK_EASE = 0.5;                                      // [s] time constant: the bands ease to a new wind
 // limp, the hoop hangs until its rim rests on the pole: SOCK_LINE cos p - SOCK_R sin p = POLE_R
@@ -257,7 +258,9 @@ const sockTex = (() => {                                    // the stripes along
   const c = document.createElement("canvas"); c.width = 2; c.height = 8 * SOCK_BANDS;
   const g = c.getContext("2d");
   for (let i = 0; i < SOCK_BANDS; i++) { g.fillStyle = i % 2 ? "#f4f4f4" : "#ff6a1a"; g.fillRect(0, 8 * i, 2, 8); }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t;
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;                      // canvas colours are sRGB, like the material colours elsewhere
+  return t;
 })();
 const sockGeom = new THREE.BufferGeometry();
 {
