@@ -1492,8 +1492,6 @@ function updatePowerPlot(o) {
     `now <b>${(o.power / 1000).toFixed(1)} kW</b> · <span style="color:#ffd166">cycle mean ${mean === null ? "—" : (mean / 1000).toFixed(2) + " kW"}</span>` +
     `${mean !== null ? pctOpt(mean) : ""}<br>` +
     `<span class="dim">${powerT0 === null ? "the first cycle opens in the reel-out · " : ""}${powerPrevMean !== null ? `last cycle ${(powerPrevMean / 1000).toFixed(2)} kW (faint) · ` : ""}<span style="color:${GREEN}">reel-out</span> / <span style="color:${BLUE}">reel-in</span></span>`;
-  // stack above the winch plot when it shows
-  powerEl.style.bottom = `${plotEl.style.display === "none" ? 96 : 96 + plotEl.offsetHeight + 8}px`;
 }
 
 // ---------------- HUD ----------------
