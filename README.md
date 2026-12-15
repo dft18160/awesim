@@ -39,7 +39,7 @@ LEI-V3); paid out to the end, it runs off the drum and snaps there.
 Steer with `←/→` or `A/D`. `Tab` details, `C` camera, `Esc` menu, `H` help.
 
 **Autopilot** (menu, *Autopilot · watch*): the kite flies AWETrim's optimal cycle at the
-wind (the ghost's path) by itself, starting in flight; `←/→` take over while held. Ported
+wind (the ghost's path) by itself, starting in flight; `←/→` correct the steering (the autopilot keeps the phase, winch and depower). Ported
 from awes-dynamics' V3 path-following controller (`v3_path_following.py`): cross-track
 and course errors on the tether sphere, LQR gains scheduled on v_t/l, curvature
 feedforward; the course rate becomes steering through AWETrim's turn-rate law. Reel-out:
