@@ -940,7 +940,7 @@ if (PLANE) {
 <b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
 }
 HELP.auto = `<b>AUTOPILOT</b> · it flies AWETrim's optimal cycle (the ghost) by itself: path following after awes-dynamics, the optimum's reel-in tension and depower<br>
-<b>←/→</b> take over the steering while held &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu`;
+<b>←/→</b> correct the steering &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu`;
 // The keys: a small "keys (H)" tag, opened by H or a click.
 const helpEl = document.getElementById("help"), helpKeys = document.getElementById("help-keys"), helpTag = document.getElementById("help-tag");
 let helpOpen = false;
@@ -1147,7 +1147,7 @@ const PLANE_SIGN = PLANE ? (() => {
   const de = K.trimElevator(co, a, PLANE.surfaces.max[1]), cm = (sv) => co.evaluate(a, 0, 0, 0, 30, 0, 0, 0, sv).CM;
   return [0, 1, 2].map((k) => { const sv = [0, de, 0]; sv[k] += 0.05 * PLANE.surfaces.max[k]; return Math.sign(cm(sv)[k] - cm([0, de, 0])[k]) || 1; });
 })() : null;
-let planeLast = performance.now(), apOverride = false;
+let planeLast = performance.now(), apOverride = false, apSteer = 0;   // apSteer: the pilot's steering, u_s
 function readInputsPlane() {
   const now = performance.now(), dt = Math.min((now - planeLast) / 1000, 0.1); planeLast = now;
   const left = keys.has("arrowleft") || keys.has("a"), right = keys.has("arrowright") || keys.has("d");
@@ -1178,8 +1178,9 @@ function readInputs() {
   const left = keys.has("arrowleft") || keys.has("a"), right = keys.has("arrowright") || keys.has("d");
   // +u_s turns the kite left as seen by the pilot
   apOverride = left || right;
-  if (autopilot && !apOverride) return;              // the autopilot steers and sets the phase
-  sim.cmd.us = (left ? c.steering_range[1] : 0) + (right ? c.steering_range[0] : 0);
+  apSteer = (left ? c.steering_range[1] : 0) + (right ? c.steering_range[0] : 0);
+  if (autopilot) return;                             // the autopilot flies; ←/→ only correct its steering (frame())
+  sim.cmd.us = apSteer;
   if (holdSteer !== null && !left && !right) sim.cmd.us = holdSteer;
   // the pumping phase: reel-in while Space is held
   if (!inMenu && !paused && !run.over && !sim.launching && sim.broken === null) {
@@ -1271,7 +1272,12 @@ function frame(now) {
   let stepped = 0;
   if (!paused && !inMenu && !run.over) {
     acc += elapsed;
-    while (acc >= DT) { if (autopilot && !apOverride) autopilot.update(); sim.step(DT); acc -= DT; stepped += DT; }
+    while (acc >= DT) {
+      // the autopilot keeps tracking the path, the phase, the winch and the depower;
+      // while ←/→ are held, only its steering is replaced by the pilot's
+      if (autopilot) { autopilot.update(); if (apOverride) sim.cmd.us = apSteer; }
+      sim.step(DT); acc -= DT; stepped += DT;
+    }
   }
   updateRun(sim.out, stepped);
   const o = sim.out;
@@ -1556,6 +1562,8 @@ function updatePhase(o) {
   } else if (!easy && !PLANE && ph === "out" && o.up > pump.upOut + DEPOWER_TOL) {
     cls = "soon"; html = `REEL-OUT <small>power up ↑ to the solid mark</small>`;
   }
+  // the autopilot flies: the phase only, no pilot hints
+  if (mode === "auto") { cls = ph; html = ph === "out" ? "REEL-OUT" : "REEL-IN"; }
   phaseEl.className = cls;
   phaseEl.innerHTML = html;
 }
@@ -1591,9 +1599,11 @@ function updateHud(o) {
   const cycAvg = cy.open ? (o.energy - cy.eStart) / Math.max(o.t - cy.tStart, 1e-6) : null;
   const atLimit = o.vWinch >= DATA.winch.speed_max - 0.05;
   // layer 1: the essentials (Hard adds the depower, the pilot's job there); layer 2: the rest
-  const more = infoLayer >= 2;
+  const more = infoLayer >= 2, auto = mode === "auto";
+  // the autopilot: a small tag at every layer; its score from layer 2
+  const tag = auto ? `<span class="ap-tag">autopilot</span>  ` : "";
   const lines = [
-    more ? `<b>${mode.toUpperCase()} · ${phase}</b>   ${clock}` : clock,
+    tag + (more ? `<b>${auto ? "" : mode.toUpperCase() + " · "}${phase}</b>   ${clock}` : clock),
     row("power", `<b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`),
     row(`<span class="${o.overload ? "bad" : ""}">tension</span>`, `${tensionBar(o.T)}${more ? ` ${(o.T / 1000).toFixed(1)} kN` : ""}`),
   ];
@@ -1607,9 +1617,10 @@ function updateHud(o) {
                row("height", `${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`),
                row("wind", `<b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`),
                PLANE ? row("turn", `${o.turnRate.toFixed(2)} rad/s`) : row("steer", bar(o.us, c.steering_range[0], c.steering_range[1], true)));
-  if (runLength > 0)
+  const scoreLine = more || !auto;                     // the autopilot's score: from layer 2
+  if (scoreLine && runLength > 0)
     lines.push(row("score", `<b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`));
-  else if (cy.last && cy.last.valid)
+  else if (scoreLine && cy.last && cy.last.valid)
     lines.push(`<span class="dim">last cycle ${(cy.last.power / 1000).toFixed(1)} kW${pctOpt(cy.last.power)} (practice, not scored)</span>`);
   if (run.strikes) lines.push(row(`<span class="bad">strikes</span>`, `<span class="bad">${strikeDots()}</span>`));
   hud.innerHTML = lines.join("\n");
