@@ -734,17 +734,17 @@ window.addEventListener("keydown", (e) => {
     case "p": if (!run.over) paused = !paused; break;
     case "escape": showMenu(); break;
     case "+": case "=": case "-": case "_":
-      if (runLength > 0) { toast("The wind is fixed in a timed run (choose it in the menu)"); break; }
+      if (runLength > 0) { toast("Wind is fixed in a timed run<small>set it in the menu</small>"); break; }
       sim.cmd.windRef = Math.min(Math.max(sim.cmd.windRef + (e.key === "+" || e.key === "=" ? 1 : -1), 2), 20); break;
     case "tab": detailsOn = !detailsOn; details.style.display = detailsOn ? "" : "none"; break;
     case "r": relaunch(); break;
     case "c": camMode = (camMode + 1) % CAM_MODES.length; orbit.enabled = CAM_MODES[camMode] === "orbit"; firstFrame = true; orbitInit = false; break;
     case "k": sim.cmd.rateScale = sim.cmd.rateScale === 1 ? 3 : 1; break;
     case "v": pump.inMode = pump.inMode === "speed" ? "force" : "speed";
-      toast(`Reel-in at constant ${pump.inMode === "speed" ? "speed" : "force"} (V switches)`, 3); break;
+      toast(`Reel-in: constant ${pump.inMode === "speed" ? "speed" : "force"}<small>V to switch</small>`, 3); break;
     case "f": plotOn = !plotOn; break;
     case "e": powerOn = !powerOn; break;
-    case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on: AWETrim's optimal cycle, restarted with each reel-out" : "Ghost off", 3); break;
+    case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on<small>the optimal cycle (AWETrim)</small>" : "Ghost off", 3); break;
     case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1; break;   // view 1 -> view 2 -> off -> view 1
     case "l": setLayer(infoLayer % 3 + 1); toast(`Info layer ${infoLayer} of 3`, 1.5); break;
     case "h": setHelpOpen(!helpOpen); break;
@@ -766,11 +766,13 @@ function breakLine(atKcu) {
   const seg = atKcu ? N - 1 : 1 + Math.floor(Math.random() * (N - 2));
   const left = sim.L * (N - 1 - seg) / N;              // line the kite carries off
   sim.breakTether(seg);
-  breakToast(atKcu ? "Weak link released at the KCU" : `Tether ruptured — the kite carries ${left.toFixed(0)} m of line`);
+  breakToast(atKcu ? "Weak link released at the KCU" : "Tether ruptured", atKcu ? "" : `the kite carries ${left.toFixed(0)} m of line`);
 }
-function breakToast(what) {
-  toast(`<span class="bad">${what}</span> · the ground station trips the drum; steer the kite down clear of people, ↑/↓ power / depower` +
-        ` <span class="dim">(free flight is outside the ${MODEL === "6dof" ? "6-DOF tables' grids" : "ROM's identification"}: qualitative)</span>`, 9);
+// the break, and under it: what happened to the line, what to do, and that
+// free flight is outside the model's data (qualitative)
+function breakToast(what, detail = "") {
+  const sub = [detail, "steer down clear of people (↑/↓)", "model only qualitative here"].filter(Boolean).join(" · ");
+  toast(`<span class="bad">${what}</span><small>${sub}</small>`, 9);
 }
 // paid out to the end, the tether runs off the drum and snaps there (physics.js reelTether)
 let snapSeen = false;
@@ -778,7 +780,7 @@ function checkSnap(o) {
   if (o.broken === null) { snapSeen = false; return; }
   if (snapSeen || o.breakCause !== "max length") return;
   snapSeen = true;
-  breakToast(`Tether fully out (${DATA.tether.length_max.toFixed(0)} m): it ran off the drum and snapped at the ground station`);
+  breakToast("Tether ran off the drum and snapped", `at ${DATA.tether.length_max.toFixed(0)} m`);
 }
 
 function relaunch() {
@@ -800,6 +802,7 @@ function relaunch() {
 // tension above OVERLOAD_TRIP x the rating for OVERLOAD_STRIKE_TIME.
 const STRIKES_MAX = 3, OVERLOAD_STRIKE_TIME = 0.3, OVERSPEED_STRIKE_TIME = 2;   // [-], [s], [s]
 const OVERLOAD_TRIP = 1.1;                                                     // x the tether rating
+function strikeDots() { return "●".repeat(run.strikes) + "○".repeat(STRIKES_MAX - run.strikes); }   // ●●○ = 2 of 3
 // Easy is for learning the cycle: overloads only warn there (strikes in Hard).
 let runLength = 300;                                   // [s]; 0 = free flight
 // Information layers: 1 = the essentials, 2 = the whole HUD, 3 = also the
@@ -841,28 +844,30 @@ function updateRun(o, dtSim) {
   checkSnap(o);
   const Tmax = DATA.tether.force_max, scored = runLength > 0;
   if (scored && mode !== "hard" && o.T > OVERLOAD_TRIP * Tmax) {
-    if (!run.inOverload) { run.inOverload = true; toast(`<span class="warn">Overload</span> — tension above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN: fly higher or less crosswind (a strike in Hard)`, 3); }
+    if (!run.inOverload) { run.inOverload = true; toast(`<span class="warn">Overload</span> above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN<small>fly higher or less crosswind</small>`, 3); }
   } else if (scored && mode === "hard" && o.T > OVERLOAD_TRIP * Tmax) {
     run.overT += dtSim;
     if (!run.inOverload && run.overT > OVERLOAD_STRIKE_TIME) {
       run.inOverload = true; run.strikes++;
-      toast(`<span class="bad">Overload strike ${run.strikes}/${STRIKES_MAX}</span> — tension above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN (110 % of the rating)`);
+      toast(`<span class="bad">Overload strike ${strikeDots()}</span><small>above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN</small>`);
     }
   } else if (o.T < 0.95 * Tmax) { run.overT = 0; run.inOverload = false; }
   if (scored && o.overspeed) {
     run.speedT += dtSim;
     if (!run.inOverspeed && run.speedT > OVERSPEED_STRIKE_TIME) {
       run.inOverspeed = true; run.strikes++;
-      toast(`<span class="bad">Overspeed strike ${run.strikes}/${STRIKES_MAX}</span> — the drum ran above ${DATA.winch.speed_max} m/s for ${OVERSPEED_STRIKE_TIME} s: depower or fly less crosswind`);
+      toast(`<span class="bad">Overspeed strike ${strikeDots()}</span><small>depower or fly less crosswind</small>`);
     }
   } else if (o.vWinch < DATA.winch.speed_max - 0.2) { run.speedT = 0; run.inOverspeed = false; }
   const cy = o.cycle;
   if (cy.closed > run.lastClosed) {
     run.lastClosed = cy.closed;
     const c = cy.last;
+    // the rest (energy, time, stroke, reel-in cost) is in the details' "last cycle" line
+    const Po = optPower();
     toast(c.valid
-      ? `${scored ? `Cycle ${cy.count}` : "Practice cycle"}: <b>${(c.power / 1000).toFixed(2)} kW</b> net${pctOpt(c.power)} · ${(c.energy / 3600).toFixed(0)} Wh in ${c.time.toFixed(0)} s · stroke ${c.stroke.toFixed(0)} m · reel-in cost ${(100 * c.reelInCost).toFixed(0)} %`
-      : `<span class="warn">Cycle not counted</span>: ${c.why}`);
+      ? `${scored ? `Cycle ${cy.count}` : "Practice cycle"}: <b>${(c.power / 1000).toFixed(2)} kW</b>${Po ? `<small>${(100 * c.power / Po).toFixed(0)} % of optimum</small>` : ""}`
+      : `<span class="warn">Cycle not counted</span><small>${c.why}</small>`);
   }
   if (run.strikes >= STRIKES_MAX) endRun("Three strikes: the ground station tripped");
   else if (o.crashed && o.landing) endRun(o.breakCause === "max length" ? "Kite down: the tether ran off the drum" : "Kite down after the tether break", landingText(o));
@@ -964,7 +969,13 @@ if (PLANE) {
   mq('#menu [data-mode="hard"]').textContent = "Hard · direct surfaces";
   mq('#menu [data-mode="auto"]').style.display = "none";
   mq("#menu [data-ghost]").parentElement.parentElement.style.display = "none";
-  mq("#menu .note").innerHTML = `Easy: ←/→ turn, Space reel in. Hard: ←/→ aileron, ↑/↓ elevator trim, Q/E rudder. Fly loops across the wind while reeling out, then fly straight and hold Space to reel in (the ${SPAN} span: ${PLANE.pump.lengthIn}–${PLANE.pump.lengthOut} m). Paid out to its full length, the tether snaps at the drum. In Hard, three strikes (overload or drum overspeed) end the run. Esc returns here.`;
+  mq("#menu .keys").innerHTML = `<span><kbd>←</kbd><kbd>→</kbd></span><span>turn (Easy) · aileron (Hard)</span>
+    <span><kbd>↑</kbd><kbd>↓</kbd></span><span>elevator trim (Hard)</span>
+    <span><kbd>Q</kbd><kbd>E</kbd></span><span>rudder (Hard)</span>
+    <span><kbd>Space</kbd></span><span>hold to reel in, release to reel out</span>
+    <span><kbd>Esc</kbd></span><span>back to this menu</span>
+    <span><kbd>H</kbd></span><span>all keys, in flight</span>`;
+  mq("#menu .note").innerHTML = `Reel out flying loops across the wind, then fly straight and reel in (the ${SPAN} span: ${PLANE.pump.lengthIn}–${PLANE.pump.lengthOut} m). Don't pay out the whole tether: it snaps. In Hard, three strikes (overload or overspeed) end the run.`;
 }
 // the kite: the menu reloads the page with it (?kite=)
 if (!PLANE) {
@@ -1096,8 +1107,10 @@ function startGame(m, wind, fromMenu) {
   // the wind the run is flown in
   const gh = ghostHeights(wind);
   const zFly = gh ? gh.outMean : PLANE ? PLANE.start.tetherLength * Math.sin(PLANE.start.elevationDeg * Math.PI / 180) : 150;
-  toast(`Wind <b>${wind} m/s</b> at ${WIND_HREF} m → <b>${globalThis.KitePhysics.windSpeed(wind, zFly).toFixed(1)} m/s</b> at ${zFly.toFixed(0)} m, ` +
-        (PLANE ? `where the ${PLANE_TEXT.short} flies` : `where the optimum reels out${optPower() ? ` · optimum ${(optPower() / 1000).toFixed(1)} kW` : ""}`), 7);
+  // the wind where it flies first, the reference wind and the optimum under it
+  toast(`Wind <b>${globalThis.KitePhysics.windSpeed(wind, zFly).toFixed(1)} m/s</b> at ${zFly.toFixed(0)} m` +
+        `<small>${wind} m/s at ${WIND_HREF} m` +
+        (PLANE ? `, where the ${PLANE_TEXT.short} flies` : optPower() ? ` · optimum ${(optPower() / 1000).toFixed(1)} kW` : "") + `</small>`, 7);
 }
 function showMenu() {
   inMenu = true; paused = true;
@@ -1483,8 +1496,9 @@ const phaseEl = document.getElementById("phase");
 const PHASE_WARN = 10;                                 // [s] countdown before the recommended switch
 const MAX_LENGTH_WARN = 40;                            // [m] warn this far before the tether runs off the drum
 const DEPOWER_TOL = 0.1;                               // [m] Hard: depower this far off the optimum's setting is prompted
-const PHASE_TEXT = { out: "REEL-OUT <small>· fly figure-eights, powered</small>",
-                     in: "REEL-IN <small>· climb to the zenith, depowered</small>" };
+// the headline, and under it (<small>, a line of its own) what to do
+const PHASE_TEXT = { out: "REEL-OUT <small>fly figure-eights</small>",
+                     in: "REEL-IN <small>climb to the zenith</small>" };
 function updatePhase(o) {
   const easy = mode !== "hard", chase = runLength > 0;
   const ph = o.launching ? null : o.phase;
@@ -1493,20 +1507,20 @@ function updatePhase(o) {
   let cls = ph, html = PHASE_TEXT[ph];
   const pump = sim.cmd.pump, Lmax = DATA.tether.length_max, [lIn, lOut] = switchLengths();
   if (ph === "out" && o.L > Lmax - MAX_LENGTH_WARN) {
-    cls = "soon"; html = `TETHER ALMOST FULLY OUT <small>· hold Space to reel in, or it snaps at ${Lmax.toFixed(0)} m</small>`;
+    cls = "soon"; html = `TETHER NEARLY OUT <small>hold Space</small>`;
   } else if (chase && ph === "out" && o.L >= lOut) {
-    cls = "soon"; html = `REEL IN NOW <small>· hold Space: the ${SPAN} span ends at ${lOut.toFixed(0)} m${easy || PLANE ? "" : ", depower (↓)"}</small>`;
+    cls = "soon"; html = `REEL IN NOW <small>hold Space${easy || PLANE ? "" : " and depower ↓"}</small>`;
   } else if (chase && ph === "in" && o.L <= lIn) {
-    cls = "soon"; html = `REEL OUT NOW <small>· release Space: the ${SPAN} span starts at ${lIn.toFixed(0)} m${easy || PLANE ? "" : ", power up (↑)"}</small>`;
+    cls = "soon"; html = `REEL OUT NOW <small>release Space${easy || PLANE ? "" : " and power up ↑"}</small>`;
   } else if (chase && ph === "out" && (lOut - o.L) / Math.max(o.vWinch, 0.3) < PHASE_WARN) {
-    cls = "soon"; html = `Reel-in in ${Math.max((lOut - o.L) / Math.max(o.vWinch, 0.3), 0).toFixed(0)} s <small>· climb toward the zenith, then hold Space</small>`;
+    cls = "soon"; html = `Reel-in in ${Math.max((lOut - o.L) / Math.max(o.vWinch, 0.3), 0).toFixed(0)} s <small>climb, then hold Space</small>`;
   } else if (chase && ph === "in" && (o.L - lIn) / Math.max(-o.vWinch, 0.3) < PHASE_WARN) {
-    cls = "soon"; html = `Reel-out in ${Math.max((o.L - lIn) / Math.max(-o.vWinch, 0.3), 0).toFixed(0)} s <small>· get ready to dive into figure-eights, then release Space</small>`;
+    cls = "soon"; html = `Reel-out in ${Math.max((o.L - lIn) / Math.max(-o.vWinch, 0.3), 0).toFixed(0)} s <small>then release Space and dive</small>`;
   } else if (!easy && !PLANE && ph === "in" && o.up < pump.upIn - DEPOWER_TOL) {
     // Hard: the depower is the pilot's; point at the optimum's setting
-    cls = "soon"; html = `REEL-IN <small>· depower (↓) to the hollow mark, ${pump.upIn.toFixed(2)} m</small>`;
+    cls = "soon"; html = `REEL-IN <small>depower ↓ to the hollow mark</small>`;
   } else if (!easy && !PLANE && ph === "out" && o.up > pump.upOut + DEPOWER_TOL) {
-    cls = "soon"; html = `REEL-OUT <small>· power up (↑) to the solid mark, ${pump.upOut.toFixed(2)} m</small>`;
+    cls = "soon"; html = `REEL-OUT <small>power up ↑ to the solid mark</small>`;
   }
   phaseEl.className = cls;
   phaseEl.innerHTML = html;
@@ -1563,7 +1577,7 @@ function updateHud(o) {
     lines.push(row("score", `<b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`));
   else if (cy.last && cy.last.valid)
     lines.push(`<span class="dim">last cycle ${(cy.last.power / 1000).toFixed(1)} kW${pctOpt(cy.last.power)} (practice, not scored)</span>`);
-  if (run.strikes) lines.push(row(`<span class="bad">strikes</span>`, `<span class="bad">${"●".repeat(run.strikes)}${"○".repeat(STRIKES_MAX - run.strikes)}</span>`));
+  if (run.strikes) lines.push(row(`<span class="bad">strikes</span>`, `<span class="bad">${strikeDots()}</span>`));
   hud.innerHTML = lines.join("\n");
 
   if (detailsOn) {
@@ -1588,32 +1602,34 @@ energy       ${(o.energy / 3600).toFixed(1)} Wh total (incl. open cycle)
 last cycle   ${last ? `${(last.power / 1000).toFixed(2)} kW · ${last.time.toFixed(0)} s · stroke ${last.stroke.toFixed(0)} m · reel-in ${(100 * last.reelInCost).toFixed(0)} %${last.valid ? "" : " · not counted"}` : "—"}
 KCU speed    ×${sim.cmd.rateScale}`;
   }
+  // The status: a headline (what happened) and, under it, smaller, what to do.
+  // In priority order; the notes marked "more" show from info layer 2 on.
+  // CAPITALS: act now; lowercase: a note.
+  const say = (head, sub) => head + (sub ? `<small>${sub}</small>` : "");
   let msg = "";
-  const Lmax = DATA.tether.length_max;
   if (inMenu || run.over) msg = "";
-  else if (o.crashed) msg = `<span class="bad">CRASHED</span>${o.collapseReason ? " (" + o.collapseReason + ")" : ""} — press R to relaunch`;
-  else if (paused) msg = "PAUSED";
+  else if (o.crashed) msg = say(`<span class="bad">CRASHED</span>${o.collapseReason ? " (" + o.collapseReason + ")" : ""}`, "R to relaunch");
+  else if (paused) msg = say("PAUSED", "P to resume");
   else if (o.broken !== null) {
     // the break outranks the collapse: the drum prompt must stay visible
-    const where = `height ${o.height.toFixed(0)} m, ${Math.hypot(sim.pos[0], sim.pos[1]).toFixed(0)} m from the ground station`;
-    msg = `<span class="bad">TETHER BROKEN</span> — ` + (!o.tripped ? "the ground station is tripping the drum"
-      : o.collapsed ? `drum stopped · kite collapsed (${o.collapseReason})`
-      : `drum stopped · steer the kite down clear of people (↑/↓ power / depower)`) + ` · ${where}`;
+    const where = `${o.height.toFixed(0)} m up, ${Math.hypot(sim.pos[0], sim.pos[1]).toFixed(0)} m out`;
+    msg = say(`<span class="bad">TETHER BROKEN</span>`, !o.tripped ? "drum stopping"
+      : o.collapsed ? `kite collapsed (${o.collapseReason})`
+      : `steer down clear of people · ${where}`);
   }
-  else if (o.collapsed) msg = `<span class="bad">KITE COLLAPSED</span> — ${o.collapseReason}` +
-    (o.model === "6dof" ? " · it re-inflates if the flow comes from the front again" : "");
-  else if (o.launching) msg = easy ? "LAUNCHING — reel-out starts by itself" : `LAUNCHING (depowered) — reel-out starts by itself; power up with ↑ once airborne`;
-  else if (o.phase === "out" && o.L > Lmax - MAX_LENGTH_WARN) msg = `<span class="warn">tether almost fully out</span> — hold Space to reel in; at ${Lmax.toFixed(0)} m it runs off the drum and snaps`;
-  else if (o.phase === "in" && o.L < 60) msg = `<span class="warn">tether short</span> — release Space to reel out`;
-  else if (o.sideslip) msg = `<span class="warn">SIDESLIP</span> — ${Math.abs(o.betaDeg).toFixed(0)}° past the tables, steer back`;
-  else if (o.deepStall) msg = `<span class="bad">DEEP STALL</span> — past the tables; depower to recover`;
-  else if (!o.taut) msg = `<span class="warn">tether slack</span>`;
-  else if (o.stalled) msg = `<span class="bad">STALL</span>`;
-  else if (o.overload) msg = `<span class="bad">tether overload</span>`;
-  else if (o.overspeed) msg = `<span class="bad">drum overspeed</span> — the drive yields above ${(DATA.tether.force_max / 1000).toFixed(1)} kN`;
-  else if (o.saturated) msg = `<span class="warn">turn limited by lift</span>`;
-  else if (o.pastData) msg = `<span class="warn">α ${o.alphaWingDeg.toFixed(1)}° past the ${PLANE_TEXT.short}'s data</span> — C<sub>L</sub> held at its peak above ${(sim.coeffs6.alphaMaxData * 180 / Math.PI).toFixed(1)}°`;
-  else if (!o.alphaValid) msg = `<span class="warn">outside ${MODEL === "rom" ? "ROM validity" : "the tables' range"}</span>`;
+  else if (o.collapsed) msg = say(`<span class="bad">KITE COLLAPSED</span> (${o.collapseReason})`,
+    o.model === "6dof" ? "re-inflates when the wind is back on the front" : "");
+  else if (o.launching) msg = say("LAUNCHING", easy ? "reel-out starts by itself" : "power up ↑ once airborne");
+  else if (o.phase === "in" && o.L < 60) msg = say(`<span class="warn">tether short</span>`, "release Space");
+  else if (o.sideslip && more) msg = say(`<span class="warn">sideslip ${Math.abs(o.betaDeg).toFixed(0)}°</span>`, "steer back");
+  else if (o.deepStall) msg = say(`<span class="bad">DEEP STALL</span>`, "depower to recover");
+  else if (!o.taut) msg = say(`<span class="warn">tether slack</span>`);
+  else if (o.stalled) msg = say(`<span class="bad">STALL</span>`);
+  else if (o.overload) msg = say(`<span class="bad">OVERLOAD</span>`);
+  else if (o.overspeed && (more || !easy)) msg = say(`<span class="bad">drum overspeed</span>`);   // Hard: strikes, so layer 1
+  else if (o.saturated && more) msg = say(`<span class="warn">turn limited by lift</span>`);
+  else if (o.pastData && more) msg = say(`<span class="warn">α ${o.alphaWingDeg.toFixed(0)}° past the ${PLANE_TEXT.short} data</span>`);
+  else if (!o.alphaValid && more) msg = say(`<span class="warn">outside ${MODEL === "rom" ? "ROM validity" : "the tables' range"}</span>`);
   status.innerHTML = msg;
 }
 
