@@ -696,7 +696,7 @@ const MODEL = (() => {
   else console.warn(`&rigid=${name}: no such rigid_body_variants entry, flying the file's rigid body`);
 })();
 const sim = new KiteSim(DATA, { windRef: PLANE_TEXT ? PLANE_TEXT.windDefault : 8, launch: true, model: MODEL });
-let paused = false, camMode = 1, helpVisible = true;   // default: pilot wide
+let paused = false, camMode = 1;                       // default: pilot wide
 // game modes: the winch is automatic in both (force curve on the reel-out,
 // tension on the reel-in, trip after a break); the player holds Space to reel
 // in and releases it to reel out. "easy" = the depower is automatic too,
@@ -734,19 +734,21 @@ window.addEventListener("keydown", (e) => {
     case "p": if (!run.over) paused = !paused; break;
     case "escape": showMenu(); break;
     case "+": case "=": case "-": case "_":
-      if (runLength > 0) { toast("The wind is fixed in a timed run (choose it in the menu)"); break; }
+      if (runLength > 0) { toast("Wind is fixed in a timed run<small>set it in the menu</small>"); break; }
       sim.cmd.windRef = Math.min(Math.max(sim.cmd.windRef + (e.key === "+" || e.key === "=" ? 1 : -1), 2), 20); break;
     case "tab": detailsOn = !detailsOn; details.style.display = detailsOn ? "" : "none"; break;
     case "r": relaunch(); break;
     case "c": camMode = (camMode + 1) % CAM_MODES.length; orbit.enabled = CAM_MODES[camMode] === "orbit"; firstFrame = true; orbitInit = false; break;
     case "k": sim.cmd.rateScale = sim.cmd.rateScale === 1 ? 3 : 1; break;
     case "v": pump.inMode = pump.inMode === "speed" ? "force" : "speed";
-      toast(`Reel-in at constant ${pump.inMode === "speed" ? "speed" : "force"} (V switches)`, 3); break;
+      toast(`Reel-in: constant ${pump.inMode === "speed" ? "speed" : "force"}<small>V to switch</small>`, 3); break;
     case "f": plotOn = !plotOn; break;
-    case "e": powerOn = !powerOn; break;
-    case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on: AWETrim's optimal cycle, restarted with each reel-out" : "Ghost off", 3); break;
-    case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1; break;   // view 1 -> view 2 -> off -> view 1
-    case "h": helpVisible = !helpVisible; document.getElementById("help").style.display = helpVisible ? "" : "none"; break;
+    case "o": powerOn = !powerOn; break;              // (not E: the aircraft's rudder in Hard is Q/E)
+    case "g": ghostOn = !ghostOn; toast(ghostOn ? "Ghost on<small>the optimal cycle (AWETrim)</small>" : "Ghost off", 3); break;
+    case "i": insetView = insetView + 1 < INSET_VIEWS.length ? insetView + 1 : -1;   // view 1 -> view 2 -> off -> view 1
+      if (insetView < 0) insetBig = false; break;
+    case "l": setLayer(infoLayer % 3 + 1); toast(`Info layer ${infoLayer} of 3`, 1.5); break;
+    case "h": setHelpOpen(!helpOpen); break;
   }
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -765,11 +767,13 @@ function breakLine(atKcu) {
   const seg = atKcu ? N - 1 : 1 + Math.floor(Math.random() * (N - 2));
   const left = sim.L * (N - 1 - seg) / N;              // line the kite carries off
   sim.breakTether(seg);
-  breakToast(atKcu ? "Weak link released at the KCU" : `Tether ruptured — the kite carries ${left.toFixed(0)} m of line`);
+  breakToast(atKcu ? "Weak link released at the KCU" : "Tether ruptured", atKcu ? "" : `the kite carries ${left.toFixed(0)} m of line`);
 }
-function breakToast(what) {
-  toast(`<span class="bad">${what}</span> · the ground station trips the drum; steer the kite down clear of people, ↑/↓ power / depower` +
-        ` <span class="dim">(free flight is outside the ${MODEL === "6dof" ? "6-DOF tables' grids" : "ROM's identification"}: qualitative)</span>`, 9);
+// the break, and under it: what happened to the line, what to do, and that
+// free flight is outside the model's data (qualitative)
+function breakToast(what, detail = "") {
+  const sub = [detail, "steer down clear of people (↑/↓)", "model only qualitative here"].filter(Boolean).join(" · ");
+  toast(`<span class="bad">${what}</span><small>${sub}</small>`, 9);
 }
 // paid out to the end, the tether runs off the drum and snaps there (physics.js reelTether)
 let snapSeen = false;
@@ -777,7 +781,7 @@ function checkSnap(o) {
   if (o.broken === null) { snapSeen = false; return; }
   if (snapSeen || o.breakCause !== "max length") return;
   snapSeen = true;
-  breakToast(`Tether fully out (${DATA.tether.length_max.toFixed(0)} m): it ran off the drum and snapped at the ground station`);
+  breakToast("Tether ran off the drum and snapped", `at ${DATA.tether.length_max.toFixed(0)} m`);
 }
 
 function relaunch() {
@@ -799,11 +803,33 @@ function relaunch() {
 // tension above OVERLOAD_TRIP x the rating for OVERLOAD_STRIKE_TIME.
 const STRIKES_MAX = 3, OVERLOAD_STRIKE_TIME = 0.3, OVERSPEED_STRIKE_TIME = 2;   // [-], [s], [s]
 const OVERLOAD_TRIP = 1.1;                                                     // x the tether rating
+function strikeDots() { return "●".repeat(run.strikes) + "○".repeat(STRIKES_MAX - run.strikes); }   // ●●○ = 2 of 3
 // Easy is for learning the cycle: overloads only warn there (strikes in Hard).
 let runLength = 300;                                   // [s]; 0 = free flight
-let detailsOn = false;
+// Information layers: 1 = the essentials, 2 = the whole HUD, 3 = also the
+// details and both plots. L or the HUD's button cycles them; remembered.
+const LAYER_KEY = "awesim-layer";
+let infoLayer = 1;
+try { const v = +localStorage.getItem(LAYER_KEY); if (v >= 1 && v <= 3) infoLayer = v; } catch (e) { /* storage off */ }
+const layerBtn = document.getElementById("hud-more");
+layerBtn.textContent = infoLayer < 3 ? "more (L)" : "less (L)";
+layerBtn.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
+layerBtn.addEventListener("click", () => setLayer(infoLayer % 3 + 1));
+function setLayer(n) {
+  // details and plots open on entering layer 3 and close on leaving it;
+  // between 1 and 2, Tab, F and E stay as the player set them
+  if ((n >= 3) !== (infoLayer >= 3)) {
+    detailsOn = plotOn = powerOn = n >= 3;
+    details.style.display = detailsOn ? "" : "none";
+  }
+  infoLayer = n;
+  try { localStorage.setItem(LAYER_KEY, String(n)); } catch (e) { /* storage off */ }
+  layerBtn.textContent = n < 3 ? "more (L)" : "less (L)";
+}
+let detailsOn = infoLayer >= 3;
 const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0 };
 const details = document.getElementById("details"), toastEl = document.getElementById("toast"), results = document.getElementById("results");
+details.style.display = detailsOn ? "" : "none";
 let toastTimer = null;
 function toast(html, seconds = 6) {
   toastEl.innerHTML = html; toastEl.style.opacity = 1;
@@ -819,28 +845,30 @@ function updateRun(o, dtSim) {
   checkSnap(o);
   const Tmax = DATA.tether.force_max, scored = runLength > 0;
   if (scored && mode !== "hard" && o.T > OVERLOAD_TRIP * Tmax) {
-    if (!run.inOverload) { run.inOverload = true; toast(`<span class="warn">Overload</span> — tension above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN: fly higher or less crosswind (a strike in Hard)`, 3); }
+    if (!run.inOverload) { run.inOverload = true; toast(`<span class="warn">Overload</span> above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN<small>fly higher or less crosswind</small>`, 3); }
   } else if (scored && mode === "hard" && o.T > OVERLOAD_TRIP * Tmax) {
     run.overT += dtSim;
     if (!run.inOverload && run.overT > OVERLOAD_STRIKE_TIME) {
       run.inOverload = true; run.strikes++;
-      toast(`<span class="bad">Overload strike ${run.strikes}/${STRIKES_MAX}</span> — tension above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN (110 % of the rating)`);
+      toast(`<span class="bad">Overload strike ${strikeDots()}</span><small>above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN</small>`);
     }
   } else if (o.T < 0.95 * Tmax) { run.overT = 0; run.inOverload = false; }
   if (scored && o.overspeed) {
     run.speedT += dtSim;
     if (!run.inOverspeed && run.speedT > OVERSPEED_STRIKE_TIME) {
       run.inOverspeed = true; run.strikes++;
-      toast(`<span class="bad">Overspeed strike ${run.strikes}/${STRIKES_MAX}</span> — the drum ran above ${DATA.winch.speed_max} m/s for ${OVERSPEED_STRIKE_TIME} s: depower or fly less crosswind`);
+      toast(`<span class="bad">Overspeed strike ${strikeDots()}</span><small>depower or fly less crosswind</small>`);
     }
   } else if (o.vWinch < DATA.winch.speed_max - 0.2) { run.speedT = 0; run.inOverspeed = false; }
   const cy = o.cycle;
   if (cy.closed > run.lastClosed) {
     run.lastClosed = cy.closed;
     const c = cy.last;
+    // the rest (energy, time, stroke, reel-in cost) is in the details' "last cycle" line
+    const Po = optPower();
     toast(c.valid
-      ? `${scored ? `Cycle ${cy.count}` : "Practice cycle"}: <b>${(c.power / 1000).toFixed(2)} kW</b> net${pctOpt(c.power)} · ${(c.energy / 3600).toFixed(0)} Wh in ${c.time.toFixed(0)} s · stroke ${c.stroke.toFixed(0)} m · reel-in cost ${(100 * c.reelInCost).toFixed(0)} %`
-      : `<span class="warn">Cycle not counted</span>: ${c.why}`);
+      ? `${scored ? `Cycle ${cy.count}` : "Practice cycle"}: <b>${(c.power / 1000).toFixed(2)} kW</b>${Po ? `<small>${(100 * c.power / Po).toFixed(0)} % of optimum</small>` : ""}`
+      : `<span class="warn">Cycle not counted</span><small>${c.why}</small>`);
   }
   if (run.strikes >= STRIKES_MAX) endRun("Three strikes: the ground station tripped");
   else if (o.crashed && o.landing) endRun(o.breakCause === "max length" ? "Kite down: the tether ran off the drum" : "Kite down after the tether break", landingText(o));
@@ -897,24 +925,34 @@ const menu = document.getElementById("menu");
 let menuWind = PLANE_TEXT ? PLANE_TEXT.windDefault : 8;
 const HELP = {
   easy: `<b>EASY</b> · automatic winch and depower<br>
-<b>←/→</b> or <b>A/D</b> steer &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
+<b>←/→</b> or <b>A/D</b> steer &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed &nbsp; <b>F</b> winch plot &nbsp; <b>O</b> power plot<br>
+<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
   hard: `<b>HARD</b> · automatic winch, manual depower<br>
-<b>←/→</b> or <b>A/D</b> steer &nbsp; <b>↑/↓</b> power / depower &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
+<b>←/→</b> or <b>A/D</b> steer &nbsp; <b>↑/↓</b> power / depower &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed &nbsp; <b>F</b> winch plot &nbsp; <b>O</b> power plot<br>
+<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
 };
 if (PLANE) {
   HELP.easy = `<b>${PLANE_TEXT.short} · EASY</b> · attitude assist: you command the turn, it holds the angle of attack (lower on the reel-in)<br>
-<b>←/→</b> or <b>A/D</b> turn (as seen from the ground) &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
+<b>←/→</b> or <b>A/D</b> turn (as seen from the ground) &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>F</b> winch plot &nbsp; <b>O</b> power plot<br>
+<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
   HELP.hard = `<b>${PLANE_TEXT.short} · HARD</b> · direct surfaces, no assist<br>
-<b>←/→</b> aileron &nbsp; <b>↑/↓</b> elevator trim (more / less angle of attack, stays) &nbsp; <b>Q/E</b> rudder &nbsp; hold <b>Space</b> reel in &nbsp; <b>W/S</b> more / less &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot<br>
-<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
+<b>←/→</b> aileron &nbsp; <b>↑/↓</b> elevator trim (more / less angle of attack, stays) &nbsp; <b>Q/E</b> rudder &nbsp; hold <b>Space</b> reel in &nbsp; <b>W/S</b> more / less &nbsp; <b>F</b> winch plot &nbsp; <b>O</b> power plot<br>
+<b>Tab</b> details &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
 }
 HELP.auto = `<b>AUTOPILOT</b> · it flies AWETrim's optimal cycle (the ghost) by itself: path following after awes-dynamics, the optimum's reel-in tension and depower<br>
-<b>←/→</b> take over the steering while held &nbsp; <b>F</b> winch plot &nbsp; <b>E</b> power plot &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>H</b> hide help &nbsp; <b>Esc</b> menu`;
+<b>←/→</b> correct the steering &nbsp; <b>F</b> winch plot &nbsp; <b>O</b> power plot &nbsp; <b>Tab</b> details &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> info layers &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu`;
+// The keys: a small "keys (H)" tag, opened by H or a click.
+const helpEl = document.getElementById("help"), helpKeys = document.getElementById("help-keys"), helpTag = document.getElementById("help-tag");
+let helpOpen = false;
+helpTag.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
+helpTag.addEventListener("click", () => setHelpOpen(!helpOpen));
+function setHelpOpen(on) {
+  helpOpen = on;
+  helpEl.classList.toggle("collapsed", !on);
+  helpTag.textContent = on ? "hide keys (H)" : "keys (H)";
+}
 const MODE_TEXT = {
-  auto: "<b>Autopilot</b>: the kite flies AWETrim's optimal cycle at the wind (the ghost's path) by itself: gain-scheduled LQR path following on the tether sphere with curvature feedforward (awes-dynamics' V3 path-following controller), the course rate turned into steering through AWETrim's turn-rate law. Reel-out: Easy's winch and depower, one figure-eight more or less to end near the optimum's reel-out length. Reel-in: the drum holds the optimum's tension along the path, the KCU its depower. Starts in flight. <b>←/→</b> take over while held.",
+  auto: "<b>Autopilot</b>: the kite flies AWETrim's optimal cycle at the wind (the ghost's path) by itself: gain-scheduled LQR path following on the tether sphere with curvature feedforward (awes-dynamics' V3 path-following controller), the course rate turned into steering through AWETrim's turn-rate law. Reel-out: Easy's winch and depower, one figure-eight more or less to end near the optimum's reel-out length. Reel-in: the drum holds the optimum's tension along the path, the KCU its depower. Starts in flight. <b>←/→</b> correct the steering.",
   easy: "<b>Easy</b>: the winch and the depower follow AWETrim's optimal cycle at the wind (reel-out on its force–speed line, reel-in at its tension). You steer, hold <b>Space</b> to reel in and release it to reel out.",
   hard: "<b>Hard</b>: the winch is automatic as in Easy (hold <b>Space</b> to reel in), the depower is yours (<b>↑/↓</b>): power up for the reel-out, depower for the reel-in, and depower when the drum nears its top speed. Overloads and overspeeds are strikes.",
 };
@@ -932,7 +970,13 @@ if (PLANE) {
   mq('#menu [data-mode="hard"]').textContent = "Hard · direct surfaces";
   mq('#menu [data-mode="auto"]').style.display = "none";
   mq("#menu [data-ghost]").parentElement.parentElement.style.display = "none";
-  mq("#menu .note").innerHTML = `Easy: ←/→ turn, Space reel in. Hard: ←/→ aileron, ↑/↓ elevator trim, Q/E rudder. Fly loops across the wind while reeling out, then fly straight and hold Space to reel in (the ${SPAN} span: ${PLANE.pump.lengthIn}–${PLANE.pump.lengthOut} m). Paid out to its full length, the tether snaps at the drum. In Hard, three strikes (overload or drum overspeed) end the run. Esc returns here.`;
+  mq("#menu .keys").innerHTML = `<span><kbd>←</kbd><kbd>→</kbd></span><span>turn (Easy) · aileron (Hard)</span>
+    <span><kbd>↑</kbd><kbd>↓</kbd></span><span>elevator trim (Hard)</span>
+    <span><kbd>Q</kbd><kbd>E</kbd></span><span>rudder (Hard)</span>
+    <span><kbd>Space</kbd></span><span>hold to reel in, release to reel out</span>
+    <span><kbd>Esc</kbd></span><span>back to this menu</span>
+    <span><kbd>H</kbd></span><span>all keys, in flight</span>`;
+  mq("#menu .note").innerHTML = `Reel out flying loops across the wind, then fly straight and reel in (the ${SPAN} span: ${PLANE.pump.lengthIn}–${PLANE.pump.lengthOut} m). Don't pay out the whole tether: it snaps. In Hard, three strikes (overload or overspeed) end the run.`;
 }
 // the kite: the menu reloads the page with it (?kite=)
 if (!PLANE) {
@@ -1060,17 +1104,19 @@ function startGame(m, wind, fromMenu) {
   resetRun();
   menu.style.display = "none";
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  document.getElementById("help").innerHTML = HELP[m];
+  helpKeys.innerHTML = HELP[m];
   // the wind the run is flown in
   const gh = ghostHeights(wind);
   const zFly = gh ? gh.outMean : PLANE ? PLANE.start.tetherLength * Math.sin(PLANE.start.elevationDeg * Math.PI / 180) : 150;
-  toast(`Wind <b>${wind} m/s</b> at ${WIND_HREF} m → <b>${globalThis.KitePhysics.windSpeed(wind, zFly).toFixed(1)} m/s</b> at ${zFly.toFixed(0)} m, ` +
-        (PLANE ? `where the ${PLANE_TEXT.short} flies` : `where the optimum reels out${optPower() ? ` · optimum ${(optPower() / 1000).toFixed(1)} kW` : ""}`), 7);
+  // the wind where it flies first, the reference wind and the optimum under it
+  toast(`Wind <b>${globalThis.KitePhysics.windSpeed(wind, zFly).toFixed(1)} m/s</b> at ${zFly.toFixed(0)} m` +
+        `<small>${wind} m/s at ${WIND_HREF} m` +
+        (PLANE ? `, where the ${PLANE_TEXT.short} flies` : optPower() ? ` · optimum ${(optPower() / 1000).toFixed(1)} kW` : "") + `</small>`, 7);
 }
 function showMenu() {
   inMenu = true; paused = true;
   if (!sim.out.er) sim.step(1 / 240);               // a first state, so the scene behind the menu is set up
-  document.getElementById("help").innerHTML = HELP[mode];
+  helpKeys.innerHTML = HELP[mode];
   selectMode(mode); selectRun(runLength); selectGhost(ghostOn); setMenuWind(Math.round(sim.cmd.windRef));
   hideResults();
   menu.style.display = "";
@@ -1101,7 +1147,7 @@ const PLANE_SIGN = PLANE ? (() => {
   const de = K.trimElevator(co, a, PLANE.surfaces.max[1]), cm = (sv) => co.evaluate(a, 0, 0, 0, 30, 0, 0, 0, sv).CM;
   return [0, 1, 2].map((k) => { const sv = [0, de, 0]; sv[k] += 0.05 * PLANE.surfaces.max[k]; return Math.sign(cm(sv)[k] - cm([0, de, 0])[k]) || 1; });
 })() : null;
-let planeLast = performance.now(), apOverride = false;
+let planeLast = performance.now(), apOverride = false, apSteer = 0;   // apSteer: the pilot's steering, u_s
 function readInputsPlane() {
   const now = performance.now(), dt = Math.min((now - planeLast) / 1000, 0.1); planeLast = now;
   const left = keys.has("arrowleft") || keys.has("a"), right = keys.has("arrowright") || keys.has("d");
@@ -1132,8 +1178,9 @@ function readInputs() {
   const left = keys.has("arrowleft") || keys.has("a"), right = keys.has("arrowright") || keys.has("d");
   // +u_s turns the kite left as seen by the pilot
   apOverride = left || right;
-  if (autopilot && !apOverride) return;              // the autopilot steers and sets the phase
-  sim.cmd.us = (left ? c.steering_range[1] : 0) + (right ? c.steering_range[0] : 0);
+  apSteer = (left ? c.steering_range[1] : 0) + (right ? c.steering_range[0] : 0);
+  if (autopilot) return;                             // the autopilot flies; ←/→ only correct its steering (frame())
+  sim.cmd.us = apSteer;
   if (holdSteer !== null && !left && !right) sim.cmd.us = holdSteer;
   // the pumping phase: reel-in while Space is held
   if (!inMenu && !paused && !run.over && !sim.launching && sim.broken === null) {
@@ -1153,36 +1200,69 @@ const camPos = new THREE.Vector3(-20, 0, 2), camLook = new THREE.Vector3();
 const basis = new THREE.Matrix4();
 const FRD_TO_SHAPE = new THREE.Quaternion(0, 1, 0, 0);   // pi about y: (x, y, z) -> (-x, y, -z)
 
-// ground-station inset: the scene rendered again from a fixed camera into a small top-right box.
-// I cycles view 1 -> view 2 -> off.
+// ground-station inset: the scene rendered again from a fixed camera into a small top-right box,
+// or enlarged into a centred one. I cycles view 1 -> view 2 -> off; buttons on the frame do the
+// same with the mouse, and a small tag brings it back when hidden.
 const INSET_W = 256, INSET_H = 160, INSET_M = 10;                    // [CSS px] size and margin
+const INSET_BIG = 0.6;                                               // enlarged: this share of the window
 const INSET_VIEWS = [                                                // ground-station frame [m]
   { name: "drum view 1", pos: new THREE.Vector3(2.6, -2.0, 1.6), at: new THREE.Vector3(DRUM_X + 0.2, -0.1, DRUM_Z - 0.25), fov: 38 },
   { name: "drum view 2", pos: new THREE.Vector3(-0.95, 0.35, 1.75), at: new THREE.Vector3(3, -0.6, 2.6), fov: 70 },
 ];
-let insetView = 0;                                                   // index into INSET_VIEWS, or -1 = off
+let insetView = 0, insetBig = false;                                 // index into INSET_VIEWS, or -1 = off; enlarged
 const insetCam = new THREE.PerspectiveCamera(38, INSET_W / INSET_H, 0.05, 500);
+// the frame lets clicks through to the game; only its buttons take them
 const insetFrame = document.createElement("div");
-insetFrame.style.cssText = `position:absolute; top:${INSET_M}px; right:${INSET_M}px; width:${INSET_W}px; height:${INSET_H}px;
-  border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:11px system-ui,sans-serif; color:#e8f0f6;`;
+insetFrame.style.cssText = "position:absolute; border:1px solid rgba(232,240,246,0.6); pointer-events:none; font:12px system-ui,sans-serif; color:#e8f0f6;";
 const insetLabel = document.createElement("span");
 insetLabel.style.cssText = "position:absolute; left:6px; top:4px; text-shadow:0 0 3px #000";
-insetFrame.appendChild(insetLabel);
+const insetBar = document.createElement("div");
+insetBar.style.cssText = "position:absolute; right:4px; bottom:4px; display:flex; gap:4px;";
+function insetButton(text, title, onClick) {
+  const b = document.createElement("button");
+  b.className = "inset-btn"; b.textContent = text; b.title = title; b.tabIndex = -1;
+  b.addEventListener("mousedown", (e) => e.preventDefault());       // no focus, or Space would press it
+  b.addEventListener("click", onClick);
+  return b;
+}
+const insetViewBtns = INSET_VIEWS.map((v, i) => insetButton(String(i + 1), v.name, () => { insetView = i; }));
+const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; });
+const insetHideBtn = insetButton("✕", "hide (I)", () => { insetView = -1; insetBig = false; });
+insetBar.append(...insetViewBtns, insetBigBtn, insetHideBtn);
+insetFrame.append(insetLabel, insetBar);
 document.body.appendChild(insetFrame);
+const insetShow = insetButton("drum view (I)", "show the ground-station view", () => { insetView = 0; });
+insetShow.style.cssText = `position:absolute; top:${INSET_M}px; right:${INSET_M}px;`;
+document.body.appendChild(insetShow);
+// the box in CSS px from the top-left: small top-right, or enlarged and centred (same 16:10 shape)
+function insetRect() {
+  const W = window.innerWidth, H = window.innerHeight;
+  if (!insetBig) return { left: W - INSET_W - INSET_M, top: INSET_M, w: INSET_W, h: INSET_H };
+  let w = INSET_BIG * W, h = w * INSET_H / INSET_W;
+  if (h > INSET_BIG * H) { h = INSET_BIG * H; w = h * INSET_W / INSET_H; }
+  w = Math.round(w); h = Math.round(h);
+  return { left: Math.round((W - w) / 2), top: Math.round((H - h) / 2), w, h };
+}
 function renderInset() {
-  const on = insetView >= 0 && !detailsOn;                           // hidden with the details panel (same corner)
+  // small, it shares the top-right corner with the details panel and hides for it
+  const on = insetView >= 0 && (insetBig || !detailsOn);
   insetFrame.style.display = on ? "" : "none";
+  insetShow.style.display = insetView < 0 && !detailsOn ? "" : "none";
   if (!on) return;
-  const v = INSET_VIEWS[insetView];
-  insetLabel.textContent = `${v.name} · press I to switch`;
+  const v = INSET_VIEWS[insetView], r = insetRect();
+  Object.assign(insetFrame.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.w}px`, height: `${r.h}px`,
+                                    boxShadow: insetBig ? "0 4px 30px rgba(0,0,0,0.5)" : "none" });
+  insetLabel.textContent = v.name;
+  insetViewBtns.forEach((b, i) => b.classList.toggle("sel", i === insetView));
+  insetBigBtn.textContent = insetBig ? "⤡" : "⤢"; insetBigBtn.title = insetBig ? "smaller" : "enlarge";
   if (insetCam.fov !== v.fov) { insetCam.fov = v.fov; insetCam.updateProjectionMatrix(); }
   insetCam.position.copy(groundStation.localToWorld(v.pos.clone()));
   insetCam.up.set(0, 0, 1); insetCam.lookAt(groundStation.localToWorld(v.at.clone()));
-  const w = window.innerWidth, h = window.innerHeight, x = w - INSET_W - INSET_M, y = h - INSET_H - INSET_M;   // viewport y counts from the bottom
+  const W = window.innerWidth, H = window.innerHeight, y = H - r.top - r.h;   // the viewport's y counts from the bottom
   renderer.setScissorTest(true);
-  renderer.setViewport(x, y, INSET_W, INSET_H); renderer.setScissor(x, y, INSET_W, INSET_H);
+  renderer.setViewport(r.left, y, r.w, r.h); renderer.setScissor(r.left, y, r.w, r.h);
   renderer.render(scene, insetCam);
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
 }
 
 function frame(now) {
@@ -1192,7 +1272,12 @@ function frame(now) {
   let stepped = 0;
   if (!paused && !inMenu && !run.over) {
     acc += elapsed;
-    while (acc >= DT) { if (autopilot && !apOverride) autopilot.update(); sim.step(DT); acc -= DT; stepped += DT; }
+    while (acc >= DT) {
+      // the autopilot keeps tracking the path, the phase, the winch and the depower;
+      // while ←/→ are held, only its steering is replaced by the pilot's
+      if (autopilot) { autopilot.update(); if (apOverride) sim.cmd.us = apSteer; }
+      sim.step(DT); acc -= DT; stepped += DT;
+    }
   }
   updateRun(sim.out, stepped);
   const o = sim.out;
@@ -1281,7 +1366,7 @@ function frame(now) {
 // optimum's mean operating points (rings), and the drum's recent path with the
 // operating point now. F hides it, V switches the reel-in strategy.
 const plotEl = document.getElementById("winchplot");
-let plotOn = false;                                   // the winch plot: off by default (F)
+let plotOn = infoLayer >= 3;                          // the winch plot: F, or info layer 3
 const PLOT_TRAIL_TIME = 20, PLOT_TRAIL_DT = 0.1;       // [s] path shown, [s] between its points
 const plotTrail = [];
 let plotTrailT = -Infinity;
@@ -1347,7 +1432,7 @@ function updateWinchPlot(o) {
 // behind it, faint. Lines: the cycle's net mean so far (solid) and AWETrim's
 // optimum at the wind (dashed). E hides it.
 const powerEl = document.getElementById("powerplot");
-let powerOn = true;
+let powerOn = infoLayer >= 3;                         // E, or info layer 3
 const POWER_DT = 0.1;                                  // [s] between trace points
 let powerCur = [], powerPrev = [], powerRef = null, powerT0 = null, powerLastT = -Infinity;
 let powerInAt = null, powerPrevInAt = null, powerPrevMean = null;
@@ -1407,12 +1492,10 @@ function updatePowerPlot(o) {
     `now <b>${(o.power / 1000).toFixed(1)} kW</b> · <span style="color:#ffd166">cycle mean ${mean === null ? "—" : (mean / 1000).toFixed(2) + " kW"}</span>` +
     `${mean !== null ? pctOpt(mean) : ""}<br>` +
     `<span class="dim">${powerT0 === null ? "the first cycle opens in the reel-out · " : ""}${powerPrevMean !== null ? `last cycle ${(powerPrevMean / 1000).toFixed(2)} kW (faint) · ` : ""}<span style="color:${GREEN}">reel-out</span> / <span style="color:${BLUE}">reel-in</span></span>`;
-  // stack above the winch plot when it shows
-  powerEl.style.bottom = `${plotEl.style.display === "none" ? 96 : 96 + plotEl.offsetHeight + 8}px`;
 }
 
 // ---------------- HUD ----------------
-const hud = document.getElementById("hud"), status = document.getElementById("status");
+const hud = document.getElementById("hud-lines"), status = document.getElementById("status");
 function bar(x, lo, hi, centred) {
   const f = Math.min(Math.max((x - lo) / (hi - lo), 0), 1);
   const style = centred ? `left:${Math.min(f, 0.5) * 100}%;width:${Math.abs(f - 0.5) * 100}%` : `left:0;width:${f * 100}%`;
@@ -1428,17 +1511,22 @@ function winchBar(o) {
          `<u style="left:${at(0)}%;opacity:0.5"></u><u style="left:${at(DATA.winch.speed_max)}%;background:#ff8a5c"></u></span>`;
 }
 // depower (power-tape length): powered on the left; marks at the optimum's
-// reel-out and reel-in settings at the set wind
+// reel-out (solid, green) and reel-in (hollow, blue) settings at the set wind
 function depowerBar(o) {
   const [lo, hi] = DATA.controls.depower_range, at = (u) => 100 * Math.min(Math.max((u - lo) / (hi - lo), 0), 1);
   const p = sim.cmd.pump;
   return `<span class="bar wide"><i style="left:0;width:${at(o.up)}%;background:#c9a2ff"></i>` +
-         `<u style="left:${at(p.upOut)}%;background:#5ccf7f"></u><u style="left:${at(p.upIn)}%;background:#5aa0ff"></u></span>`;
+         `<u style="left:${at(p.upOut)}%;background:#5ccf7f"></u>` +
+         `<u style="left:${at(p.upIn)}%;width:6px;margin-left:-3px;background:none;border:2px solid #5aa0ff;box-sizing:border-box"></u></span>`;
 }
+// marks at 80 % and 100 % of the rating, and a "!" above it, so the warning
+// does not rest on the colour alone
 function tensionBar(T) {
   const Tmax = DATA.tether.force_max, hi = 1.25 * Tmax, f = Math.min(Math.max(T, 0) / hi, 1);
   const col = T > Tmax ? "#ff6b6b" : T > 0.8 * Tmax ? "#ffb347" : "#6fc2ff";
-  return `<span class="bar wide"><i style="left:0;width:${f * 100}%;background:${col}"></i><u style="left:${100 / 1.25}%"></u></span>`;
+  return `<span class="bar wide"><i style="left:0;width:${f * 100}%;background:${col}"></i>` +
+         `<u style="left:${80 / 1.25}%;opacity:0.5"></u><u style="left:${100 / 1.25}%"></u></span>` +
+         (T > Tmax ? ` <b class="bad">!</b>` : "");
 }
 // The phase pill: what to fly now; chasing the optimum, a countdown to the
 // recommended switch so the pilot can start changing the trajectory.
@@ -1446,8 +1534,9 @@ const phaseEl = document.getElementById("phase");
 const PHASE_WARN = 10;                                 // [s] countdown before the recommended switch
 const MAX_LENGTH_WARN = 40;                            // [m] warn this far before the tether runs off the drum
 const DEPOWER_TOL = 0.1;                               // [m] Hard: depower this far off the optimum's setting is prompted
-const PHASE_TEXT = { out: "REEL-OUT <small>· fly figure-eights, powered</small>",
-                     in: "REEL-IN <small>· climb to the zenith, depowered</small>" };
+// the headline, and under it (<small>, a line of its own) what to do
+const PHASE_TEXT = { out: "REEL-OUT <small>fly figure-eights</small>",
+                     in: "REEL-IN <small>climb to the zenith</small>" };
 function updatePhase(o) {
   const easy = mode !== "hard", chase = runLength > 0;
   const ph = o.launching ? null : o.phase;
@@ -1456,21 +1545,23 @@ function updatePhase(o) {
   let cls = ph, html = PHASE_TEXT[ph];
   const pump = sim.cmd.pump, Lmax = DATA.tether.length_max, [lIn, lOut] = switchLengths();
   if (ph === "out" && o.L > Lmax - MAX_LENGTH_WARN) {
-    cls = "soon"; html = `TETHER ALMOST FULLY OUT <small>· hold Space to reel in, or it snaps at ${Lmax.toFixed(0)} m</small>`;
+    cls = "soon"; html = `TETHER NEARLY OUT <small>hold Space</small>`;
   } else if (chase && ph === "out" && o.L >= lOut) {
-    cls = "soon"; html = `REEL IN NOW <small>· hold Space: the ${SPAN} span ends at ${lOut.toFixed(0)} m${easy || PLANE ? "" : ", depower (↓)"}</small>`;
+    cls = "soon"; html = `REEL IN NOW <small>hold Space${easy || PLANE ? "" : " and depower ↓"}</small>`;
   } else if (chase && ph === "in" && o.L <= lIn) {
-    cls = "soon"; html = `REEL OUT NOW <small>· release Space: the ${SPAN} span starts at ${lIn.toFixed(0)} m${easy || PLANE ? "" : ", power up (↑)"}</small>`;
+    cls = "soon"; html = `REEL OUT NOW <small>release Space${easy || PLANE ? "" : " and power up ↑"}</small>`;
   } else if (chase && ph === "out" && (lOut - o.L) / Math.max(o.vWinch, 0.3) < PHASE_WARN) {
-    cls = "soon"; html = `Reel-in in ${Math.max((lOut - o.L) / Math.max(o.vWinch, 0.3), 0).toFixed(0)} s <small>· climb toward the zenith, then hold Space</small>`;
+    cls = "soon"; html = `Reel-in in ${Math.max((lOut - o.L) / Math.max(o.vWinch, 0.3), 0).toFixed(0)} s <small>climb, then hold Space</small>`;
   } else if (chase && ph === "in" && (o.L - lIn) / Math.max(-o.vWinch, 0.3) < PHASE_WARN) {
-    cls = "soon"; html = `Reel-out in ${Math.max((o.L - lIn) / Math.max(-o.vWinch, 0.3), 0).toFixed(0)} s <small>· get ready to dive into figure-eights, then release Space</small>`;
+    cls = "soon"; html = `Reel-out in ${Math.max((o.L - lIn) / Math.max(-o.vWinch, 0.3), 0).toFixed(0)} s <small>then release Space and dive</small>`;
   } else if (!easy && !PLANE && ph === "in" && o.up < pump.upIn - DEPOWER_TOL) {
     // Hard: the depower is the pilot's; point at the optimum's setting
-    cls = "soon"; html = `REEL-IN <small>· depower (↓) to the blue mark, ${pump.upIn.toFixed(2)} m</small>`;
+    cls = "soon"; html = `REEL-IN <small>depower ↓ to the hollow mark</small>`;
   } else if (!easy && !PLANE && ph === "out" && o.up > pump.upOut + DEPOWER_TOL) {
-    cls = "soon"; html = `REEL-OUT <small>· power up (↑) to the green mark, ${pump.upOut.toFixed(2)} m</small>`;
+    cls = "soon"; html = `REEL-OUT <small>power up ↑ to the solid mark</small>`;
   }
+  // the autopilot flies: the phase only, no pilot hints
+  if (mode === "auto") { cls = ph; html = ph === "out" ? "REEL-OUT" : "REEL-IN"; }
   phaseEl.className = cls;
   phaseEl.innerHTML = html;
 }
@@ -1492,36 +1583,50 @@ function tetherLine(o) {
   let note;
   if (runLength > 0) {
     const inSpan = o.L >= lIn - 1 && o.L <= lOut + 1;
-    note = `<span style="color:${inSpan ? "#ffe27a" : "#ffb347"}">${SPAN} ${lIn.toFixed(0)}–${lOut.toFixed(0)} m</span>`;
+    note = `<span style="color:${inSpan ? "#ffe27a" : "#ffb347"}">${SPAN} ${lIn.toFixed(0)}–${lOut.toFixed(0)} m${inSpan ? "" : " (outside)"}</span>`;
   } else note = `<span class="dim">of ${o.Lmax.toFixed(0)} m</span>`;
-  return `tether   ${strokeBar(o)} ${o.L.toFixed(0)} m ${note}`;
+  return row("tether", `${strokeBar(o)} ${o.L.toFixed(0)} m ${note}`);
+}
+// a HUD line: the label in a fixed-width column (.k), so the values line up in a proportional font
+function row(label, value) { return `<span class="k">${label}</span>${value}`; }
+// the autopilot sign under the pill: only while it flies the kite (the dot stands still when paused)
+const autopilotEl = document.getElementById("autopilot");
+function updateAutopilotSign(o) {
+  const on = autopilot && !inMenu && !run.over && !o.crashed && o.broken === null;
+  autopilotEl.style.display = on ? "" : "none";
+  autopilotEl.className = paused ? "paused" : "";
 }
 function updateHud(o) {
   updatePhase(o);
+  updateAutopilotSign(o);
   const c = DATA.controls, easy = mode !== "hard", cy = o.cycle, pump = sim.cmd.pump;
   const phase = o.broken !== null ? "TETHER BROKEN" : o.launching ? "LAUNCH" : o.phase === "out" ? "REEL-OUT" : "REEL-IN";
   const clock = runLength > 0 ? `⏱ ${fmtTime(runLength - o.t)}` : "free flight";
   const cycAvg = cy.open ? (o.energy - cy.eStart) / Math.max(o.t - cy.tStart, 1e-6) : null;
   const atLimit = o.vWinch >= DATA.winch.speed_max - 0.05;
+  // layer 1: the essentials (Hard adds the depower, the pilot's job there); layer 2: the rest
+  const more = infoLayer >= 2, auto = mode === "auto";
   const lines = [
-    `<b>${mode.toUpperCase()} · ${phase}</b>   ${clock}`,
-    `power    <b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`,
-    `<span class="${o.overload ? "bad" : ""}">tension</span>  ${tensionBar(o.T)} ${(o.T / 1000).toFixed(1)} kN`,
+    more ? `<b>${auto ? "" : mode.toUpperCase() + " · "}${phase}</b>   ${clock}` : clock,
+    row("power", `<b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`),
+    row(`<span class="${o.overload ? "bad" : ""}">tension</span>`, `${tensionBar(o.T)}${more ? ` ${(o.T / 1000).toFixed(1)} kN` : ""}`),
   ];
   const spd = o.overspeed ? ` <span class="bad">OVERSPEED</span>` : atLimit ? ` <span class="warn">at limit</span>` : "";
-  lines.push(`winch    ${winchBar(o)} ${o.vWinch >= 0 ? " " : ""}${o.vWinch.toFixed(1)} m/s${spd}`,
-             o.surf ? `surfaces ail ${fmtAil(o.surf[0])}  elev ${(o.surf[1] * 57.3).toFixed(1).padStart(5)}°  rud ${(o.surf[2] * 57.3).toFixed(1).padStart(5)}°   α ${o.alphaDeg.toFixed(1)}°  β ${o.betaDeg.toFixed(1)}°  va ${o.va.toFixed(0)} m/s`
-                    : `depower  ${depowerBar(o)} ${o.up.toFixed(2)} m`,
-             tetherLine(o),
-             `height   ${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`,
-             `wind     <b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`,
-             PLANE ? `turn     ${o.turnRate.toFixed(2)} rad/s` : `steer    ${bar(o.us, c.steering_range[0], c.steering_range[1], true)}`);
-  if (runLength > 0)
-    lines.push(`score    <b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`);
-  else if (cy.last && cy.last.valid)
+  if (more) lines.push(row("winch", `${winchBar(o)} ${o.vWinch >= 0 ? " " : ""}${o.vWinch.toFixed(1)} m/s${spd}`));
+  if (more || !easy)
+    lines.push(o.surf ? row("surfaces", `ail ${fmtAil(o.surf[0])}  elev ${(o.surf[1] * 57.3).toFixed(1).padStart(5)}°  rud ${(o.surf[2] * 57.3).toFixed(1).padStart(5)}°   α ${o.alphaDeg.toFixed(1)}°  β ${o.betaDeg.toFixed(1)}°  va ${o.va.toFixed(0)} m/s`)
+                      : row("depower", `${depowerBar(o)} ${o.up.toFixed(2)} m`));
+  if (more)
+    lines.push(tetherLine(o),
+               row("height", `${o.height.toFixed(0)} m   el ${o.elevation.toFixed(0)}°   az ${o.azimuth.toFixed(0)}°`),
+               row("wind", `<b>${o.vw.toFixed(1)} m/s</b> at the kite <span class="dim">(${sim.cmd.windRef} m/s at ${WIND_HREF} m)</span>`),
+               PLANE ? row("turn", `${o.turnRate.toFixed(2)} rad/s`) : row("steer", bar(o.us, c.steering_range[0], c.steering_range[1], true)));
+  const scoreLine = more || !auto;                     // the autopilot's score: from layer 2
+  if (scoreLine && runLength > 0)
+    lines.push(row("score", `<b>${(cy.energyValid / 3600).toFixed(0)} Wh</b> · ${cy.count} cycle${cy.count === 1 ? "" : "s"}${cy.bestPower > 0 ? ` · best ${(cy.bestPower / 1000).toFixed(1)} kW` : ""}`));
+  else if (scoreLine && cy.last && cy.last.valid)
     lines.push(`<span class="dim">last cycle ${(cy.last.power / 1000).toFixed(1)} kW${pctOpt(cy.last.power)} (practice, not scored)</span>`);
-  if (run.strikes) lines.push(`<span class="bad">strikes  ${"●".repeat(run.strikes)}${"○".repeat(STRIKES_MAX - run.strikes)}</span>`);
-  lines.push(`<span class="dim">Tab: details</span>`);
+  if (run.strikes) lines.push(row(`<span class="bad">strikes</span>`, `<span class="bad">${strikeDots()}</span>`));
   hud.innerHTML = lines.join("\n");
 
   if (detailsOn) {
@@ -1546,32 +1651,34 @@ energy       ${(o.energy / 3600).toFixed(1)} Wh total (incl. open cycle)
 last cycle   ${last ? `${(last.power / 1000).toFixed(2)} kW · ${last.time.toFixed(0)} s · stroke ${last.stroke.toFixed(0)} m · reel-in ${(100 * last.reelInCost).toFixed(0)} %${last.valid ? "" : " · not counted"}` : "—"}
 KCU speed    ×${sim.cmd.rateScale}`;
   }
+  // The status: a headline (what happened) and, under it, smaller, what to do.
+  // In priority order; the notes marked "more" show from info layer 2 on.
+  // CAPITALS: act now; lowercase: a note.
+  const say = (head, sub) => head + (sub ? `<small>${sub}</small>` : "");
   let msg = "";
-  const Lmax = DATA.tether.length_max;
   if (inMenu || run.over) msg = "";
-  else if (o.crashed) msg = `<span class="bad">CRASHED</span>${o.collapseReason ? " (" + o.collapseReason + ")" : ""} — press R to relaunch`;
-  else if (paused) msg = "PAUSED";
+  else if (o.crashed) msg = say(`<span class="bad">CRASHED</span>${o.collapseReason ? " (" + o.collapseReason + ")" : ""}`, "R to relaunch");
+  else if (paused) msg = say("PAUSED", "P to resume");
   else if (o.broken !== null) {
     // the break outranks the collapse: the drum prompt must stay visible
-    const where = `height ${o.height.toFixed(0)} m, ${Math.hypot(sim.pos[0], sim.pos[1]).toFixed(0)} m from the ground station`;
-    msg = `<span class="bad">TETHER BROKEN</span> — ` + (!o.tripped ? "the ground station is tripping the drum"
-      : o.collapsed ? `drum stopped · kite collapsed (${o.collapseReason})`
-      : `drum stopped · steer the kite down clear of people (↑/↓ power / depower)`) + ` · ${where}`;
+    const where = `${o.height.toFixed(0)} m up, ${Math.hypot(sim.pos[0], sim.pos[1]).toFixed(0)} m out`;
+    msg = say(`<span class="bad">TETHER BROKEN</span>`, !o.tripped ? "drum stopping"
+      : o.collapsed ? `kite collapsed (${o.collapseReason})`
+      : `steer down clear of people · ${where}`);
   }
-  else if (o.collapsed) msg = `<span class="bad">KITE COLLAPSED</span> — ${o.collapseReason}` +
-    (o.model === "6dof" ? " · it re-inflates if the flow comes from the front again" : "");
-  else if (o.launching) msg = easy ? "LAUNCHING — reel-out starts by itself" : `LAUNCHING (depowered) — reel-out starts by itself; power up with ↑ once airborne`;
-  else if (o.phase === "out" && o.L > Lmax - MAX_LENGTH_WARN) msg = `<span class="warn">tether almost fully out</span> — hold Space to reel in; at ${Lmax.toFixed(0)} m it runs off the drum and snaps`;
-  else if (o.phase === "in" && o.L < 60) msg = `<span class="warn">tether short</span> — release Space to reel out`;
-  else if (o.sideslip) msg = `<span class="warn">SIDESLIP</span> — ${Math.abs(o.betaDeg).toFixed(0)}° past the tables, steer back`;
-  else if (o.deepStall) msg = `<span class="bad">DEEP STALL</span> — past the tables; depower to recover`;
-  else if (!o.taut) msg = `<span class="warn">tether slack</span>`;
-  else if (o.stalled) msg = `<span class="bad">STALL</span>`;
-  else if (o.overload) msg = `<span class="bad">tether overload</span>`;
-  else if (o.overspeed) msg = `<span class="bad">drum overspeed</span> — the drive yields above ${(DATA.tether.force_max / 1000).toFixed(1)} kN`;
-  else if (o.saturated) msg = `<span class="warn">turn limited by lift</span>`;
-  else if (o.pastData) msg = `<span class="warn">α ${o.alphaWingDeg.toFixed(1)}° past the ${PLANE_TEXT.short}'s data</span> — C<sub>L</sub> held at its peak above ${(sim.coeffs6.alphaMaxData * 180 / Math.PI).toFixed(1)}°`;
-  else if (!o.alphaValid) msg = `<span class="warn">outside ${MODEL === "rom" ? "ROM validity" : "the tables' range"}</span>`;
+  else if (o.collapsed) msg = say(`<span class="bad">KITE COLLAPSED</span> (${o.collapseReason})`,
+    o.model === "6dof" ? "re-inflates when the wind is back on the front" : "");
+  else if (o.launching) msg = say("LAUNCHING", easy ? "reel-out starts by itself" : "power up ↑ once airborne");
+  else if (o.phase === "in" && o.L < 60) msg = say(`<span class="warn">tether short</span>`, "release Space");
+  else if (o.sideslip && more) msg = say(`<span class="warn">sideslip ${Math.abs(o.betaDeg).toFixed(0)}°</span>`, "steer back");
+  else if (o.deepStall) msg = say(`<span class="bad">DEEP STALL</span>`, "depower to recover");
+  else if (!o.taut) msg = say(`<span class="warn">tether slack</span>`);
+  else if (o.stalled) msg = say(`<span class="bad">STALL</span>`);
+  else if (o.overload) msg = say(`<span class="bad">OVERLOAD</span>`);
+  else if (o.overspeed && (more || !easy)) msg = say(`<span class="bad">drum overspeed</span>`);   // Hard: strikes, so layer 1
+  else if (o.saturated && more) msg = say(`<span class="warn">turn limited by lift</span>`);
+  else if (o.pastData && more) msg = say(`<span class="warn">α ${o.alphaWingDeg.toFixed(0)}° past the ${PLANE_TEXT.short} data</span>`);
+  else if (!o.alphaValid && more) msg = say(`<span class="warn">outside ${MODEL === "rom" ? "ROM validity" : "the tables' range"}</span>`);
   status.innerHTML = msg;
 }
 

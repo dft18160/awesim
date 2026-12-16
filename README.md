@@ -25,7 +25,7 @@ From a clone, `play.bat` serves `web/` locally and opens it (Python 3).
 - **Free flight**: launch from the ground and fly as long as you like, no score.
 
 **Modes**: the winch is automatic in both (the optimal cycle's force–speed line on the
-reel-out, its tension on the reel-in). Hold `Space` to reel in, release it to reel out. The power plot (`E`) traces the drum's power over
+reel-out, its tension on the reel-in). Hold `Space` to reel in, release it to reel out. The power plot (`O`) traces the drum's power over
 the cycle: the reel-out in green, the reel-in in blue, the previous cycle faint behind it,
 the cycle's net mean so far and the optimum. The winch plot (`F`, off at the start) shows
 the reel-out curve (`W/S` scale it) against the optimum's and the reel-in setpoint:
@@ -39,7 +39,7 @@ LEI-V3); paid out to the end, it runs off the drum and snaps there.
 Steer with `←/→` or `A/D`. `Tab` details, `C` camera, `Esc` menu, `H` help.
 
 **Autopilot** (menu, *Autopilot · watch*): the kite flies AWETrim's optimal cycle at the
-wind (the ghost's path) by itself, starting in flight; `←/→` take over while held. Ported
+wind (the ghost's path) by itself, starting in flight; `←/→` correct the steering (the autopilot keeps the phase, winch and depower). Ported
 from awes-dynamics' V3 path-following controller (`v3_path_following.py`): cross-track
 and course errors on the tether sphere, LQR gains scheduled on v_t/l, curvature
 feedforward; the course rate becomes steering through AWETrim's turn-rate law. Reel-out:
