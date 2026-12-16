@@ -1589,8 +1589,16 @@ function tetherLine(o) {
 }
 // a HUD line: the label in a fixed-width column (.k), so the values line up in a proportional font
 function row(label, value) { return `<span class="k">${label}</span>${value}`; }
+// the autopilot sign under the pill: only while it flies the kite (the dot stands still when paused)
+const autopilotEl = document.getElementById("autopilot");
+function updateAutopilotSign(o) {
+  const on = autopilot && !inMenu && !run.over && !o.crashed && o.broken === null;
+  autopilotEl.style.display = on ? "" : "none";
+  autopilotEl.className = paused ? "paused" : "";
+}
 function updateHud(o) {
   updatePhase(o);
+  updateAutopilotSign(o);
   const c = DATA.controls, easy = mode !== "hard", cy = o.cycle, pump = sim.cmd.pump;
   const phase = o.broken !== null ? "TETHER BROKEN" : o.launching ? "LAUNCH" : o.phase === "out" ? "REEL-OUT" : "REEL-IN";
   const clock = runLength > 0 ? `⏱ ${fmtTime(runLength - o.t)}` : "free flight";
@@ -1598,10 +1606,8 @@ function updateHud(o) {
   const atLimit = o.vWinch >= DATA.winch.speed_max - 0.05;
   // layer 1: the essentials (Hard adds the depower, the pilot's job there); layer 2: the rest
   const more = infoLayer >= 2, auto = mode === "auto";
-  // the autopilot: a small tag at every layer; its score from layer 2
-  const tag = auto ? `<span class="ap-tag">autopilot</span>  ` : "";
   const lines = [
-    tag + (more ? `<b>${auto ? "" : mode.toUpperCase() + " · "}${phase}</b>   ${clock}` : clock),
+    more ? `<b>${auto ? "" : mode.toUpperCase() + " · "}${phase}</b>   ${clock}` : clock,
     row("power", `<b>${(o.power / 1000).toFixed(1)} kW</b>   this cycle ${cycAvg === null ? "—" : (cycAvg / 1000).toFixed(1) + " kW"}`),
     row(`<span class="${o.overload ? "bad" : ""}">tension</span>`, `${tensionBar(o.T)}${more ? ` ${(o.T / 1000).toFixed(1)} kN` : ""}`),
   ];

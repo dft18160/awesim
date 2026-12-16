@@ -40,7 +40,6 @@
   #hud { position: absolute; top: 10px; left: 10px; background: var(--panel-bg); color: var(--text); padding: 10px 12px;
          border-radius: 8px; font: 15px var(--font-ui); font-variant-numeric: tabular-nums; line-height: 1.45; min-width: 300px;
          pointer-events: none; white-space: pre; }
-  #hud .ap-tag { padding: 0 6px; font-size: 12px; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; }   /* autopilot mode */
   #hud .k { display: inline-block; width: 5.2em; }   /* the label column: values line up in a proportional font */
   #phase { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 7px 18px; border-radius: 14px;
            font: 600 17px var(--font-ui); color: var(--white); pointer-events: none; text-align: center; white-space: nowrap;
@@ -50,6 +49,15 @@
   #phase.soon { background: var(--soon); animation: pulse 0.8s ease-in-out infinite alternate; }
   #phase small { display: block; font: 400 15px var(--font-ui); }   /* the hint, under the headline */
   @keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }
+  /* autopilot mode: under the (one-line) pill, above the status; the dot breathes while it flies */
+  #autopilot { position: absolute; top: 55px; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 6px;
+               font: 600 13px/16px var(--font-ui); letter-spacing: 0.06em; color: var(--accent); background: var(--panel-bg-strong);
+               pointer-events: none; white-space: nowrap; }
+  #autopilot i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--accent);
+                 animation: breathe 1s ease-in-out infinite alternate; }
+  #autopilot.paused i { animation: none; }
+  @keyframes breathe { from { opacity: 1; } to { opacity: 0.2; } }
+  @media (prefers-reduced-motion: reduce) { #autopilot i { animation: none; } }
   #status { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); font: 600 22px var(--font-ui);
             color: var(--white); background: var(--panel-bg-strong); padding: 6px 14px; border-radius: 8px;
             pointer-events: none; text-align: center; }
@@ -130,6 +138,7 @@
 <body>
 <div id="hud"><div id="hud-lines"></div><button id="hud-more" tabindex="-1"></button></div>
 <div id="phase" style="display:none"></div>
+<div id="autopilot" style="display:none"><i></i>AUTOPILOT</div>
 <div id="status"></div>
 <div id="menu" style="display:none"><div class="card">
   <h1>AWESim <span class="dim" style="font-size:0.45em;font-weight:normal">v1.4.0</span></h1>
