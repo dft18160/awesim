@@ -1434,14 +1434,16 @@ function drawKiteCards(dt) {
   if (!cards) buildCards();
   const { r, sc, cam, models } = cards;
   for (const el of document.querySelectorAll("canvas.pic")) {   // Flight setup's cards and the Ready card's picture
-    if (el.closest("#ready") && !readyOpen()) continue;
+    if (!el.closest("#ready") === readyOpen()) continue;   // the Ready card's picture while it is open, else the cards (hidden ones keep a size)
     const k = el.dataset.kite, md = models[k], w = el.clientWidth, h = el.clientHeight;
     if (!w || !h) continue;
     const turning = k === pickedKite;
     if (!turning && md.angle !== md.angle0) { md.angle = md.angle0; md.drawn = false; }   // unpicked: back to the start, drawn once
     if (!turning && md.drawn && el.width === Math.round(w * window.devicePixelRatio) && el.height === Math.round(h * window.devicePixelRatio)) continue;   // the still ones once (and when resized)
     if (turning) md.angle += CARD_TURN * dt;
-    r.setSize(w, h, false); cam.aspect = w / h;
+    // a resize reallocates the renderer's buffer even at the same size: only on a change (two sizes a frame froze the Ready card, M1)
+    if (r._w !== w || r._h !== h) { r.setSize(w, h, false); r._w = w; r._h = h; }
+    cam.aspect = w / h;
     // far enough for the whole kite as it turns: its turning radius across, its height and depth up the picture
     const tv = Math.tan(cam.fov * Math.PI / 360), halfW = 1.08 * md.R, halfH = 1.1 * (md.H / 2 * Math.cos(CARD_EL) + md.R * Math.sin(CARD_EL));
     const d = Math.max(halfW / (tv * cam.aspect), halfH / tv) + 0.6 * md.R;
@@ -1773,8 +1775,8 @@ document.getElementById("m-wind-up").addEventListener("click", () => setMenuWind
 // on the Fly button with a magenta bar running down; Enter flies sooner, always through the full COUNT s countdown
 // over the scene. Esc in the countdown returns to the page the card was opened from.
 const READY_AUTO = 15, READY_SHOW = 5, COUNT = 3;      // [s]
-const READY_FADE = 500;                                 // [ms] the card's content, then its window box, fading out before the run or countdown
-const WIN_IN = 550;                                     // [ms] back from the card: its content out 0.15, resize 0.25, content in 0.15
+const READY_FADE = 230;                                 // [ms] the card's content and its window box fading out together (0.2 s, a little margin) before the run or countdown (M1)
+const WIN_IN = 250;                                     // [ms] back from the card: its content out, the resize and the content in, together (M1)
 const readyEl = document.getElementById("ready"), countEl = document.getElementById("count");
 const readyFly = readyEl.querySelector(".rfl"), readyBar = readyEl.querySelector(".rbar");
 let readyT0 = null, countEnd = null;                    // [ms] performance.now(): the card opened, the countdown ends
@@ -1977,7 +1979,8 @@ const FRD_TO_SHAPE = new THREE.Quaternion(0, 1, 0, 0);   // pi about y: (x, y, z
 // or enlarged into a centred one. I shows and hides it. A white frame around the picture, a
 // "Ground station [I]" tab on its top edge; enlarge and close sit in the picture's bottom-right corner;
 // the same tab alone brings it back when hidden. A second view (from inside the housing) is
-// off for now: DRUM_VIEW_2 = true brings it back, with [1] [2] boxes on the tab and I cycling.
+// off for now: DRUM_VIEW_2 = true brings it back, with [1] [2] boxes on the tab and I cycling. Parked (06 consistency C4;
+// a close-up for the award video, Oriol's shot ideas): its tab predates the step-103 Ground station bar and needs reworking first.
 const INSET_W = 224, INSET_H = 119, INSET_M = 10;                    // [CSS px] picture size and margin
 const INSET_FRAME = 4, INSET_TAB = 32;                               // [CSS px] frame (3 padding + 1 line), tab height
 const INSET_BIG = 0.6;                                               // enlarged: this share of the window
@@ -2343,7 +2346,7 @@ function updateMessages(o, dt) {
     if (autopilot && o.broken === null) C.push({ kind: "ap", key: "ap", html: `<svg class="apd" viewBox="0 0 14 14"><circle class="r" cx="7" cy="7" r="6.25"/><circle class="f" cx="7" cy="7" r="4"/></svg><span>Autopilot</span>` });   // one SVG: ring and dot share a centre at any zoom
     else if (o.broken === null) C.push({ kind: "mode", key: "mode", html: `<span>${PILOT_TEXT[mode]}</span>` });   // Easy / Hard, in the Autopilot tag's place (06 step 82)
     if (o.broken === null)                             // every layer, minimal too (06 step 96)
-      C.push({ kind: "phase", key: "phase", html: `<span class="pr">${ringSvg(o.launching || o.phase === "out")}<span class="pw">${phaseWord.textContent}</span></span>` });
+      C.push({ kind: "phase", key: "phase", html: `<span class="pr">${ringSvg(o.launching || o.phase === "out")}<span class="pw">${phaseWord}</span></span>` });
     if (phaseHtml) C.push({ kind: "cue", key: "cue", html: phaseHtml });   // what to do: a tab that slides out beside the phase tag (06 step 82)
     if (centreEv && (centreEv.left -= dt) <= 0) centreEv = null;
     if (centreEv) C.push(centreEv);
@@ -2353,8 +2356,8 @@ function updateMessages(o, dt) {
   if (helpOpen && helpEl.style.left !== x) helpEl.style.left = x;   // the key list too (06 consistency B4)
   drawStack(centreEl, C);
   const tag = centreEl.querySelector(".wb.phase:not(.out) .bar"), cueTab = centreEl.querySelector(".wb.cue:not(.out) .bar");
-  if (tag) { paintPulse(tag, cueTab ? 0 : phaseK, true); tag.querySelector(".rg").setAttribute("transform", `rotate(${ringAngle.toFixed(1)} 16 16)`); }
-  if (cueTab) paintPulse(cueTab, phaseK, true);        // the switch pulse on the tab that asks for the key; the autopilot's flash (no tab) on the phase tag
+  if (tag) { paintPulse(tag, cueTab ? 0 : phaseK); tag.querySelector(".rg").setAttribute("transform", `rotate(${ringAngle.toFixed(1)} 16 16)`); }
+  if (cueTab) paintPulse(cueTab, phaseK);        // the switch pulse on the tab that asks for the key; the autopilot's flash (no tab) on the phase tag
 }
 // the stacks' places: under the columns (scaled with them at layer 2); with the rows off,
 // both at one height, under the drum view (the same when it is off: not in the corners)
@@ -2538,35 +2541,30 @@ function signed(x, digits) { const s = Math.abs(x).toFixed(digits); return (x < 
 const powerIn = (W, f = signed) => Math.abs(W) >= 999.5e3 ? [f(W / 1e6, 2), "MW"] : [f(W / 1000, 1), "kW"];
 const plotPower = (...W) => Math.max(...W.map(Math.abs)) >= 999.5e3 ? [1e6, "MW"] : [1e3, "kW"];   // a plot's [divisor, unit]
 const energyIn = (Wh, f = signed) => Math.abs(Wh) >= 9999.5 ? [f(Wh / 1000, 1), "kWh"] : Math.abs(Wh) >= 999.5 ? [f(Wh / 1000, 2), "kWh"] : [f(Wh, 0), "Wh"];   // kWh from 1000 Wh (06 step 102)
-// The phase indicator on the strip: the word, + (reel-out) or − (reel-in), and
+// The phase, as the tag at the top centre shows it (the strip's phase cell is gone, 06 consistency C2): the word, and
 // the ring's gap turning clockwise on reel-out, anticlockwise on reel-in, at one
 // turn per 2 s whatever the frame rate. Still while paused and with reduced motion.
-const ringGap = document.getElementById("ring-gap"), ringPlus = document.getElementById("ring-plus"),
-      phaseWord = document.getElementById("phase-word");
+let phaseWord = "";
 const RING_SPEED = 180;                                // [deg/s]
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let ringAngle = -90;                                   // [deg] the gap's angle; SVG angles turn clockwise (y points down)
 // Under the word, line 2 (06 steps 58, 61): what to do when it is time to switch ("hold
 // [Space] to reel in"; Hard adds its depower hint), or Hard's depower hint mid-phase;
-// nothing otherwise. The same two lines are the phase tag at the top centre in layers 1 and 2;
-// the cell shows only at layer 3 (step 59). At switch time the tag (or cell) pulses pale
+// nothing otherwise: the cue tab beside the phase tag at the top centre (step 82). At switch time the tag pulses pale
 // pink, CUE_PERIOD per in-and-out, until the switch; the autopilot switches by itself, so
 // it gets one longer pulse at each switch: up to pink, held, back (AP_FLASH; 06 step 71), a steady tint with reduced motion.
-const phCell = stripEl.querySelector(".ph"), phLine = document.getElementById("ph-line");
-phCell.style.display = "none";                         // the strip's phase cell: off, the phase tag shows at every layer (06 step 96)
 const CUE_PERIOD = 1.5;                                // [s]
 const AP_FLASH = [0.4, 1.8, 3.4];                      // [s] the autopilot's switch: pink by, held until, grey again by
-const MAG_RGB = [192, 57, 154], PINK_RGB = [246, 213, 236], STRIP_RGB = [233, 235, 238], WHITE_RGB = [255, 255, 255], LINE_RGB = [154, 161, 170];
+const MAG_RGB = [192, 57, 154], PINK_RGB = [246, 213, 236], WHITE_RGB = [255, 255, 255], LINE_RGB = [154, 161, 170];
 let apPhase = null, flashT = null, cueT = 0;           // the autopilot's last phase; [s] into its pulse, or null; [s] into the cue
 let phaseK = 0, phaseHtml = "";                        // this frame's pulse (0 grey .. 1 pink) and line 2
 const mixRGB = (a, b, k) => a.map((c, i) => Math.round(c + (b[i] - c) * k)).join(",");
-function paintPulse(el, k, tag) {                      // the tag: translucent white to pink, its border to magenta; the cell: strip grey to pink
+function paintPulse(el, k) {                           // a tag: translucent white to pink, its border to magenta
   const key = k ? k.toFixed(3) : "";
   if (el.dataset.k === key) return;
   el.dataset.k = key;
   if (!k) { el.style.background = el.style.borderColor = el.style.boxShadow = ""; return; }
-  if (tag) { el.style.background = `rgba(${mixRGB(WHITE_RGB, PINK_RGB, k)},${(0.55 + 0.45 * k).toFixed(3)})`; el.style.borderColor = `rgb(${mixRGB(LINE_RGB, MAG_RGB, k)})`; }
-  else { el.style.background = `rgb(${mixRGB(STRIP_RGB, PINK_RGB, k)})`; el.style.boxShadow = `inset 0 0 0 1px rgba(192,57,154,${k.toFixed(3)})`; }
+  el.style.background = `rgba(${mixRGB(WHITE_RGB, PINK_RGB, k)},${(0.55 + 0.45 * k).toFixed(3)})`; el.style.borderColor = `rgb(${mixRGB(LINE_RGB, MAG_RGB, k)})`;
 }
 function phaseLineOf(o, cue) {
   if (o.broken !== null) return "";
@@ -2581,16 +2579,16 @@ function phaseLineOf(o, cue) {
   return "";
 }
 // the phase tag's ring (06 step 61): the strip's, its gap a break in the stroke (the tag's background
-// changes, so no patch over it), turned with the strip's (ringAngle); + on reel-out
+// changes, so no patch over it), turned by ringAngle; + on reel-out
 const ringSvg = (plus) => `<svg width="26" height="26" viewBox="-1 -1 34 34" aria-hidden="true">` +
   `<circle class="rg" cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="64 5.1" stroke-dashoffset="-2.55"/>` +
   `<line x1="11.5" y1="16" x2="20.5" y2="16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>` +
   (plus ? `<line x1="16" y1="11.5" x2="16" y2="20.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>` : "") + `</svg>`;
 function switchCue(o) {                                // "in" (time to reel in), "out", or null
   if (mode === "auto" || o.broken !== null || o.collapsed || o.launching || inMenu || run.over) return null;
-  const chase = runLength > 0, [lIn, lOut] = switchLengths();
-  if (o.phase === "out" && chase && o.L >= lOut) return "in";
-  if (o.phase === "in" && (o.L < 60 || (chase && o.L <= lIn))) return "out";   // (also when the tether gets short)
+  const [lIn, lOut] = switchLengths();                // timed and free flight alike (Dario 21 Dec; was timed only)
+  if (o.phase === "out" && o.L >= lOut) return "in";
+  if (o.phase === "in" && (o.L < 60 || o.L <= lIn)) return "out";   // (also when the tether gets short)
   return null;
 }
 function updatePhaseCue(o, dt) {
@@ -2606,17 +2604,14 @@ function updatePhaseCue(o, dt) {
     : flashT === null ? 0 : reducedMotion ? 1
     : flashT < up ? ease(flashT / up) : flashT < hold ? 1 : ease(1 - (flashT - hold) / (end - hold));
   phaseHtml = phaseLineOf(o, cue);
-  if (phLine.dataset.html !== phaseHtml) { phLine.innerHTML = phaseHtml; phLine.dataset.html = phaseHtml; }
 }
 function updatePhaseRing(o, dt) {
   const out = o.launching || o.phase === "out";        // launching: the tether pays out
   const word = o.broken !== null ? "Tether broken" : o.launching ? "Launch" : out ? "Reel-out" : "Reel-in";
-  if (phaseWord.textContent !== word) phaseWord.textContent = word;
-  ringPlus.style.display = out ? "" : "none";
+  phaseWord = word;
   updatePhaseCue(o, dt);
   if (reducedMotion || o.broken !== null) return;
-  ringAngle = (ringAngle + (out ? 1 : -1) * RING_SPEED * dt) % 360;   // angle += direction x speed x time
-  ringGap.setAttribute("transform", `rotate(${ringAngle.toFixed(1)} 16 16)`);
+  ringAngle = (ringAngle + (out ? 1 : -1) * RING_SPEED * dt) % 360;   // angle += direction x speed x time (the tag turns it, updateMessages)
 }
 // ---------------- the rows, layers 1 and 2 (06, "B2"; was layer 2 before the renumbering) ----------------
 // No panels: each item is a see-through row with a dark label; numbers and bars
@@ -2892,7 +2887,7 @@ function dockStack(k, on) {
 // node that is being replaced).
 // (grid, axis lines, tick labels and limits as the plot spec, _dev/references/06-B/plots/SPEC.md)
 const C3 = { ink: "#1a1d21", mag: "#c0399a", trail: "#2f6fb5", red: "#d6332b", amb: "#f2b233", lab: "#5a616b",
-             grid: "#eceef0", grey: "#b5bbc2", axis: "#c9ced4", tick: "#6b7380", limit: "#8a919a", bar: "#c9ced4" };
+             grid: "#eceef0", grey: "#b5bbc2", axis: "#c9ced4", tick: "#6b7380" /* = --b-label-2 (an SVG attribute reads no CSS variable) */, limit: "#8a919a", bar: "#c9ced4" };
 const PW = 350;                                        // [px] every plot as wide as the text column
 const ptsOf = (pts, X, Y) => pts.map(([a, b]) => `${X(a).toFixed(1)},${Y(b).toFixed(1)}`).join(" ");
 const axText = (x, y, s, anchor = "middle", style = "") => `<text class="ax" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" text-anchor="${anchor}"${style ? ` style="${style}"` : ""}>${s}</text>`;

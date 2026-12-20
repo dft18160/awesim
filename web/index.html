@@ -4,41 +4,18 @@
 <meta charset="utf-8">
 <title>AWESim - LEI-V3 kite</title>
 <style>
-  /* Colours and fonts in one place (07 step 1). Values unchanged; 06 picks new ones. */
+  /* Colours and fonts in one place (07 step 1; the new look, 06 "B": light status strip, aviation colour meanings).
+     The old dark theme's variables and its monospace base font are gone (06 consistency C1). */
   :root {
-    --font-mono: ui-monospace, Consolas, monospace;
-    --font-ui: system-ui, sans-serif;
-    --sky: #9cc4e4;
-    --panel-bg: rgba(10,20,30,0.85);           /* 0.85: all text colours at least 4.5:1 over the sky (07 step 4b) */
-    --panel-bg-strong: rgba(10,20,30,0.85);
-    --overlay-bg: rgba(8,16,26,0.55);
-    --overlay-bg-light: rgba(8,16,26,0.45);
-    --card-bg: rgba(14,26,40,0.92);
-    --card-bg-strong: rgba(14,26,40,0.94);
-    --card-inset-bg: #172a3c;
-    --btn-bg: #1d3247;
-    --btn-border: #2c4862;
-    --btn-sel-bg: #22405c;
-    --btn-primary: #3f9be0;
-    --text: #e8f0f6;
-    --text-bright: #eef4f9;
-    --text-help: #dfe8ef;
-    --text-soft: #c3d3e0;
-    --muted: #a9bccb;
-    --dim: #8ea4b6;
-    --white: #fff;
-    --accent: #6fc2ff;
-    --ok: #8fe38f;
-    --warn: #ffb347;
-    --bad: #ff6b6b;
-
-    /* The new look (06, "B"): light status strip, aviation colour meanings. Not used yet. */
+    --sky: #9cc4e4;            /* the page behind the 3D view (seen before the first frame) */
     --font-b: "Barlow Semi Condensed", system-ui, sans-serif;
     --b-ink: #1a1d21;          /* numbers and words */
     --b-strip: #e9ebee;        /* status strip */
     --b-strip-line: #c9ced3;   /* the strip's top line */
     --b-page: #f6f7f8;
     --b-label: #5a616b;        /* labels and units */
+    --b-label-2: #6b7380;      /* lighter labels: options not picked, plot axes (06 consistency V4) */
+    --b-line-2: #dde0e4;       /* light lines: dividers, plot frames, the menu's fields */
     --b-field-line: #9aa1aa;   /* readout field outline */
     --b-amber: #f2b233;        /* caution */
     --b-red: #d6332b;          /* warning */
@@ -54,7 +31,7 @@
                src: url("fonts/barlow-semi-condensed-latin-500.woff2") format("woff2"); }
   @font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap;
                src: url("fonts/barlow-semi-condensed-latin-600.woff2") format("woff2"); }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-mono); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-b); }
   /* one scale for the whole UI and the view (06 visual identity step 45; game.js UI, &ui=1 to compare) */
   /* (inside the zoomed page 100vw is still the window in screen px: the page is 100vw / --ui wide) */
   :root { --ui: 0.9; --strip-h: 60px; } body { zoom: var(--ui); }   /* --strip-h: the status strip (game.js STRIP_H; 06 consistency) */
@@ -65,19 +42,16 @@
            font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; pointer-events: none; }
   #strip .gap { flex: 1; border-left: 1px solid var(--b-strip-line); }   /* a line after the last field on the left (06 step 105) */
   /* the phase indicator: a ring whose gap turns clockwise on reel-out, anticlockwise on reel-in; + or − inside */
-  #strip .ph { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
   #strip > .ro { padding: 0 8px; border-left: 1px solid var(--b-strip-line); }
   /* the meters (Reel speed, Tether force, Depower, Tether length): the label small above the meter, so the minimal
      strip fits 1280 px in Hard mode (06 consistency B1) */
   #strip > .ro.stk { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
   #strip > .ro.stk .lab { font: 500 13px/1 var(--font-b); }
   #strip > .ro.stk .f.meter { padding: 0 9px; }   /* the number boxes' 34 px, the bar centred in it */
-  #phase-word { font: 600 22px var(--font-b); line-height: 1; }
   /* the tether length under the phase word: ink fill, magenta marks at the optimum's switch lengths */
-  #strip .phw { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
   /* line 2 of the phase (the strip's cell at layer 3, the phase tag at the top centre): its name in grey, or what to do in ink */
   .pl { font: 500 14px var(--font-b); color: var(--b-label); } .pl.do { color: var(--b-ink); }
-  .pl .kc { font-size: 12px; } #ph-line .pl { font-size: 13px; }
+  .pl .kc { font-size: 12px; }
   .ro { display: flex; align-items: center; gap: 8px; }
   .ro .lab { font: 500 15px var(--font-b); color: var(--b-ink); }   /* labels ink everywhere; grey only for units and notes (06 step 49) */
   .ro .f { display: inline-flex; align-items: center; justify-content: flex-end; height: 34px; min-width: 74px; box-sizing: border-box;
@@ -276,7 +250,6 @@
   .dome .grid { stroke: #d4d8dc; stroke-width: 0.75; fill: none; }
   .dome .rim { fill: #fff; stroke: var(--b-field-line); stroke-width: 1; }
   .dome .trail { fill: none; stroke: var(--b-trail); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  .warn { color: var(--warn); } .bad { color: var(--bad); } .ok { color: var(--ok); }
   /* ---- the menus and cards (06, B; _dev/references/06-B/menus/SPEC.md) ----
      One frosted window style for the title, the big window (Flight setup, Tutorial, Background), the pause
      card and the stop cards, over the scene dimmed by one overlay. */
@@ -311,11 +284,11 @@
   #menu.page #m-win { top: 40px; height: calc(100% - 80px); width: var(--mw); }   /* % of the menu, which covers the screen */
   #m-rail { flex: none; width: var(--rw); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 32px 26px 16px;
             border-right: 1px solid transparent; transition: border-color 0.25s; }
-  #menu.page #m-rail { border-right-color: #dde0e4; }
+  #menu.page #m-rail { border-right-color: var(--b-line-2); }
   [data-logo] svg { display: block; width: 100%; height: auto; }
   #m-rail [data-logo] { width: 230px; margin: 0 auto 22px; }
   #m-rail .mpair { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-  .wfoot { display: flex; justify-content: space-between; margin-top: 18px; padding-top: 12px; border-top: 1px solid #dde0e4;
+  .wfoot { display: flex; justify-content: space-between; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--b-line-2);
            font: 500 15px var(--font-b); color: var(--b-label); }
   #m-rail .wfoot { margin-top: auto; }
   /* the TU Delft logo: its picture ends at the letters' foot, so on the baseline it lines up with the version's text */
@@ -350,7 +323,7 @@
   /* the cards share the row; the picked one grows to ~1.6 x and shows its details, the height fixed so nothing below moves */
   .kcard { flex: 1 1 0; min-width: 0; height: 208px; position: relative; overflow: hidden; transition: flex-grow 0.2s ease;
            display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; text-align: left; cursor: pointer;
-           background: #fff; border: 1px solid #dde0e4; border-radius: 2px; font-family: var(--font-b); color: #6b7380; }
+           background: #fff; border: 1px solid var(--b-line-2); border-radius: 2px; font-family: var(--font-b); color: var(--b-label-2); }
   .kcard.on { border-color: var(--b-ink); box-shadow: inset 0 0 0 1px var(--b-ink); color: var(--b-ink); }
   /* the drawing fills the room above the name; the details, when open, take room from it */
   .kcard .pw { flex: 1 1 auto; min-height: 0; position: relative; margin: 14px 0 4px; }
@@ -359,7 +332,7 @@
   .kcard b { font: 600 18px var(--font-b); }
   .kcard.on { flex-grow: 1.6; }
   .kcard .dl { display: none; position: absolute; top: 5px; right: 6px; z-index: 1; padding: 1px 4px; font: 500 12px var(--font-b); color: var(--b-label);
-               border: 1px solid #dde0e4; background: #fff; }   /* a small button, as the sidebar's options (06 consistency W14) */
+               border: 1px solid var(--b-line-2); background: #fff; }   /* a small button, as the sidebar's options (06 consistency W14) */
   .kcard .dl:hover { color: var(--b-ink); } .kcard.on .dl { display: block; }
   .kcard .kdw { max-height: 0; overflow: hidden; transition: max-height 0.2s ease; }
   .kcard.on.open .kdw { max-height: 100px; }
@@ -368,7 +341,7 @@
   @media (prefers-reduced-motion: reduce) { .kcard, .kcard .kdw { transition: none; } }
   .mopts { display: flex; gap: 6px; }
   .mopt { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 12px; box-sizing: border-box; background: #fff;
-         border: 1px solid #dde0e4; border-radius: 2px; font: 500 16px var(--font-b); color: #6b7380; cursor: pointer; }
+         border: 1px solid var(--b-line-2); border-radius: 2px; font: 500 16px var(--font-b); color: var(--b-label-2); cursor: pointer; }
   .mopt.on { border: 2px solid var(--b-ink); color: var(--b-ink); font-weight: 600; }
   .mopt { transition: background-color 0.12s; } .mopt:hover, .mstp button:hover { background: #e9ebee; }   /* hover only: selected stays the ink border */
   #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for both rows */
@@ -377,8 +350,8 @@
   /* the profile takes all the free height down to Fly (at least 92 px), redrawn at its size */
   #m-setup .wrow { flex: 1 1 auto; min-height: 0; }
   #m-setup .wcell { grid-column: 2 / 4; margin-top: 18px; display: flex; min-height: 92px; }
-  .wplot { display: block; flex: 1; width: 100%; height: 100%; box-sizing: border-box; background: #fff; border: 1px solid #dde0e4; }
-  .wplot text { font: 400 11px var(--font-b); fill: var(--b-label); }
+  .wplot { display: block; flex: 1; width: 100%; height: 100%; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); }
+  .wplot text { font: 400 12px var(--font-b); fill: var(--b-label); }
   .wplot .halo { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
   .mstp { display: inline-flex; }
   .mstp button { width: 34px; height: 34px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; font: 500 16px var(--font-b);
@@ -395,7 +368,7 @@
   .bg-cols { display: flex; gap: 20px; }
   .bg-cols p { margin: 0 0 10px; font: 500 17px/1.4 var(--font-b); }
   .bg-ph { flex: none; width: 260px; height: 220px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--b-field-line);
-        background: rgba(255,255,255,0.6); font: 500 15px var(--font-b); color: #6b7380; }
+        background: rgba(255,255,255,0.6); font: 500 15px var(--font-b); color: var(--b-label-2); }
   /* the pause card: the small window, centred */
   .pcard { width: 400px; display: flex; flex-direction: column; gap: 8px; padding: 24px 28px 16px; }   /* header row as the stop cards (menus step 23) */
   /* the stop cards: heading row (icon, title, the logo 26 px high), columns of label-and-field rows, buttons below a line */
@@ -426,30 +399,31 @@
   .fvw { display: flex; align-items: center; gap: 8px; }
   .rc-chart { margin-top: 18px; }
   .rc-chart .sec { margin: 0 0 8px; }
-  .bars { display: block; background: #fff; border: 1px solid #dde0e4; }
+  .bars { display: block; background: #fff; border: 1px solid var(--b-line-2); }
   .bars text { font: 400 12px var(--font-b); fill: var(--b-label); }
   .bars .opt-t { fill: var(--b-optimum); }
   .bars-note { margin-top: 4px; font: 500 14px var(--font-b); color: var(--b-label); }
-  .cact { display: flex; gap: 8px; margin-top: 34px; padding-top: 20px; border-top: 1px solid #dde0e4; }
+  .cact { display: flex; gap: 8px; margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--b-line-2); }
   .cact .mb { flex: 1; }
   #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* every scene cut's cross-fade (game.js sceneFade) */
   /* the Ready card before Fly (06 menus step 19). One window that changes size, as the title to Flight setup (step 85): the
-     menu window is the card's box. Its content fades out (0.15 s), it resizes to the card (0.25 s, --rdw / --rdh measured in
-     game.js showReady), then the card's content fades in (0.15 s); back, the same the other way, to the title or Flight setup.
-     The card itself has no box. On the way into the run the card's content fades (.leaving), then the menu fades */
+     menu window is the card's box. In one piece (06 consistency M1, as step 110's windows): the old content fades out while
+     the window resizes to the card (--rdw / --rdh measured in game.js showReady) and the card's content fades in, 0.25 s;
+     back, the same the other way, to the title or Flight setup. The card itself has no box. On the way into the run the
+     card's content and the window box fade together (.leaving, 0.2 s, as a card closing) */
   #ready { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 820px; max-width: calc(100vw / var(--ui) - 32px); padding: 24px 28px 22px;
            background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
-           opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s; }
-  #menu.ready #ready { opacity: 1; visibility: visible; transition: opacity .15s ease .4s, visibility 0s linear .4s; }
-  #menu.ready.leaving #ready { opacity: 0; transition: opacity .15s ease; }
-  #menu.ready.leaving #m-win { opacity: 0; transition: opacity .25s ease .15s; }   /* then the window box, so the card is gone before the countdown */
+           opacity: 0; visibility: hidden; transition: opacity .2s ease-in, visibility 0s linear .2s; }
+  #menu.ready #ready { opacity: 1; visibility: visible; transition: opacity .25s ease-out, visibility 0s; }
+  #menu.ready.leaving #ready { opacity: 0; transition: opacity .2s ease-in; }
+  #menu.ready.leaving #m-win { opacity: 0; transition: opacity .2s ease-in; }   /* the box with it: gone before the countdown */
   #menu.ready #m-win { left: calc((var(--pw) - var(--rdw, 820px)) / 2); top: calc(50% - var(--rdh, 420px) / 2);
                        width: var(--rdw, 820px); height: var(--rdh, 420px);
-                       transition: width .25s ease-in-out .15s, height .25s ease-in-out .15s, top .25s ease-in-out .15s, left .25s ease-in-out .15s; }
-  #menu.ready #m-win > * { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s; }
-  /* back from the card (.from-ready): the card's content out, the window resizes, then its own content fades in */
-  #menu.from-ready #m-win { transition: width .25s ease-in-out .15s, height .25s ease-in-out .15s, top .25s ease-in-out .15s, left .25s ease-in-out .15s; }
-  #menu.from-ready #m-win > * { transition: opacity .15s ease .4s; }
+                       transition: width .25s ease-in-out, height .25s ease-in-out, top .25s ease-in-out, left .25s ease-in-out; }
+  #menu.ready #m-win > * { opacity: 0; visibility: hidden; transition: opacity .2s ease-in, visibility 0s linear .2s; }
+  /* back from the card (.from-ready): the card's content out, the window resizing and its own content in, together */
+  #menu.from-ready #m-win { transition: width .25s ease-in-out, height .25s ease-in-out, top .25s ease-in-out, left .25s ease-in-out; }
+  #menu.from-ready #m-win > * { transition: opacity .25s ease-out; }
   /* the menu opening over the scene (.ov-open): its content fades in with the window (06 step 110) */
   #menu:not(.ov-in) #m-win > * { opacity: 0; }
   #menu.ov-open #m-win > * { transition: opacity .2s ease-out; }
@@ -458,7 +432,7 @@
   .rcol { min-width: 0; } .rkite { flex: 1.25; } .rflight { flex: 0.9; } .rctl { flex: 1; }
   .rcol .sec { margin-top: 0; }
   .rk { display: flex; flex-direction: column; }
-  .rk .pw { position: relative; height: 150px; background: #fff; border: 1px solid #dde0e4; }
+  .rk .pw { position: relative; height: 150px; background: #fff; border: 1px solid var(--b-line-2); }
   .rk .pic { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
   .rkn { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; }   /* the name, the description at the right edge */
   .rkn b { font: 600 22px var(--font-b); }
@@ -482,14 +456,13 @@
   }
   /* while a menu shows, the flight's HUD steps aside: the scene alone behind the window */
   body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
-  .dim { color: var(--dim); }
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */
   #side { position: absolute; top: 10px; right: 10px; bottom: calc(var(--strip-h) + 10px); width: 370px; box-sizing: border-box; padding: 10px 14px;
           background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
           font-family: var(--font-b); color: var(--b-ink); overflow: hidden auto; }
-  #side .tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid #dde0e4; }
+  #side .tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--b-line-2); }
   #side .tabs button { padding: 3px 9px; border: 1px solid transparent; border-radius: 2px; background: none; cursor: pointer;
                        font: 500 15px var(--font-b); color: var(--b-label); }
   #side .tabs button:hover { color: var(--b-ink); }
@@ -504,22 +477,22 @@
                font: 500 15px var(--font-b); color: var(--b-label); }
   /* a plot's toggle row: the toggles at the left, a key (Optimum) at the right; nothing breaks its words */
   #side .sub > * { white-space: nowrap; }
-  #side .plot { background: #fff; border: 1px solid #dde0e4; }
+  #side .plot { background: #fff; border: 1px solid var(--b-line-2); }
   #side .plot svg { display: block; width: 100%; height: auto; }   /* full size, smaller only when the column is narrower */
   /* the plots' text (06 visual identity steps 35 to 40, _dev/references/06-B/plots/SPEC.md): tick labels, axis titles,
      line labels and α marks with a white halo, bar values, the optimum's number at its line's end */
-  #side svg .ax { font: 400 12px var(--font-b); fill: #6b7380; }
+  #side svg .ax { font: 400 12px var(--font-b); fill: var(--b-label-2); }
   #side svg .at { font: 500 13px var(--font-b); fill: var(--b-ink); }
   #side svg :is(.ll, .am, .bv) { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
-  #side svg .ll { font: 400 12.5px var(--font-b); }
-  #side svg .am { font: 400 11.5px var(--font-b); fill: #6b7380; }
+  #side svg .ll { font: 400 13px var(--font-b); }
+  #side svg .am { font: 400 12px var(--font-b); fill: var(--b-label-2); }
   #side svg .bv { font: 600 12px var(--font-b); fill: var(--b-ink); stroke-width: 6px; }
-  #side svg .onum { font: 600 12.5px var(--font-b); fill: var(--b-optimum); }
+  #side svg .onum { font: 600 13px var(--font-b); fill: var(--b-optimum); }
   /* a plot's title row with something at its right (the polar's phase, the bars' Optimum key) */
   #side .ttl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; margin: calc(8px + var(--sg, 0px)) 0 3px; }
   #side .ttl h3 { margin: 0; }
   /* the plots' toggles and keys: 13 px, 20 px high; off a faint border, on an ink one */
-  #side :is(.sub, .ttl) .so { font-size: 13px; border-color: #dde0e4; color: #6b7380; }
+  #side :is(.sub, .ttl) .so { font-size: 13px; border-color: var(--b-line-2); color: var(--b-label-2); }
   #side :is(.sub, .ttl) .so.on { border-color: var(--b-ink); color: var(--b-ink); }
   #side .okey { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font: 600 13px var(--font-b); color: var(--b-optimum); }
   #side .okey i { display: inline-block; width: 14px; border-top: 2px dashed var(--b-optimum); }
@@ -576,7 +549,6 @@
   #side .stp.lock button { color: #c4c9cf; cursor: default; }
   /* every settings control one width, 132 px (28 + 76 + 28): steppers with numbers or words, and the two-way choices */
   #side .srow .sg .so { width: 64px; justify-content: center; }
-  #side .snote { padding: 2px 0 6px; font: 400 15px var(--font-b); color: var(--b-label); }
   #l2kite { transform-origin: top left; } #l2gs { transform-origin: top right; }
   body.side-shrunk :is(#l2kite, #l2gs) { transform: scale(0.85); }   /* before the sidebar slides in, after it slides out (game.js setShrink) */
   #centre { transform-origin: 50% 0; transition: scale .25s ease-in-out; }
@@ -701,13 +673,6 @@
 <div id="results" style="display:none"></div>
 <div id="centre"></div><div id="warn-l" class="wstack"></div><div id="warn-r" class="wstack"></div>
 <div id="strip">
-  <div class="ph"><svg width="32" height="32" viewBox="-1 -1 34 34" aria-hidden="true">
-    <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2.4"/>
-    <rect id="ring-gap" x="24.6" y="13.5" width="4.8" height="5" style="fill: var(--b-strip)"/>
-    <line x1="11.5" y1="16" x2="20.5" y2="16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-    <line id="ring-plus" x1="16" y1="11.5" x2="16" y2="20.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-  </svg><span class="phw"><span id="phase-word"></span><span id="ph-line"></span>
-  </svg></span></div>
   <div class="gap"></div>
 </div>
 <div id="help" style="display:none"><div id="help-keys"></div></div>
