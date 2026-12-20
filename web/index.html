@@ -42,8 +42,10 @@
     --b-field-line: #9aa1aa;   /* readout field outline */
     --b-amber: #f2b233;        /* caution */
     --b-red: #d6332b;          /* warning */
-    --b-optimum: #c0399a;      /* the optimum, a "fly-to" target */
-    --b-key-base: #a9b0b8;     /* keycap base */
+    --b-optimum: #c0399a;      /* magenta, two meanings only: a key or action, and the optimum (06 step 76) */
+    --b-trail: #2f6fb5;        /* where the kite has been: the dome trail and the polar trail */
+    --b-engaged: #2e9e4f;      /* autopilot engaged (cockpit green): the only green in the UI */
+    --b-hud: rgba(255,255,255,0.65);   /* every HUD surface, flat (no blur): rows, centre tags, cycle card, key list, sidebar */
   }
   /* Barlow Semi Condensed (SIL Open Font License, fonts/OFL.txt), Latin subset, stored locally so it works offline */
   @font-face { font-family: "Barlow Semi Condensed"; font-weight: 300; font-display: swap;
@@ -116,45 +118,65 @@
   .wb.warning .bar { background: var(--b-red); border-color: var(--b-red); color: #fff; }
   .wb.caution .bar { background: var(--b-amber); border-color: var(--b-amber); }
   .wb .u2 { font-size: 12px; font-weight: 400; color: var(--b-label); }
-  /* a key drawn as a key: white top on a grey base */
-  .kc { display: inline-block; line-height: 1; font: 600 13px var(--font-b); color: var(--b-ink); background: var(--b-key-base);
-        border-radius: 5px; padding: 1px 2px 4px; vertical-align: middle; }
-  .kc > span { display: block; background: #fff; border-radius: 4px; padding: 2px 6px; }
+  /* a key drawn as a key, one style everywhere (06 step 81): white, 1 px grey line, a heavier 3 px bottom edge */
+  .kc { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 22px; padding: 0 5px; box-sizing: border-box;
+        background: #fff; border: 1px solid var(--b-field-line); border-bottom-width: 3px; border-radius: 3px; vertical-align: middle;
+        font: 600 13px var(--font-b); line-height: 1; color: var(--b-ink); }
+  .kc > span { display: contents; }
   /* the key list (H): light like the bars (06 step 66), ending before Drum / Info / Help so its lines wrap short of them */
   #help { position: absolute; bottom: 58px; left: 10px; max-width: calc(100% - 270px); box-sizing: border-box; padding: 8px 12px;
-          background: rgba(255,255,255,0.7); backdrop-filter: blur(6px); border: 1px solid var(--b-field-line); border-radius: 2px;
+          background: var(--b-hud); border: 1px solid var(--b-field-line); border-radius: 2px;
           color: var(--b-ink); font: 500 14px var(--font-b); line-height: 1.5; pointer-events: none; }
-  #help b { font-weight: 700; }
+  #help b { font-weight: 600; }
+  /* the key list (06 step 80): the first line, then three columns (Fly, View, Run), each row the key caps then the action */
+  #help .hhead { margin-bottom: 8px; }
+  #help .hcols { display: flex; gap: 28px; align-items: flex-start; }
+  #help .hcol { display: grid; grid-template-columns: max-content max-content; gap: 5px 10px; align-items: center; white-space: nowrap; }
+  #help .hsec { grid-column: 1 / -1; font: 600 15px var(--font-b); }
+  #help .hkc { display: flex; align-items: center; gap: 3px; }
   /* "Drum [I]  Info [L]  Help [H]": white words and keycaps floating above the strip at the right, no box;
      key feedback (a keycap and a word) shows to their left for 1.5 s */
   /* the logo above the strip's left end (06 step 62); hidden when it would meet the Help panel or a long kite column */
   #hud-logo { position: absolute; left: 14px; bottom: 60px; pointer-events: none; }
-  #hud-logo svg { width: auto; height: 30px; filter: drop-shadow(0 0 3px rgba(255,255,255,0.8)); }   /* a soft glow: readable on grass and sky */
+  #hud-logo svg { width: auto; height: 30px; }   /* no glow (06 step 78): if it gets lost over bright sky, move it onto the strip */
   #keys-float { position: absolute; right: 14px; bottom: 58px; display: flex; align-items: center; gap: 14px; pointer-events: none; }
   #keys-float button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
                        font: 600 15px var(--font-b); color: #fff; pointer-events: auto; }
-  #keys-float button:hover .kc > span, #keys-float button.on .kc > span { background: var(--b-strip); }
+  #keys-float button:is(:hover, .on) .kc { background: var(--b-strip); }
   #keynote { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font: 600 15px var(--font-b); color: #fff;
              opacity: 0; transition: opacity 0.3s; }
   /* the centre stack (06 steps 52, 55, 59), centred over the visible view (game.js updateMessages): Autopilot (only then) and the
      phase tag (layers 1 and 2) side by side, 150 px each and the same height (alone, the tag is centred); under them the cycle
      result, as wide as both. The bars slide in and fade as the side stacks' */
-  #centre { position: absolute; top: 14px; width: 306px; translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center;
+  #centre { position: absolute; top: 14px; width: 640px; translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center;
             column-gap: 6px; pointer-events: none; font-family: var(--font-b); color: var(--b-ink); }
-  #centre .wb { width: 150px; } #centre .wb.result { width: 100%; }
-  #centre:not(:has(.wb.ap:not(.out))) .wb.phase { width: auto; min-width: 150px; }   /* alone (no autopilot): as wide as Hard's hint needs */
-  #centre:not(:has(.wb.ap:not(.out))) .wb.phase .pl { white-space: nowrap; }
-  #centre .wb:is(.ap, .phase) .bar { height: calc(100% - 6px); min-height: 48px; }
+  /* the top tags (Autopilot or Easy / Hard, then the phase): each as wide as its text, 14 px each side, one height (06 step 82) */
+  #centre .wb { width: auto; } #centre .wb.result { width: 100%; justify-items: center; }   /* the result on its own line, 306 px */
+  #centre .wb.result .bar { width: 306px; }
+  /* the cue tab (06 step 82): slides out sideways beside the phase tag; it opens its width, so the centred row glides to stay centred */
+  #centre .wb.cue { grid-template-rows: 1fr; grid-template-columns: 0fr; translate: -12px 0; align-self: flex-start;
+                    transition: grid-template-columns .25s ease-out, opacity .25s ease-out, translate .25s ease-out; }
+  #centre .wb.cue.in { grid-template-columns: 1fr; translate: 0 0; }
+  #centre .wb.cue.out { grid-template-columns: 0fr; grid-template-rows: 1fr; translate: -12px 0; transition: opacity .2s ease-in, grid-template-columns .25s ease-in, translate .25s ease-in; }
+  #centre .wb.cue > div { min-width: 0; }
+  #centre .wb.cue .bar { flex-direction: row; height: 48px; padding: 0 14px; }
+  #centre .wb.cue .pl { white-space: nowrap; font-size: 15px; }
+  #centre .wb:is(.ap, .mode, .phase) .bar { height: calc(100% - 6px); min-height: 48px; }
+  #centre .wb:is(.ap, .mode) { align-self: flex-start; }   /* one line high: only the phase tag grows with its cue or hint line */
+  #centre .wb:is(.ap, .mode) .bar { height: 48px; }
   #centre .wb .bar { flex-direction: column; justify-content: center; gap: 2px; min-height: 0; margin-bottom: 6px; padding: 6px 12px 7px;
-                     background: rgba(255,255,255,0.55); backdrop-filter: blur(6px); border-color: var(--b-field-line); text-align: center; }
-  #centre .wb.ap .bar { flex-direction: row; gap: 10px; padding: 0 12px; font: 600 22px var(--font-b); }
-  #centre .ap i { width: 10px; height: 10px; border-radius: 50%; background: var(--b-optimum); animation: ap-blink 2s ease-in-out infinite; }
+                     background: var(--b-hud); border-color: var(--b-field-line); text-align: center; }
+  #centre .wb:is(.ap, .mode) .bar { flex-direction: row; gap: 10px; padding: 0 14px; font: 600 20px var(--font-b); line-height: 1.1; }
+  #centre .wb.phase .bar { padding-left: 14px; padding-right: 14px; }
+  /* the Autopilot dot: a still ink ring, the green fill inside it pulses slowly */
+  #centre .ap i { position: relative; flex: none; width: 14px; height: 14px; box-sizing: border-box; border: 1.5px solid var(--b-ink); border-radius: 50%; }
+  #centre .ap i::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--b-engaged); animation: ap-blink 2s ease-in-out infinite; }
   #centre .pw { font: 600 20px var(--font-b); line-height: 1.1; }
   #centre .pr { display: flex; align-items: center; gap: 8px; }   /* the ring and the phase word */
   #centre .pr svg { flex: none; }
   /* result cards (the cycle at the centre, the wind at the left): a title, then label-over-box columns, see-through (06 step 66) */
   .wb.result .bar, #centre .wb.result .bar { flex-direction: column; align-items: stretch; gap: 0; padding: 8px 10px 10px; text-align: center;
-                                            background: rgba(255,255,255,0.7); backdrop-filter: blur(6px); }
+                                            background: var(--b-hud); }
   .wb.result :is(.ct, .c3, .cl, .cv) { white-space: nowrap; }
   .ct { display: flex; align-items: center; justify-content: center; gap: 7px; margin-bottom: 4px; font: 600 16px var(--font-b); }
   .c3 { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 6px; width: 100%; }
@@ -181,7 +203,7 @@
            color: var(--b-ink); white-space: nowrap; pointer-events: none; }
   #l2kite { top: 10px; left: 10px; }
   #l2gs { right: 10px; }
-  .l2r { box-sizing: border-box; padding: 4px 4px 4px 9px; background: rgba(255,255,255,0.55); border: 1px solid rgba(154,161,170,0.9);
+  .l2r { box-sizing: border-box; padding: 4px 4px 4px 9px; background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9);
          border-radius: 2px; }
   .l2r .lab { font: 500 15px var(--font-b); }
   .l2r.num { display: flex; align-items: center; justify-content: space-between; }
@@ -212,7 +234,7 @@
   .ctlp .dot { fill: var(--b-ink); }
   .dome .grid { stroke: #d4d8dc; stroke-width: 0.75; fill: none; }
   .dome .rim { fill: #fff; stroke: var(--b-field-line); stroke-width: 1; }
-  .dome .trail { fill: none; stroke: var(--b-optimum); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .dome .trail { fill: none; stroke: var(--b-trail); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .warn { color: var(--warn); } .bad { color: var(--bad); } .ok { color: var(--ok); }
   /* ---- the menus and cards (06, B; _dev/references/06-B/menus/SPEC.md) ----
      One frosted window style for the title, the big window (Flight setup, Tutorial, Background), the pause
@@ -222,7 +244,7 @@
   #menu { z-index: 5; }
   #pause, #results { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
   .win { box-sizing: border-box; background: rgba(246,247,248,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-         border: 1px solid rgba(255,255,255,0.5); box-shadow: 0 12px 40px rgba(0,0,0,0.25); }
+         border: 1px solid var(--b-field-line); box-shadow: 0 2px 6px rgba(0,0,0,0.18); }   /* tight shadow, grey line (06 step 79) */
   /* the title is the rail alone, the small window, vertically centred; a page widens it to the big window (920 px,
      40 px from top and bottom), the left edge kept: it grows to the right. The rail is the same in both, so only the
      window grows; width, top and height animate together (06 menus step 16). --th, the rail's height, comes from game.js. */
@@ -249,10 +271,7 @@
   .mb:hover { background: #e9ebee; }
   .mb.on, .mb:active { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
   #m-rail .mb { height: 46px; font-size: 20px; }
-  /* key caps in the windows: white with a heavier bottom edge; magenta on the primary button */
-  .win .kc { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 22px; padding: 0 5px; box-sizing: border-box;
-             background: #fff; border: 1px solid var(--b-field-line); border-bottom-width: 3px; border-radius: 3px; font: 600 13px var(--font-b); color: var(--b-ink); }
-  .win .kc > span { display: contents; }
+  /* key caps in the windows: the one style (above); magenta on the primary button */
   .win :is(.mb.on, .mb:active) .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }
   /* the big window's page */
   /* the page: its full width from the start (no reflow while the window grows), shown by fading in once it has grown */
@@ -309,10 +328,12 @@
                 color: var(--b-ink); cursor: pointer; }
   .mstp .fv { min-width: 86px; justify-content: center; border-left: none; border-right: none; border-radius: 0; }
   /* Tutorial and Background (placeholder content) */
-  .tstep { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 14px; font: 600 17px var(--font-b); }
-  .tstep .n { flex: none; width: 26px; height: 26px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
-             background: var(--b-ink); color: #fff; font: 600 15px var(--font-b); }
-  .tstep.on .n { background: var(--b-optimum); }
+  /* the steps (06 step 77, option C): plain grey numbers, no bubbles; the selected step in a white box with a grey line, like a field.
+     Every step has the same padding and a clear border, so nothing moves when the selection does */
+  .tstep { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; padding: 8px 12px; box-sizing: border-box;
+           border: 1px solid transparent; border-radius: 2px; font: 600 17px var(--font-b); }
+  .tstep.on { background: #fff; border-color: var(--b-field-line); }
+  .tstep .n { flex: none; min-width: 12px; color: var(--b-label); font: 600 17px var(--font-b); font-variant-numeric: tabular-nums; }
   .tstep .lab { font: 500 15px var(--font-b); color: var(--b-label); }
   .bg-cols { display: flex; gap: 20px; }
   .bg-cols p { margin: 0 0 10px; font: 500 17px/1.4 var(--font-b); }
@@ -334,7 +355,7 @@
   .fv { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 74px; height: 34px; padding: 0 8px 2px; box-sizing: border-box;
        background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; font: 600 20px var(--font-b); font-variant-numeric: tabular-nums; }
   .fv small { margin-left: 3px; font: 500 14px var(--font-b); color: var(--b-label); }
-  .newtag { padding: 2px 6px; font: 600 13px var(--font-b); color: #fff; background: var(--b-optimum); justify-self: start; }
+  .newtag { padding: 2px 6px; font: 600 13px var(--font-b); color: #fff; background: var(--b-ink); justify-self: start; }
   .stbl { grid-template-columns: max-content max-content max-content; }
   .stbl .hd { font: 500 14px var(--font-b); color: var(--b-label); }
   /* Run complete (06 step 67): three columns, their rows level, boxes one width; "New best" beside its box; the plot across the card */
@@ -354,22 +375,23 @@
   body:not(.in-menu) #m-fade { display: none; }
   /* the Ready card before Fly (06 menus step 19): it takes the title window's place, cross-fading;
      on the way into the run it fades out alone (.leaving) */
-  #ready { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 640px; max-width: calc(100vw / var(--ui) - 32px); padding: 24px 28px 22px;
+  #ready { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 820px; max-width: calc(100vw / var(--ui) - 32px); padding: 24px 28px 22px;
            opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s linear 0.15s; }
   #menu.ready #ready { opacity: 1; visibility: visible; transition: opacity 0.15s; }
   #menu.ready.leaving #ready { opacity: 0; }
   #menu.leaving:not(.ready) #m-win { opacity: 0; transition: opacity 0.15s; }   /* Start in Flight setup: the window fades out alone, then the countdown (06 step 68) */
   #menu.ready #m-win { opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s linear 0.15s; }
   .rcols { display: flex; gap: 28px; margin-top: 8px; }
-  .rleft { flex: 1.15; min-width: 0; } .rright { flex: 1; min-width: 0; }
-  .rright .sec { margin-top: 0; }
+  /* three columns under level headings (06 step 75, L3): Kite, Flight, Controls; no tile grids */
+  .rcol { min-width: 0; } .rkite { flex: 1.25; } .rflight { flex: 0.9; } .rctl { flex: 1; }
+  .rcol .sec { margin-top: 0; }
   .rk { display: flex; flex-direction: column; }
   .rk .pw { position: relative; height: 150px; background: #fff; border: 1px solid #dde0e4; }
   .rk .pic { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-  .rk b { margin-top: 8px; font: 600 22px var(--font-b); }
-  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .chip { display: flex; flex-direction: column; padding: 5px 10px 6px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; }
-  .chip .lab { font-size: 13px; } .chip b { font: 600 18px var(--font-b); } .chip small { font: 500 13px var(--font-b); color: var(--b-label); }
+  .rkn { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; }   /* the name, the description at the right edge */
+  .rkn b { font: 600 22px var(--font-b); }
+  .rflt { display: grid; grid-template-columns: max-content max-content; gap: 8px 14px; align-items: center; }
+  .rflt .fv { width: 96px; justify-content: flex-start; font-size: 18px; }
   .rkeys { display: grid; grid-template-columns: max-content 1fr; gap: 9px 12px; align-items: center; font: 500 15px var(--font-b); }
   .rkc { display: flex; gap: 4px; }
   #ready .cact { margin-top: 20px; } #ready .cact .mb { white-space: nowrap; }   /* narrower card (06 step 69): one-line labels */
@@ -380,7 +402,9 @@
            background: rgba(16,18,22,0.2); color: #fff; font-family: var(--font-b); pointer-events: none;
            text-shadow: 0 2px 18px rgba(16,18,22,0.55), 0 1px 3px rgba(16,18,22,0.45); }   /* readable on a light sky: a soft dark shadow, and a tight one at the edge */
   #count .cn { font: 600 160px/1 var(--font-b); font-variant-numeric: tabular-nums; }
-  #count .csub { margin-top: 10px; font: 500 22px var(--font-b); }
+  #count .csub { display: flex; gap: 22px; margin-top: 14px; font: 500 20px var(--font-b); }   /* label and white field blocks (06 step 74) */
+  #count .cb { display: flex; align-items: center; gap: 8px; }
+  #count .cb .fv { justify-content: center; color: var(--b-ink); text-shadow: none; }
   /* the keys under the count, on the setup route (06 step 68): two columns, keycaps and what they do */
   #count .ckeys { display: grid; grid-template-columns: max-content max-content; gap: 6px 12px; align-items: center; margin-top: 22px; font: 500 17px var(--font-b); }
   #count .ckeys:empty { display: none; }
@@ -398,7 +422,7 @@
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */
   #side { position: absolute; top: 10px; right: 10px; bottom: 58px; width: 370px; box-sizing: border-box; padding: 10px 14px;
-          background: rgba(255,255,255,0.55); backdrop-filter: blur(10px); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
+          background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
           font-family: var(--font-b); color: var(--b-ink); overflow: hidden auto; }
   #side .tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid #dde0e4; }
   #side .tabs button { padding: 3px 9px; border: 1px solid transparent; border-radius: 2px; background: none; cursor: pointer;
@@ -487,7 +511,7 @@
   #keys-float { transition: right .25s ease-in-out; }
   @media (prefers-reduced-motion: reduce) {
     .l2col, .l2col .l2r, body.rows-on :is(#l2kite, #l2gs) .l2r, #side, body.side-on #side, #keys-float, .wb, .wb.out, .wb .bar { transition: none !important; }
-    #centre .ap i { animation: none; }
+    #centre .ap i::after { animation: none; }
   }
 </style>
 </head>
@@ -553,8 +577,9 @@
 <div id="ready" class="win rcard">
   <div class="shead"><h2>Ready</h2><div data-logo></div></div>
   <div class="rcols">
-    <div class="rleft"><div class="rk"></div><div class="chips"></div></div>
-    <div class="rright"><div class="sec">Controls</div><div class="rkeys"></div></div>
+    <div class="rcol rkite"><div class="sec">Kite</div><div class="rk"></div></div>
+    <div class="rcol rflight"><div class="sec">Flight</div><div class="rflt"></div></div>
+    <div class="rcol rctl"><div class="sec">Controls</div><div class="rkeys"></div></div>
   </div>
   <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="s">Change setup <span class="kc"><span>S</span></span></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
 </div></div>

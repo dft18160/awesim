@@ -966,7 +966,7 @@ function updateRun(o, dtSim) {
     if (!run.inOverload && run.overT > OVERLOAD_STRIKE_TIME) {
       run.inOverload = true; run.strikes++;
       run.strikeLog.push({ t: sim.t, cause: "Overload", peak: o.T });
-      updateMessages(sim.out, 1); updateMessages(sim.out, 1); postEvent("R", msg("warning", "strike", `Overload strike, ${strikesLeft()} left`, `above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN · depower or fly less crosswind`), 3);
+      updateMessages(sim.out, 1); updateMessages(sim.out, 1); postEvent("R", msg("warning", "strike", `Overload strike, ${strikesLeft()} left`, `above ${(OVERLOAD_TRIP * Tmax / 1000).toFixed(1)} kN<br>depower or fly less crosswind`), 3);
     }
   } else if (o.T < 0.95 * Tmax) { run.overT = 0; run.inOverload = false; }
   const lastStrike = run.strikeLog[run.strikeLog.length - 1];   // a strike's peak: the highest value while it lasts
@@ -1149,24 +1149,36 @@ function fmtTime(sec) { sec = Math.max(0, Math.ceil(sec)); return `${Math.floor(
 const ROM_MIN_TENSION = ((DATA.rom.validity || {}).min_tether_force_n ?? 602);
 const menu = document.getElementById("menu");
 let menuWind = PLANE_TEXT ? PLANE_TEXT.windDefault : 8;
+// The key list (H), 06 step 80: a first line (the pilot: what is automatic, what is manual), then the keys in three
+// columns by what they are for, Fly, View and Run; each row is the key caps, then the action
+const helpCaps = (...ks) => ks.map((k) => keycap(k)).join("");
+const helpKey = (keys, what) => `<span class="hkc">${keys}</span><span>${what}</span>`;
+const helpHead = (who, text) => `<div class="hhead"><b>${who}:</b> ${text}</div>`;
+const helpCol = (title, rows) => `<div class="hcol"><div class="hsec">${title}</div>${rows.join("")}</div>`;
+const helpBody = (head, fly, view, run) => head + `<div class="hcols">${helpCol("Fly", fly)}${helpCol("View", view)}${helpCol("Run", run)}</div>`;
+const H_STEER = helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "steer"), H_SPACE = helpKey(helpCaps("Space"), "hold to reel in"),
+      H_WS = helpKey(helpCaps("W", "S"), "more / less (this phase)"), H_V = helpKey(helpCaps("V"), "reel-in at force / speed");
+const H_VIEW = [helpKey(helpCaps("C"), "camera"), helpKey(helpCaps("I"), "drum view"), helpKey(helpCaps("L"), "info layer"), helpKey(helpCaps("1", "2", "3"), "jump to a layer")];
+const H_GHOST = helpKey(helpCaps("G"), "ghost (optimum)");
+const H_RUN = (restart, more = []) => [helpKey(helpCaps("P"), "pause"), helpKey(helpCaps("R"), restart), ...more,
+  helpKey(helpCaps("H"), "hide keys"), helpKey(helpCaps("Esc"), "menu")];
+const H_WIND = helpKey(helpCaps("+", "−"), "wind (free flight)"), H_BREAK = helpKey(helpCaps("B"), "break the tether (training)");
+const H_KCU = helpKey(helpCaps("K"), "KCU speed ×1 / ×3");
 const HELP = {
-  easy: `<b>EASY</b> · automatic winch and depower<br>
-<b>←/→</b> or <b>A/D</b> steer &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed<br>
-<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>I</b> drum view &nbsp; <b>L</b> or <b>1/2/3</b> info layer &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
-  hard: `<b>HARD</b> · automatic winch, manual depower<br>
-<b>←/→</b> or <b>A/D</b> steer &nbsp; <b>↑/↓</b> power / depower &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase) &nbsp; <b>V</b> reel-in at constant force / speed<br>
-<b>B</b> / <b>Shift+B</b> break the tether (training) &nbsp; <b>G</b> ghost (optimum) &nbsp; <b>C</b> camera &nbsp; <b>K</b> KCU speed ×1/×3 &nbsp; <b>P</b> pause &nbsp; <b>R</b> relaunch &nbsp; <b>I</b> drum view &nbsp; <b>L</b> or <b>1/2/3</b> info layer &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`,
+  easy: helpBody(helpHead("Easy", "Automatic winch and depower control; manual steering."),
+    [H_STEER, H_SPACE, H_WS, H_V, H_KCU], [...H_VIEW, H_GHOST], H_RUN("relaunch", [H_WIND, H_BREAK])),
+  hard: helpBody(helpHead("Hard", "Automatic winch control; manual steering and depower control."),
+    [H_STEER, helpKey(helpCaps("↑", "↓"), "power / depower"), H_SPACE, H_WS, H_V, H_KCU], [...H_VIEW, H_GHOST], H_RUN("relaunch", [H_WIND, H_BREAK])),
 };
 if (PLANE) {
-  HELP.easy = `<b>${PLANE_TEXT.short} · EASY</b> · attitude assist: you command the turn, it holds the angle of attack (lower on the reel-in)<br>
-<b>←/→</b> or <b>A/D</b> turn (as seen from the ground) &nbsp; hold <b>Space</b> reel in, release to reel out &nbsp; <b>W/S</b> more / less (this phase)<br>
-<b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> or <b>1/2/3</b> info layer &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
-  HELP.hard = `<b>${PLANE_TEXT.short} · HARD</b> · direct surfaces, no assist<br>
-<b>←/→</b> aileron &nbsp; <b>↑/↓</b> elevator trim (more / less angle of attack, stays) &nbsp; <b>Q/E</b> rudder &nbsp; hold <b>Space</b> reel in &nbsp; <b>W/S</b> more / less<br>
-<b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> or <b>1/2/3</b> info layer &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu &nbsp; <b>+/−</b> wind (free flight)`;
+  HELP.easy = helpBody(helpHead(`${PLANE_TEXT.short}, Easy`, "Manual roll control; assisted angle of attack."),
+    [helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "turn (seen from the ground)"), H_SPACE, H_WS], H_VIEW, H_RUN("restart", [H_WIND]));
+  HELP.hard = helpBody(helpHead(`${PLANE_TEXT.short}, Hard`, "Manual control surfaces, no assist."),
+    [helpKey(helpCaps("←", "→"), "aileron"), helpKey(helpCaps("↑", "↓"), "elevator trim (stays)"), helpKey(helpCaps("Q", "E"), "rudder"),
+     H_SPACE, helpKey(helpCaps("W", "S"), "more / less")], H_VIEW, H_RUN("restart", [H_WIND]));
 }
-HELP.auto = `<b>AUTOPILOT</b> · it flies AWETrim's optimal cycle (the ghost) by itself: path following after awes-dynamics, the optimum's reel-in tension and depower<br>
-<b>←/→</b> correct the steering &nbsp; <b>G</b> ghost &nbsp; <b>C</b> camera &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart &nbsp; <b>I</b> drum view &nbsp; <b>L</b> or <b>1/2/3</b> info layer &nbsp; <b>H</b> hide keys &nbsp; <b>Esc</b> menu`;
+HELP.auto = helpBody(helpHead("Autopilot", "Path-following control along the optimum cycle (the ghost)."),
+  [helpKey(helpCaps("←", "→"), "correct the steering")], [...H_VIEW, helpKey(helpCaps("G"), "ghost")], H_RUN("restart"));
 // The keys: a list opened by H or the Help button.
 const helpEl = document.getElementById("help"), helpKeys = document.getElementById("help-keys");
 let helpOpen = false;
@@ -1670,9 +1682,9 @@ function leaveSetup() {
   menu.classList.add("leaving");
   setTimeout(() => { startCount(COUNT, "setup"); menu.classList.remove("leaving"); }, motionOff ? 0 : READY_FADE);
 }
-function readyChip(label, value, small = "") {
-  return `<div class="chip"><span class="lab">${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ""}</div>`;
-}
+// the Ready card's Flight rows: label and field, as the stop cards (06 step 75)
+const readyRow = (label, value) => `<span class="lab">${label}</span><span class="fv">${value}</span>`;
+const READY_DESC = { v3: "Soft wing LEI", ap2: "Rigid wing", megawes: "Rigid wing" };   // short, no maker (Flight setup keeps the long text)
 // the keys for this pilot (as in HELP), then the ones everyone has
 function readyKeys() {
   const row = (ks, what) => `<span class="rkc">${ks.map((k) => keycap(k)).join("")}</span><span>${what}</span>`;
@@ -1687,11 +1699,11 @@ function readyKeys() {
 }
 function showReady() {
   if (pickedKite !== KITE) pickKite(KITE);
-  const [name, type, origin] = KITE_CARD[KITE], [run] = runText();   // (the run length is not shown: the chips stay one line)
+  const name = KITE_CARD[KITE][0], len = runText()[1];
   readyEl.querySelector(".rk").innerHTML = `<div class="pw"><canvas class="pic" data-kite="${KITE}"></canvas></div>` +
-    `<b>${name}</b><span class="lab">${type.split(",")[0]}, ${origin}</span>`;
-  readyEl.querySelector(".chips").innerHTML = readyChip("Run", run) + readyChip("Pilot", PILOT_TEXT[mode]) +
-    readyChip("Wind", `${menuWind} m/s`) + (GHOSTS.length ? readyChip("Ghost", ghostOn ? "on" : "off") : "");
+    `<div class="rkn"><b>${name}</b><span class="lab">${READY_DESC[KITE] || ""}</span></div>`;
+  readyEl.querySelector(".rflt").innerHTML = readyRow("Time", len || "Unlimited") + readyRow("Pilot", PILOT_TEXT[mode]) +
+    readyRow("Wind", `${menuWind} m/s`) + (GHOSTS.length ? readyRow("Ghost", ghostOn ? "on" : "off") : "");
   readyEl.querySelector(".rkeys").innerHTML = readyKeys();
   readyT0 = performance.now(); readyCount(null);
   menu.classList.add("ready");
@@ -1734,8 +1746,9 @@ function startCount(sec, from = null) {
   startGame(mode, menuWind, true);
   paused = true;
   if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up (as showMenu)
-  const [run, len] = runText();
-  countEl.querySelector(".csub").textContent = `${KITE_CARD[KITE][0]} · ${run}${len ? ` ${len}` : ""} · ${PILOT_TEXT[mode]}`;
+  // the run as label-and-field blocks, as the readouts (06 step 74): Kite [V3]  Time [5 min]  Pilot [Easy]
+  const len = runText()[1], blk = (lab, v) => `<span class="cb"><span>${lab}</span><span class="fv">${v}</span></span>`;
+  countEl.querySelector(".csub").innerHTML = blk("Kite", KITE_CARD[KITE][0]) + blk("Time", len || "Unlimited") + blk("Pilot", PILOT_TEXT[mode]);
   countEnd = performance.now() + sec * 1000;
   countEl.style.display = "";
   countEl.querySelector(".cn").textContent = "";
@@ -2111,7 +2124,7 @@ function liveMessages(o) {
     R.push(msg("warning", "broken", run.breakWhat || "Tether broken",
       !o.tripped ? "drum stopping"
       : o.collapsed ? `kite collapsed (${o.collapseReason})`
-      : [run.breakDetail, `steer down clear of people (↑/↓) · ${where}`].filter(Boolean).join(" · ")));
+      : [run.breakDetail, `steer down ${keycap("↑")} ${keycap("↓")}`, where].filter(Boolean).join("<br>")));   // one part per line, no middle dots (06 step 74)
     return { L, R };
   }
   // the kite
@@ -2162,16 +2175,19 @@ function updateMessages(o, dt) {
   const C = [];
   if (!inMenu && !run.over && !paused && !o.crashed) {
     if (autopilot && o.broken === null) C.push({ kind: "ap", key: "ap", html: `<i></i><span>Autopilot</span>` });
+    else if (o.broken === null) C.push({ kind: "mode", key: "mode", html: `<span>${PILOT_TEXT[mode]}</span>` });   // Easy / Hard, in the Autopilot tag's place (06 step 82)
     if (rowsOn() && o.broken === null)
-      C.push({ kind: "phase", key: "phase", html: `<span class="pr">${ringSvg(o.launching || o.phase === "out")}<span class="pw">${phaseWord.textContent}</span></span>${phaseHtml}` });
+      C.push({ kind: "phase", key: "phase", html: `<span class="pr">${ringSvg(o.launching || o.phase === "out")}<span class="pw">${phaseWord.textContent}</span></span>` });
+    if (rowsOn() && phaseHtml) C.push({ kind: "cue", key: "cue", html: phaseHtml });   // what to do: a tab that slides out beside the phase tag (06 step 82)
     if (centreEv && (centreEv.left -= dt) <= 0) centreEv = null;
     if (centreEv) C.push(centreEv);
   }
   const x = `${Math.round(viewW() / 2)}px`;
   if (centreEl.style.left !== x) centreEl.style.left = x;
   drawStack(centreEl, C);
-  const tag = centreEl.querySelector(".wb.phase:not(.out) .bar");
-  if (tag) { paintPulse(tag, phaseK, true); tag.querySelector(".rg").setAttribute("transform", `rotate(${ringAngle.toFixed(1)} 16 16)`); }
+  const tag = centreEl.querySelector(".wb.phase:not(.out) .bar"), cueTab = centreEl.querySelector(".wb.cue:not(.out) .bar");
+  if (tag) { paintPulse(tag, cueTab ? 0 : phaseK, true); tag.querySelector(".rg").setAttribute("transform", `rotate(${ringAngle.toFixed(1)} 16 16)`); }
+  if (cueTab) paintPulse(cueTab, phaseK, true);        // the switch pulse on the tab that asks for the key; the autopilot's flash (no tab) on the phase tag
 }
 // the stacks' places: under the columns (scaled with them at layer 2); with the rows off,
 // both at one height, under the drum view (the same when it is off: not in the corners)
@@ -2445,7 +2461,7 @@ function domeXY(el, az) {
 }
 const ptsText = (pts) => pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 const TRAIL_DT = 0.05, TRAIL_PARTS = 6;               // [s] the Controls trail's sample step; drawn in parts of rising opacity
-// the dome's trail (06 steps 50, 53): about one whole figure-eight, magenta, oldest faintest
+// the dome's trail (06 steps 50, 53, 76): about one whole figure-eight, blue, oldest faintest
 const DOME_TRAIL_T = 20, DOME_TRAIL_DT = 0.1, DOME_TRAIL_PARTS = 10;   // [s] length, [s] sample step, parts
 const domeRow = l2Row(l2Kite, "pos", (() => {
   let g = `<path class="rim" d="M${DOME_CX - DOME_R},${DOME_CY} A${DOME_R},${DOME_R} 0 0 1 ${DOME_CX + DOME_R},${DOME_CY} Z"/>`;
@@ -2628,7 +2644,7 @@ function updateLayer2(o) {
 // as fresh SVG, its numbers and settings in place (so a click never lands on a
 // node that is being replaced).
 // (grid, axis lines, tick labels and limits as the plot spec, _dev/references/06-B/plots/SPEC.md)
-const C3 = { ink: "#1a1d21", mag: "#c0399a", red: "#d6332b", amb: "#f2b233", lab: "#5a616b",
+const C3 = { ink: "#1a1d21", mag: "#c0399a", trail: "#2f6fb5", red: "#d6332b", amb: "#f2b233", lab: "#5a616b",
              grid: "#eceef0", grey: "#b5bbc2", axis: "#c9ced4", tick: "#6b7380", limit: "#8a919a", bar: "#c9ced4" };
 const PW = 350;                                        // [px] every plot as wide as the text column
 const ptsOf = (pts, X, Y) => pts.map(([a, b]) => `${X(a).toFixed(1)},${Y(b).toFixed(1)}`).join(" ");
@@ -2919,7 +2935,7 @@ function drawPolar(o) {
   if (o.t < polarT) polarTrail = [];
   if (o.t - polarT >= 0.1) { polarTrail.push([cd, cl]); polarT = o.t; if (polarTrail.length > 20) polarTrail.shift(); }
   for (let i = 1; i < polarTrail.length; i++)
-    g += `<line x1="${X(polarTrail[i - 1][0]).toFixed(1)}" y1="${Y(polarTrail[i - 1][1]).toFixed(1)}" x2="${X(polarTrail[i][0]).toFixed(1)}" y2="${Y(polarTrail[i][1]).toFixed(1)}" stroke="${C3.mag}" stroke-width="5" stroke-linecap="round" opacity="${(0.6 * i / polarTrail.length).toFixed(2)}"/>`;
+    g += `<line x1="${X(polarTrail[i - 1][0]).toFixed(1)}" y1="${Y(polarTrail[i - 1][1]).toFixed(1)}" x2="${X(polarTrail[i][0]).toFixed(1)}" y2="${Y(polarTrail[i][1]).toFixed(1)}" stroke="${C3.trail}" stroke-width="5" stroke-linecap="round" opacity="${(0.6 * i / polarTrail.length).toFixed(2)}"/>`;
   g += dotAt(X(cd), Y(cl)) + marks;
   plot("polar", `<svg width="${f.W}" height="${f.H}">${g}</svg>`);
 }
