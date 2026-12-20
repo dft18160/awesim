@@ -1,7 +1,7 @@
 """Build dist/awesim.html: the whole game in one file to share.
 
-Inlines the kite data, the physics, the game and three.js (vendor/, as data:
-URL modules in the import map), so the file runs by double-click from disk,
+Inlines the kite data, the physics, the game, three.js (vendor/, as data:
+URL modules in the import map) and the fonts (web/fonts/, as data: URLs), so the file runs by double-click from disk,
 offline, in any current browser, and can be hosted as a single static page.
 
     python build_single.py
@@ -43,8 +43,11 @@ def main() -> None:
                  f'    "three/addons/controls/OrbitControls.js": "{data_url(THREE / "OrbitControls.js")}"\n'
                  '} }\n</script>')
     sub(r'<script type="importmap">.*?</script>', importmap)
+    for f in sorted((WEB / "fonts").glob("*.woff2")):   # Barlow Semi Condensed (@font-face in index.html)
+        font = "data:font/woff2;base64," + base64.b64encode(f.read_bytes()).decode("ascii")
+        sub(re.escape(f'url("fonts/{f.name}")'), f'url("{font}")')
     sub(r'<script type="module" src="game.js"></script>', f'<script type="module">\n{inline_js(WEB / "game.js")}\n</script>')
-    html = html.replace("<head>", "<head>\n<!-- AWESim, single-file build (build_single.py). AWESim: MIT licence, (c) 2026 Oriol Cayon, Delft University of Technology (LICENSE). three.js r170: MIT licence, (c) three.js authors. -->", 1)
+    html = html.replace("<head>", "<head>\n<!-- AWESim, single-file build (build_single.py). AWESim: MIT licence, (c) 2026 Oriol Cayon, Delft University of Technology (LICENSE). three.js r170: MIT licence, (c) three.js authors. Barlow Semi Condensed: SIL Open Font License 1.1, (c) The Barlow Project Authors (web/fonts/OFL.txt). -->", 1)
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(html, encoding="utf-8")

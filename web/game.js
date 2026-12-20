@@ -1964,7 +1964,11 @@ const sideVals = new Map([...sideEl.querySelectorAll("[data-k]")].map((e) => [e.
 const sidePlots = new Map([...sideEl.querySelectorAll("[data-p]")].map((e) => [e.dataset.p, e]));
 function put(k, text) { const e = sideVals.get(k); if (e && e.textContent !== text) e.textContent = text; }
 function setSeg(key, v) { const g = sideEl.querySelector(`[data-seg="${key}"]`); if (g) g.querySelectorAll(".so").forEach((b) => b.classList.toggle("on", b.dataset.v === String(v))); }
-function plot(k, svg) { const e = sidePlots.get(k); if (e) e.innerHTML = svg; }
+// a viewBox lets a plot scale down to the column (a sidebar scrollbar takes ~15 px of it, e.g. at 125 % zoom)
+function plot(k, svg) {
+  const e = sidePlots.get(k);
+  if (e) e.innerHTML = svg.replace(/^<svg width="(\d+)" height="(\d+)"/, '<svg viewBox="0 0 $1 $2" width="$1" height="$2"');
+}
 const show3 = { tw: { last: true, cur: true }, tp: { last: true, cur: true } };   // the plots' Last / Current toggles
 
 // the settings: the same actions as the keys
