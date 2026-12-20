@@ -205,6 +205,13 @@
   .cv { display: flex; align-items: baseline; justify-content: center; gap: 2px; padding: 4px 0 5px; background: #fff;
                 border: 1px solid var(--b-field-line); border-radius: 2px; }
   .cv b { font: 600 18px var(--font-b); font-variant-numeric: tabular-nums; } .cv .u2 { font: 400 12px var(--font-b); color: var(--b-label); }
+  /* a result card in a side column (the Wind card) as a row (06 consistency V3): the title at the top left, the labels above
+     their fields, the numbers at the right of 34 px boxes; the centre's cycle card keeps its own centred look */
+  .wstack .wb.result .bar { padding: 4px 4px 5px 9px; text-align: left; }
+  .wstack .ct { justify-content: flex-start; margin-bottom: 1px; font: 500 15px var(--font-b); }
+  .wstack .cl { margin-bottom: 2px; }
+  .wstack .cv { box-sizing: border-box; height: 34px; align-items: center; justify-content: flex-end; gap: 3px; padding: 0 6px 2px; }
+  .wstack .cv b { font: 600 20px var(--font-b); } .wstack .cv .u2 { font: 300 15px var(--font-b); }
   #centre .cr, #centre .pl { white-space: normal; } #centre .cr { font: 500 14px var(--font-b); color: var(--b-label); }
   @keyframes ap-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
   /* the drum inset: white frame and grey ring round the picture, a "Ground station [1] [2]" tab on its top edge */
@@ -286,8 +293,12 @@
   :is(#pause, #leave, #results) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
   :is(#pause, #leave, #results).ov-in > .win > * { opacity: 1; transition: opacity .2s ease-out; }
   #menu:not(.ov-in) #m-win { scale: .94; }
+  /* the veil (06 steps 121, 122): a kite change reloads the page, so the screen fades to dark before it; every page
+     starts dark and fades in once its scene is drawn (game.js reloadPicked, liftVeil): the reload is never seen */
+  #veil { position: fixed; inset: 0; z-index: 20; background: #101216; opacity: 0; pointer-events: none; transition: opacity .35s ease-in-out; }
+  #veil.on { opacity: 1; pointer-events: auto; } #veil.now { transition: none; }
   @media (prefers-reduced-motion: reduce) {
-    :is(#menu, #pause, #leave, #results, #count), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
+    :is(#menu, #pause, #leave, #results, #count, #veil), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
   }
   .win { box-sizing: border-box; background: rgba(246,247,248,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
          border: 1px solid var(--b-field-line); box-shadow: 0 2px 6px rgba(0,0,0,0.18); }   /* tight shadow, grey line (06 step 79) */
@@ -348,7 +359,7 @@
   .kcard b { font: 600 18px var(--font-b); }
   .kcard.on { flex-grow: 1.6; }
   .kcard .dl { display: none; position: absolute; top: 5px; right: 6px; z-index: 1; padding: 1px 4px; font: 500 12px var(--font-b); color: var(--b-label);
-               text-decoration: underline; text-underline-offset: 2px; }
+               border: 1px solid #dde0e4; background: #fff; }   /* a small button, as the sidebar's options (06 consistency W14) */
   .kcard .dl:hover { color: var(--b-ink); } .kcard.on .dl { display: block; }
   .kcard .kdw { max-height: 0; overflow: hidden; transition: max-height 0.2s ease; }
   .kcard.on.open .kdw { max-height: 100px; }
@@ -363,7 +374,7 @@
   #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for both rows */
   #m-setup #m-ghost-box { justify-self: end; }   /* Ghost flush right, in line with the plot's right edge */
   /* the wind profile beside the wind speed, across the Pilot and Ghost columns */
-  /* the profile takes all the free height down to Start (at least 92 px), redrawn at its size */
+  /* the profile takes all the free height down to Fly (at least 92 px), redrawn at its size */
   #m-setup .wrow { flex: 1 1 auto; min-height: 0; }
   #m-setup .wcell { grid-column: 2 / 4; margin-top: 18px; display: flex; min-height: 92px; }
   .wplot { display: block; flex: 1; width: 100%; height: 100%; box-sizing: border-box; background: #fff; border: 1px solid #dde0e4; }
@@ -389,7 +400,6 @@
   .pcard { width: 400px; display: flex; flex-direction: column; gap: 8px; padding: 24px 28px 16px; }   /* header row as the stop cards (menus step 23) */
   /* the stop cards: heading row (icon, title, the logo 26 px high), columns of label-and-field rows, buttons below a line */
   .scard { width: 780px; max-width: calc(100vw / var(--ui) - 32px); padding: 24px 28px 22px; }
-  .scard.narrow { width: 720px; }
   .shead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .shead h2 { display: flex; align-items: center; gap: 14px; flex: 1 1 auto; min-width: 0; }   /* the title, then a line to the logo (as the sidebar's section lines) */
   .shead h2::after { content: ""; flex: 1 1 auto; min-width: 16px; height: 1px; background: var(--b-field-line); translate: 0 2px; }   /* on the letters' middle, not the box's */
@@ -422,8 +432,7 @@
   .bars-note { margin-top: 4px; font: 500 14px var(--font-b); color: var(--b-label); }
   .cact { display: flex; gap: 8px; margin-top: 34px; padding-top: 20px; border-top: 1px solid #dde0e4; }
   .cact .mb { flex: 1; }
-  #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* the camera loop's cross-fade */
-  body:not(.in-menu) #m-fade { display: none; }
+  #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* every scene cut's cross-fade (game.js sceneFade) */
   /* the Ready card before Fly (06 menus step 19). One window that changes size, as the title to Flight setup (step 85): the
      menu window is the card's box. Its content fades out (0.15 s), it resizes to the card (0.25 s, --rdw / --rdh measured in
      game.js showReady), then the card's content fades in (0.15 s); back, the same the other way, to the title or Flight setup.
@@ -599,6 +608,9 @@
 </style>
 </head>
 <body>
+<div id="veil"></div>
+<script>{ const v = document.getElementById("veil"); v.className = "on now";   // every page opens from dark (game.js liftVeil, 06 step 122)
+  setTimeout(() => { if (v.classList.contains("now")) v.className = ""; }, 8000); }   // (a page that failed to start still shows)</script>
 <div id="l2kite" class="l2col"></div>
 <div id="l2gs" class="l2col"></div>
 <!-- the logo: one source for every place it shows (Logo 1, from _dev/logos/logo1; swap it here) -->
@@ -625,14 +637,14 @@
         <div><div class="sec">Pilot <span class="kc"><span>D</span></span></div>
           <div class="mopts"><button class="mopt" data-mode="easy">Easy</button><button class="mopt" data-mode="hard">Hard</button><button class="mopt" data-mode="auto">Autopilot</button></div></div>
         <div id="m-ghost-box"><div class="sec">Ghost <span class="kc"><span>G</span></span></div>
-          <div class="mopts"><button class="mopt" data-ghost="1">on</button><button class="mopt" data-ghost="0">off</button></div></div>
+          <div class="mopts"><button class="mopt" data-ghost="1">On</button><button class="mopt" data-ghost="0">Off</button></div></div>
       </div>
       <div class="two wrow">
         <div><div class="sec">Wind speed</div>
           <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div></div>
         <div class="wcell"><svg id="m-wplot" class="wplot"></svg></div>
       </div>
-      <div class="wact"><button class="mb on" data-go="fly">Start <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="wact"><button class="mb on" data-go="fly">Fly <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="tutorial">
       <h2>Tutorial</h2>
@@ -663,7 +675,7 @@
     <div class="rcol rflight"><div class="sec">Flight</div><div class="rflt"></div></div>
     <div class="rcol rctl"><div class="sec">Controls</div><div class="rkeys"></div></div>
   </div>
-  <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="s">Change setup <span class="kc"><span>S</span></span></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
+  <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="s">Flight setup <span class="kc"><span>S</span></span></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
 </div></div>
 <div id="side">
   <div class="tabs"><button data-tab="winch">Winch</button><button data-tab="kite">Kite</button><button data-tab="cycle">Cycle</button><button data-tab="wind">Wind</button><button data-tab="view">View</button><span class="kc"><span>Tab</span></span><button class="ib sx" tabindex="-1" title="close (L or 1)">✕</button></div>
@@ -680,7 +692,6 @@
   <button class="mb" data-act="R">Restart run <span class="kc"><span>R</span></span></button>
   <button class="mb" data-act="S">Flight setup <span class="kc"><span>S</span></span></button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
-  <div class="wfoot"><span data-tud title="TU Delft"></span><span>v1.4.0</span></div>
 </div></div>
 <div id="leave" style="display:none"><div class="win pcard">
   <div class="shead"><h2>Leave this run?</h2><div data-logo></div></div>
