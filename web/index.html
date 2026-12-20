@@ -57,10 +57,10 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-mono); }
   /* one scale for the whole UI and the view (06 visual identity step 45; game.js UI, &ui=1 to compare) */
   /* (inside the zoomed page 100vw is still the window in screen px: the page is 100vw / --ui wide) */
-  :root { --ui: 0.9; } body { zoom: var(--ui); }
+  :root { --ui: 0.9; --strip-h: 60px; } body { zoom: var(--ui); }   /* --strip-h: the status strip (game.js STRIP_H; 06 consistency) */
   /* the status strip (06): readouts along the bottom; a readout = grey label outside a white field, number right-aligned */
   /* sections full height, divided by 1 px lines (D2): no flex gap, padding inside each section */
-  #strip { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; box-sizing: border-box; display: flex; align-items: stretch;
+  #strip { position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); box-sizing: border-box; display: flex; align-items: stretch;
            padding: 0 2px 0 0; background: var(--b-strip); border-top: 1px solid var(--b-strip-line);
            font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; pointer-events: none; }
   #strip .gap { flex: 1; border-left: 1px solid var(--b-strip-line); }   /* a line after the last field on the left (06 step 105) */
@@ -71,7 +71,7 @@
      strip fits 1280 px in Hard mode (06 consistency B1) */
   #strip > .ro.stk { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
   #strip > .ro.stk .lab { font: 500 13px/1 var(--font-b); }
-  #strip > .ro.stk .f.meter { height: 28px; padding: 2px 9px 0; }
+  #strip > .ro.stk .f.meter { padding: 0 9px; }   /* the number boxes' 34 px, the bar centred in it */
   #phase-word { font: 600 22px var(--font-b); line-height: 1; }
   /* the tether length under the phase word: ink fill, magenta marks at the optimum's switch lengths */
   #strip .phw { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
@@ -144,7 +144,7 @@
   .kc > span { display: contents; }
   /* the key list (H): light like the bars (06 step 66), centred over the view above the strip, clear of the columns
      (game.js sets left, as for #centre; 06 consistency B4) */
-  #help { position: absolute; bottom: 58px; left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
+  #help { position: absolute; bottom: calc(var(--strip-h) + 10px); left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
           background: var(--b-hud); border: 1px solid var(--b-field-line); border-radius: 2px;
           color: var(--b-ink); font: 500 14px var(--font-b); line-height: 1.5; pointer-events: none; }
   #help b { font-weight: 600; }
@@ -157,9 +157,9 @@
   /* "Ground station [I]  Info [L]  Help [H]": white words and keycaps floating above the strip at the right, no box;
      key feedback (a keycap and a word) shows to their left for 1.5 s */
   /* the logo above the strip's left end (06 step 62); hidden when it would meet the Help panel or a long kite column */
-  #strip > #hud-logo { display: flex; align-items: center; padding: 0 12px 0 10px; }   /* the strip's right end (06 step 105) */
-  #hud-logo svg { width: auto; height: 34px; }
-  #keys-float { position: absolute; right: 14px; bottom: 58px; display: flex; align-items: center; gap: 14px; pointer-events: none; }
+  #strip > #hud-logo { display: flex; align-items: center; padding: 0 12px; border-left: 1px solid var(--b-strip-line); }   /* a line after Time too */   /* the strip's right end (06 step 105) */
+  #hud-logo svg { width: auto; height: 40px; }
+  #keys-float { position: absolute; right: 14px; bottom: calc(var(--strip-h) + 10px); display: flex; align-items: center; gap: 14px; pointer-events: none; }
   #keys-float button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
                        font: 600 15px var(--font-b); color: #fff; pointer-events: auto; }
   #keys-float button:is(:hover, .on) .kc { background: var(--b-strip); }
@@ -258,8 +258,9 @@
   .l2r .stall { font: 500 13px var(--font-b); color: var(--b-red); } .l2r .stall.warn { color: #9a6a00; }   /* the model's note: amber, dark enough to read */
   .bar6 .stall-z { fill: rgba(214,51,43,0.18); } .bar6 .stall-l { fill: var(--b-red); }
   /* the aircraft's Controls: the round plot, Aileron and Elevator beside it (label above the field) */
-  .l2r.ctl .cc { display: flex; align-items: center; gap: 10px; margin-top: 1px; }
-  .l2r.ctl .cf { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+  .l2r.ctl .cc { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 1px; }
+  /* the three fields: the rows' 72 px number boxes at the column's right edge, labels above (06 consistency) */
+  .l2r.ctl .cf { display: flex; flex-direction: column; gap: 2px; flex: none; width: 72px; }
   .l2r.ctl .cf > div { display: flex; flex-direction: column; gap: 0; } .l2r.ctl .cf .lab { font-size: 13px; }
   .ctlp .rim { fill: #fff; stroke: var(--b-field-line); stroke-width: 1; }
   .ctlp .grid { fill: none; stroke: #d4d8dc; stroke-width: 0.75; }
@@ -476,7 +477,7 @@
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */
-  #side { position: absolute; top: 10px; right: 10px; bottom: 58px; width: 370px; box-sizing: border-box; padding: 10px 14px;
+  #side { position: absolute; top: 10px; right: 10px; bottom: calc(var(--strip-h) + 10px); width: 370px; box-sizing: border-box; padding: 10px 14px;
           background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
           font-family: var(--font-b); color: var(--b-ink); overflow: hidden auto; }
   #side .tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid #dde0e4; }

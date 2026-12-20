@@ -894,10 +894,14 @@ function freshView() {
   if (viewBuilt) { setTab(SIDE_TABS[0]); layoutView(); }   // (before the sidebar is built both are at their start anyway)
 }
 function relaunch() {
+  const wait = [results, pauseEl, leaveEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
   freshView();
   startSim(sim.cmd.windRef);
-  trailCount = 0; paused = false; leaveAsk = false; stopCount();
+  trailCount = 0; leaveAsk = false; stopCount();
   resetRun();
+  // the new run held under a 3, 2, 1, as a resume (06 consistency, Dario); Esc in it: the pause card
+  if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up
+  paused = true; countResume = true; countShow(COUNT, wait);
 }
 
 // ---------------- run: timer, score, overload strikes ----------------
@@ -2162,12 +2166,15 @@ const SVGNS = "http://www.w3.org/2000/svg";
 // reel speed: symmetric about zero, to past the top reel-out speed (overspeed)
 const WINCH_BAR_TOP = Math.max(6, DATA.winch.speed_max + 1);   // [m/s] (AP2: past its 10 m/s)
 const BAR_H = 14;                                      // [px] track height; ruler and markers take 10 px under it
-function makeBar(width, { lo, hi, zero = null, amber = null, red = null, amberLo = null, zones = false }) {   // amberLo: amber below it too (centred bars); zones: ink then red, no amber (tether force, length)
+// marks: false for a bar that never shows a marker under its ruler (no optimum: the aircraft; steering, α, β), so its
+// box holds the track and ruler alone and centres them (06 consistency)
+function makeBar(width, { lo, hi, zero = null, amber = null, red = null, amberLo = null, zones = false, marks = true }) {   // amberLo: amber below it too (centred bars); zones: ink then red, no amber (tether force, length)
   width = Math.round(width);                           // the track's ends on whole pixels
   const frac = (x) => Math.min(Math.max((x - lo) / (hi - lo), 0), 1);
   const svg = document.createElementNS(SVGNS, "svg");
-  svg.setAttribute("class", "bar6"); svg.setAttribute("width", width); svg.setAttribute("height", BAR_H + 10);
-  svg.setAttribute("viewBox", `0 0 ${width} ${BAR_H + 10}`); svg.style.overflow = "visible";
+  const svgH = BAR_H + (marks ? 10 : 5);
+  svg.setAttribute("class", "bar6"); svg.setAttribute("width", width); svg.setAttribute("height", svgH);
+  svg.setAttribute("viewBox", `0 0 ${width} ${svgH}`); svg.style.overflow = "visible";
   let s = `<rect class="trk" width="${width}" height="${BAR_H}"/>`;
   for (const c of ["ink", "amb", "red", "amb lo"]) s += `<rect class="${c}" height="${BAR_H}" width="0"/>`;
   for (let i = 0; i <= 10; i++) {                      // the ruler: 1 px lines on the pixel grid
@@ -2221,7 +2228,7 @@ const MAX_LENGTH_WARN = 40;                            // [m] warn this far befo
 const DEPOWER_TOL = 0.1;                               // [m] Hard: depower this far off the optimum's setting is prompted
 const CAUTION_DELAY = 0.5, COND_HOLD = 3;              // [s] (hold: a shown condition stays at least this long, so a flicker doesn't churn the bars)
 const MAX_BARS = 4, BAR_GAP = 4;                       // a side; [CSS px] between bars and under a column
-const BAR_ROOM = 56, STRIP_H = 48;                    // [CSS px] one bar and its gap; the strip
+const BAR_ROOM = 56, STRIP_H = 60;                    // [CSS px] one bar and its gap; the strip (index.html --strip-h)
 const hudLogo = document.getElementById("hud-logo");
 const BAR_OUT = 320;                                   // [ms] a leaving bar: fade 150, then its slot closes 150
 let msgClock = 0;                                      // [s] runs while flying, not while paused
@@ -2284,8 +2291,9 @@ function updateMessages(o, dt) {
   }
   placeStacks(lists);
   for (const k of ["L", "R"]) {
-    if (!stackDocked[k]) { drawStack(stackEl[k], lists[k]); continue; }
+    if (!blocksIn[k]) { drawStack(stackEl[k], lists[k]); continue; }
     // in a column: the warnings block, the cautions block (each one bar, quiet or lit), the info cards under them
+    // (or beside the column when they don't fit under it, placeStacks)
     const isW = (m) => m.kind === "warning", isC = (m) => m.kind === "caution";
     setBlock(msgBlock[k].w, lists[k].filter(isW)); setBlock(msgBlock[k].c, lists[k].filter(isC));
     drawStack(stackEl[k], lists[k].filter((m) => !isW(m) && !isC(m)));
@@ -2325,11 +2333,24 @@ function placeStacks(lists) {
   // long column, short windows: beside it at the top instead). Minimal: the top corners, only while there are messages.
   // bars that fit from a column's slot down to above the strip, at most MAX_BARS
   const fitN = (top, col, low) => Math.min(MAX_BARS, Math.floor((pageH() - low - top - msgSlot[col].offsetTop * s) / (BAR_ROOM * s)));
-  const nL = fitN(INSET_M, "L", STRIP_H + BAR_GAP), nR = fitN(+l2Gs.dataset.top || INSET_M, "R", STRIP_H + BAR_GAP), fits = nL >= 2;
-  dockStack("L", stacksDocked && nL >= 2); dockStack("R", stacksDocked && nR >= 2);   // (the two blocks at least)
-  sideMax.L = stackDocked.L ? nL : MAX_BARS; sideMax.R = stackDocked.R ? nR : MAX_BARS;
+  const nL = fitN(INSET_M, "L", STRIP_H + BAR_GAP), nR = fitN(+l2Gs.dataset.top || INSET_M, "R", STRIP_H + BAR_GAP);
+  // the two blocks stay in the column when they fit; the info cards (Wind) under them only if they fit too, measured in
+  // px (a card is taller than a bar), else beside the column at the top. No room for the blocks: the slot hides and every
+  // message goes beside the column (the aircraft's long column, short windows; 06 consistency B3)
+  for (const [k, n, col] of [["L", nL, l2Kite], ["R", nR, l2Gs]]) {
+    blocksIn[k] = stacksDocked && n >= 2;
+    const vis = n >= 2 ? "" : "hidden";                   // (by room only, so it doesn't flash back as the rows leave)
+    if (msgSlot[k].style.visibility !== vis) msgSlot[k].style.visibility = vis;
+    const top = k === "L" ? INSET_M : +l2Gs.dataset.top || INSET_M, slot = msgSlot[k];
+    const room = pageH() - STRIP_H - BAR_GAP - top - (slot.offsetTop + msgBlock[k].c.offsetTop + msgBlock[k].c.offsetHeight) * s;
+    // the cards' full height, not their animated one (a new card grows from 0 as it slides in), so the choice holds
+    const need = [...stackEl[k].children].reduce((h, c) => h + (c.classList.contains("out") ? 0 : (c.querySelector(".bar")?.offsetHeight ?? 0) + 4), 0) * s;
+    const hold = stackDocked[k] ? 0 : 8;                // (a few px of hysteresis)
+    dockStack(k, blocksIn[k] && need <= room - hold);
+  }
+  sideMax.L = blocksIn.L ? nL : MAX_BARS; sideMax.R = blocksIn.R ? nR : MAX_BARS;
   if (!stackDocked.L && (lists.L.length || stackEl.L.childElementCount))
-    put(stackEl.L, rows && !stacksDocked ? INSET_M : clearTop, undefined, rows && !fits ? INSET_M + Math.round((l2Kite.offsetWidth + 6) * s) : INSET_M);
+    put(stackEl.L, rows && !stacksDocked ? INSET_M : clearTop, undefined, rows && stacksDocked ? INSET_M + Math.round((l2Kite.offsetWidth + 6) * s) : INSET_M);
   if (!stackDocked.R && (lists.R.length || stackEl.R.childElementCount))
     put(stackEl.R, clearTop, Math.round(pageW()) - viewW() + INSET_M);
 }
@@ -2396,7 +2417,7 @@ const roPower = readout("Power", "kW", 104);
 // this phase (timed runs and free flight). Only at layer 3 (minimal); with the rows it is in the right column.
 const TENSION_TOP = 1.25, OPT_BAND = 0.075;            // [x rating] scale end; the optimum's line is +-7.5 % of the rating
 const roTension = stripField("Tether force", "meter");
-const tensionBar = makeBar(100, { lo: 0, hi: TENSION_TOP, amber: 0.8, red: 1, zones: true });
+const tensionBar = makeBar(100, { lo: 0, hi: TENSION_TOP, amber: 0.8, red: 1, zones: true, marks: !PLANE });
 roTension.f.append(tensionBar.svg);
 function updateTension(o) {
   roTension.show(!rowsOn());                           // layers 1 and 2: in the right column (step 59)
@@ -2411,19 +2432,19 @@ function updateTension(o) {
 // pilot's; marks at the optimum's reel-out (left) and reel-in (right) settings
 const roDepower = stripField("Depower", "meter");
 const [DEPOWER_LO, DEPOWER_HI] = DATA.controls.depower_range;   // [m] power-tape length: more is more depowered
-const depowerStripBar = makeBar(70, { lo: DEPOWER_LO, hi: DEPOWER_HI });
+const depowerStripBar = makeBar(100, { lo: DEPOWER_LO, hi: DEPOWER_HI });   // as wide as the other meters (06 consistency)
 roDepower.f.append(depowerStripBar.svg);
 // Tether length meter (layer 3, as Tether force): black, red over the "nearly out" zone; the next switch's magenta triangle
 // Reel speed meter (layer 3, 06 step 102; only with a manual winch since step 112): as the Reel speed row, centred at zero, red past the drum's limit
 const roReel = stripField("Reel speed", "meter");
-const reelStripBar = makeBar(100, { lo: -WINCH_BAR_TOP, hi: WINCH_BAR_TOP, zero: 0, red: DATA.winch.speed_max });
+const reelStripBar = makeBar(100, { lo: -WINCH_BAR_TOP, hi: WINCH_BAR_TOP, zero: 0, red: DATA.winch.speed_max, marks: !PLANE });
 roReel.f.append(reelStripBar.svg);
 // the optimum's reel speed for this phase at the set wind (06 step 106): reel-out +, reel-in − (the table's sign);
 // null without an optimum (the aircraft), at the launch or with the tether broken. A triangle on both Reel speed bars
 const optReelSpeed = (o) => sim.optimum && !o.launching && o.broken === null
   ? sim.optimum.at(o.phase === "out" ? "reel_out_speed" : "reel_in_speed", sim.cmd.windRef) : null;
 const roLength = stripField("Tether length", "meter");
-const lengthStripBar = makeBar(100, { lo: 0, hi: DATA.tether.length_max, amber: DATA.tether.length_max - MAX_LENGTH_WARN, zones: true });
+const lengthStripBar = makeBar(100, { lo: 0, hi: DATA.tether.length_max, amber: DATA.tether.length_max - MAX_LENGTH_WARN, zones: true, marks: !PLANE });
 roLength.f.append(lengthStripBar.svg);
 function updateLength(o) {
   // layers 1 and 2: the Reel speed row. Minimal: only with a manual winch; the auto winch (every pilot mode now) sets its
@@ -2646,13 +2667,14 @@ function updateDome(o) {
 const [STEER_LO, STEER_HI] = DATA.controls.steering_range;
 const l2El = l2Num(l2Kite, "Elevation", "°"), l2Az = l2Num(l2Kite, "Azimuth", "°"), l2Height = l2Num(l2Kite, "Altitude", "m");
 const l2Depower = l2Bar(l2Kite, "Depower", "m", { lo: DEPOWER_LO, hi: DEPOWER_HI });
-const l2Steer = l2Bar(l2Kite, "Steering", "", { lo: STEER_LO, hi: STEER_HI, zero: 0 });
-// The aircraft (06 menus step 11, option B1), instead of Depower and Steering: Controls, Rudder, Sideslip, Angle of attack.
+const l2Steer = l2Bar(l2Kite, "Steering", "", { lo: STEER_LO, hi: STEER_HI, zero: 0, marks: false });
+// The aircraft (06 menus step 11, option B1), instead of Depower and Steering: Controls (aileron, elevator, rudder), Angle of
+// attack. Rudder is a field in Controls and Sideslip is in the Kite tab, so the column fits 720 px (06 consistency B3).
 // Controls: a round plot, the ring = full travel of aileron (across) and elevator (up), two faint inner rings and a
 // crosshair; the dot is drawn as the input's effect, right = rolls right, up = nose up (PLANE_SIGN, the aircraft differ),
 // with a fading trail of the last 2 s. Aileron and Elevator as fields beside it. No target: the aircraft have no
 // optimum or autopilot to aim at (the "fly within" cue is α's stall mark); one comes back with a rigid-wing autopilot.
-const CTL_R = 40, CTL_W = 2 * CTL_R + 8, CTL_C = CTL_W / 2, CTL_TRAIL_T = 2;
+const CTL_R = 56, CTL_W = 2 * CTL_R + 8, CTL_C = CTL_W / 2, CTL_TRAIL_T = 2;   // 120 px: as tall as the three fields
 const l2Ctl = l2Row(l2Kite, "ctl", (() => {
   let g = `<circle class="rim" cx="${CTL_C}" cy="${CTL_C}" r="${CTL_R}"/>`;
   for (const f of [1 / 3, 2 / 3]) g += `<circle class="grid" cx="${CTL_C}" cy="${CTL_C}" r="${(f * CTL_R).toFixed(1)}"/>`;
@@ -2662,11 +2684,11 @@ const l2Ctl = l2Row(l2Kite, "ctl", (() => {
   g += `<circle class="dot" r="4"/>`;
   const fld = (lab, k) => `<div><span class="lab">${lab}</span><span class="bx n" data-c="${k}"><span class="in"><b></b><span class="u"></span></span></span></div>`;
   return `<span class="lab">Controls</span><div class="cc"><svg class="ctlp" width="${CTL_W}" height="${CTL_W}" viewBox="0 0 ${CTL_W} ${CTL_W}">${g}</svg>` +
-         `<div class="cf">${fld("Aileron", "a")}${fld("Elevator", "e")}</div></div>`;
+         `<div class="cf">${fld("Aileron", "a")}${fld("Elevator", "e")}${fld("Rudder", "r")}</div></div>`;
 })());
 const ctlTrail = [...l2Ctl.el.querySelectorAll(".trail")], ctlDot = l2Ctl.el.querySelector(".dot");
 const ctlNum = (k) => { const f = l2Ctl.el.querySelector(`[data-c="${k}"]`); return [f.querySelector("b"), f.querySelector(".u")]; };
-const [ctlAil, ctlAilU] = ctlNum("a"), [ctlElev, ctlElevU] = ctlNum("e");
+const [ctlAil, ctlAilU] = ctlNum("a"), [ctlElev, ctlElevU] = ctlNum("e"), [ctlRud, ctlRudU] = ctlNum("r");
 let ctlPts = [], ctlPtsT = -1;
 // a surface setting to the plot: fractions of full travel, kept inside the ring
 function ctlXY(surf) {
@@ -2692,14 +2714,14 @@ function updateControls(o) {
   const au = norm ? "" : "°";
   if (ctlAilU.textContent !== au) ctlAilU.textContent = au;
   if (ctlElevU.textContent !== "°") ctlElevU.textContent = "°";
+  const r = signedFix(o.surf[2] / DEG, 1);
+  if (ctlRud.textContent !== r) ctlRud.textContent = r;
+  if (ctlRudU.textContent !== "°") ctlRudU.textContent = "°";
 }
-const RUD_MAX = PLANE ? PLANE.surfaces.max[2] / DEG : 30;   // [deg]
-const l2Rud = l2Bar(l2Kite, "Rudder", "°", { lo: -RUD_MAX, hi: RUD_MAX, zero: 0 });
-const l2Beta = l2Bar(l2Kite, "Sideslip β", "°", { lo: -40, hi: 40, zero: 0, amber: 30, amberLo: -30 });   // as the sidebar's
 // angle of attack: the stall marked (a red line, pale red past it, "stall 15°" on the heading line); MegAWES has no stall angle
 const L2_STALL = PLANE && sim.coeffs6.stallAlpha ? sim.coeffs6.stallAlpha / DEG : null, L2_A = [-10, 20];   // [deg]
 // the heading's right end: the model's note when there is one (amber, the aircraft have no note row), else the stall angle
-const l2Alpha = l2Bar(l2Kite, "Angle of attack α", "°", { lo: L2_A[0], hi: L2_A[1], red: L2_STALL }, `<span class="stall"></span>`);
+const l2Alpha = l2Bar(l2Kite, "Angle of attack α", "°", { lo: L2_A[0], hi: L2_A[1], red: L2_STALL, marks: false }, `<span class="stall"></span>`);
 const l2AlphaNote = l2Alpha.el.querySelector(".stall"), L2_STALL_TEXT = L2_STALL !== null ? `stall ${L2_STALL.toFixed(0)}°` : "";
 if (L2_STALL !== null) {                               // under the fill: the pale zone and the line
   const svg = l2Alpha.bar.svg, w = +svg.getAttribute("width"), x = Math.round(w * (L2_STALL - L2_A[0]) / (L2_A[1] - L2_A[0]));
@@ -2713,11 +2735,11 @@ const l2Note = l2Text(l2Kite);                         // the V3's model notes (
 // its scale), Hard's strikes on its heading line (06 step 56);
 // tether length from 0 to the end of the drum (06 step 57): ink, red in the zone where "Tether nearly out"
 // warns (06 step 90), and a magenta triangle at the optimum's next switch length (step 93)
-const l2Reel = l2Bar(l2Gs, "Reel speed", "m/s", { lo: -WINCH_BAR_TOP, hi: WINCH_BAR_TOP, zero: 0, red: DATA.winch.speed_max });
-const l2Force = l2Bar(l2Gs, "Tether force", "kN", { lo: 0, hi: TENSION_TOP, amber: 0.8, red: 1, zones: true },
+const l2Reel = l2Bar(l2Gs, "Reel speed", "m/s", { lo: -WINCH_BAR_TOP, hi: WINCH_BAR_TOP, zero: 0, red: DATA.winch.speed_max, marks: !PLANE });
+const l2Force = l2Bar(l2Gs, "Tether force", "kN", { lo: 0, hi: TENSION_TOP, amber: 0.8, red: 1, zones: true, marks: !PLANE },
   `<span class="pips sm">${"<i></i>".repeat(STRIKES_MAX)}</span>`);
 const l2ForcePips = l2Force.el.querySelector(".pips"), l2ForcePipEls = [...l2ForcePips.querySelectorAll("i")], l2ForceU = l2Force.el.querySelector(".u");
-const l2Tether = l2Bar(l2Gs, "Tether length", "m", { lo: 0, hi: DATA.tether.length_max, amber: DATA.tether.length_max - MAX_LENGTH_WARN, zones: true });
+const l2Tether = l2Bar(l2Gs, "Tether length", "m", { lo: 0, hi: DATA.tether.length_max, amber: DATA.tether.length_max - MAX_LENGTH_WARN, zones: true, marks: !PLANE });
 // a force in a 72 px box: "6.9" kN, "128" kN, "1.25" MN (MegAWES)
 const forceIn = (T) => Math.abs(T) >= 1e6 ? [(T / 1e6).toFixed(2), "MN"] : [(T / 1000).toFixed(Math.abs(T) >= 99950 ? 0 : 1), "kN"];
 let l2PipsShown = -1;
@@ -2748,11 +2770,9 @@ function updateLayer2(o) {
   l2Steer.show(more && !PLANE);
   if (more && !PLANE) { l2Steer.bar.set(o.us); l2Steer.set(signedFix(o.us, 2)); }
   const plane = more && !!PLANE && !!o.surf;
-  l2Ctl.show(plane); l2Rud.show(plane); l2Beta.show(plane); l2Alpha.show(plane);
+  l2Ctl.show(plane); l2Alpha.show(plane);
   if (plane) {
     updateControls(o);
-    const rud = o.surf[2] / DEG; l2Rud.bar.set(rud); l2Rud.set(signedFix(rud, 1));
-    l2Beta.bar.set(o.betaDeg); l2Beta.set(signedFix(o.betaDeg, 0));
     const a = o.alphaWingDeg ?? o.alphaDeg; l2Alpha.bar.set(a); l2Alpha.set(signed(a, 1));
   }
   const note = o.saturated ? "Turn limited by lift"
@@ -2793,6 +2813,7 @@ function updateLayer2(o) {
 // message (+1 when there are more); the side's info cards (Wind) under them in its stack, moved in. They ladder in and
 // out with the rows and move with the column; minimal: everything in the top corners, only while there are messages.
 const msgSlot = {}, msgBlock = {}, stackDocked = { L: false, R: false }, stackHome = {}, sideMax = { L: MAX_BARS, R: MAX_BARS };   // sideMax: bars a side holds
+const blocksIn = { L: false, R: false };               // a column shows its two blocks (its info cards may sit beside it)
 for (const [k, col] of [["L", l2Kite], ["R", l2Gs]]) {
   const el = document.createElement("div");           // not an .l2r: the rows' styles (.in, .hd, b) would reach the bars
   el.className = "l2m";
@@ -3130,7 +3151,7 @@ function drawPolar(o) {
 }
 // Sideslip β: a centred bar (as every other bar), ±40°, amber past ±30°
 const betaBar = makeBar(150, {   // 150: the box's inside at the sidebar's width, so it is never scaled
-  lo: -40, hi: 40, zero: 0, amber: 30, amberLo: -30 });
+  lo: -40, hi: 40, zero: 0, amber: 30, amberLo: -30, marks: false });
 sideEl.querySelector('[data-bar="beta"]').appendChild(betaBar.svg);
 // the sidebar's ✕: back to the standard layer, as the 1 key
 const sideClose = sideEl.querySelector(".tabs .sx");
