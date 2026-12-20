@@ -747,7 +747,7 @@ window.addEventListener("keydown", (e) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Tab"].includes(e.key)) e.preventDefault();
   keys.add(e.key.toLowerCase());
   if (inMenu) { menuKey(e); return; }
-  if (counting()) { if (e.key === "Escape") { stopCount(); showMenu(); } return; }   // the countdown: Esc to the menu, nothing else
+  if (counting()) { if (e.key === "Escape") { stopCount(); showMenu(countFrom); } return; }   // the countdown: Esc back where it came from, nothing else
   const pump = sim.cmd.pump;
   if ((paused || run.over) && e.key.toLowerCase() === "s") { showMenu("setup"); return; }
   if (run.over && e.key === "Enter") { relaunch(); return; }
@@ -926,16 +926,13 @@ function msg(kind, key, head, sub = "") {
   const icon = kind === "caution" ? ICON_CAUTION : kind === "warning" ? ICON_WARNING : "";
   return { kind, key, html: `<span class="tx"><span class="hd">${head}</span>${sub ? `<span class="do">${sub}</span>` : ""}</span>${icon}` };
 }
-// a result: a headline, then label-number-unit triples on the second line (no label: the number follows the line's start)
-function resultMsg(key, head, items) {
-  return { kind: "result", key, html: `<span class="tx"><span class="hd">${head}</span><span class="mi">` +
-    items.map(([lab, n, unit]) => `${lab ? `<span class="lab2">${lab}</span>` : ""}<b>${n}</b>${unit ? `<span class="u2">${unit}</span>` : ""}`).join("") + `</span></span>` };
-}
 // The cycle results, at the top centre (06 steps 55, 59): one at a time, a new one replaces it.
 // "Cycle 4 complete", then label-over-box columns; or "Cycle not counted" with an amber triangle and the reason.
 const ICON_NC = `<svg width="20" height="18" viewBox="0 0 20 18"><path d="M10 1.5 L19 17 H1 Z" fill="#f2b233" stroke="#1a1d21" stroke-width="1.5" stroke-linejoin="round"/><rect x="9.1" y="6.5" width="1.8" height="5.5" fill="#1a1d21"/><rect x="9.1" y="13.3" width="1.8" height="1.8" fill="#1a1d21"/></svg>`;
-const cycleMsg = (n, items) => ({ kind: "result", key: "cyc", html: `<span class="ct">Cycle ${n} complete</span><span class="c3" style="--n:${items.length}">` +
+// a result card: a title, then label-over-box columns (the cycle at the centre, the wind at the start: 06 step 66)
+const cardMsg = (key, head, items) => ({ kind: "result", key, html: `<span class="ct">${head}</span><span class="c3" style="--n:${items.length}">` +
   items.map(([lab, num, unit]) => `<span><span class="cl">${lab}</span><span class="cv"><b>${num}</b><span class="u2">${unit}</span></span></span>`).join("") + `</span>` });
+const cycleMsg = (n, items) => cardMsg("cyc", `Cycle ${n} complete`, items);
 const notCountedMsg = (why) => ({ kind: "result", key: "cyc", html: `<span class="ct">${ICON_NC}<span>Cycle not counted</span></span><span class="cr">${why}</span>` });
 const CENTRE_TIME = 4;                                 // [s] a cycle result shows
 const centreEl = document.getElementById("centre");
@@ -1012,7 +1009,8 @@ function updateRun(o, dtSim) {
 // then [R] (ink; Enter too), Flight setup [S], Main menu [Esc] below a line. Run complete adds the power of
 // every cycle as bars against the optimum. Beyond the references: the crash cause, "New best", and why a
 // cycle was not counted (decided 19 Dec).
-const fld = (lab, val, unit = "") => `<span class="lab">${lab}</span><span class="fv">${val}${unit ? `<small>${unit}</small>` : ""}</span>`;
+const fvBox = (val, unit = "") => `<span class="fv">${val}${unit ? `<small>${unit}</small>` : ""}</span>`;
+const fld = (lab, val, unit = "") => `<span class="lab">${lab}</span>${fvBox(val, unit)}`;
 const fcol = (head, rows) => `<div class="fcol">${head ? `<div class="sec">${head}</div>` : ""}${rows.filter(Boolean).join("")}</div>`;
 const ICON_STOP = '<i class="stop-sq"></i>';
 const strikeBlocks = (n) => `<span class="pips big">${Array.from({ length: STRIKES_MAX }, (_, i) => `<i${i < n ? ' class="used"' : ""}></i>`).join("")}</span>`;
@@ -1036,7 +1034,7 @@ function endRun(kind) {
   run.over = true; run.reason = kind;
   const o = sim.out, cy = sim.cycle, timed = runLength > 0, l = o.landing;
   const at = { t: sim.t, h: o.height, alpha: o.alphaWingDeg ?? o.alphaDeg };   // at the moment it ended
-  let icon = ICON_STOP, title, cols, again = "Fly again", extra = "", narrow = false;
+  let icon = ICON_STOP, title, cols, again = "Fly again", extra = "", narrow = false, rc = false;
   if (kind === "crash" && !timed) {                     // free flight: what was flown
     title = "Crash report"; again = "Relaunch"; narrow = true;
     cols = [fcol(null, [fld("Flown", fmtTime(sim.t)), fld("Energy", ...energyIn(o.energy / 3600, signedTxt)), fld("Cause", causeWords(o.collapseReason))]),
@@ -1063,10 +1061,10 @@ function endRun(kind) {
         `<span class="fv">${fmtTime(s.t)}</span>`).join("") + `</div>`, runColumn()];
   } else {
     title = "Run complete"; icon = "";                  // not a stop: no red square
-    ({ cols, extra } = runComplete());
+    ({ cols, extra, rc } = runComplete());
   }
   results.innerHTML = `<div class="win scard${narrow ? " narrow" : ""}"><div class="shead">${icon}<h2>${title}</h2><span data-logo></span></div>
-<div class="scols">${cols.join("")}</div>${extra}
+<div class="scols${rc ? " rc" : ""}">${cols.join("")}</div>${extra}
 <div class="cact">${cardKey("R", again)}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
   fillLogos();
   results.style.display = "";
@@ -1084,23 +1082,26 @@ function runComplete() {
   const saved = record ? { score, cycles: cy.count, bestPower: cy.bestPower, pct, bestPct, date: new Date().toISOString() }
     : best ? { ...best, bestPct } : null;
   if (saved) { try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) { /* storage off */ } }
-  const cols = [
-    fcol(null, [fld("Energy", ...energyIn(score, signedTxt)), fld("Mean power", ...powerIn(meanP, signedTxt)), pct !== null && fld("Optimum", pct.toFixed(0), "%")]),
-    fcol(null, [fld("Best run", ...(saved ? energyIn(saved.score, signedTxt) : ["–", "Wh"])), Po && fld("Optimum power", ...powerIn(Po, signedTxt)),
-      !PLANE && fld("Best optimum", isFinite(bestPct) ? bestPct.toFixed(0) : "–", "%"), record && '<span></span><span class="newtag">New best</span>']),
-  ];
   // pumping efficiency of the counted cycles: their net energy over their reel-out energy
   const counted = run.cycles.filter((c) => c.valid), eOut = counted.reduce((a, c) => a + c.eOut, 0);
-  const etaP = eOut > 0 ? 100 * counted.reduce((a, c) => a + c.E, 0) / eOut : null;
+  const etaP = eOut > 0 ? 100 * counted.reduce((a, c) => a + c.E, 0) / eOut : null;   // (counted cycles gain, so it is above 0)
+  // (06 step 67) three columns of label and box, row for row, then the plot across the card. "New best" beside the box it marks
+  const bestRun = saved ? energyIn(saved.score, signedTxt) : ["–", "Wh"];
+  const cols = [
+    fcol("This run", [fld("Energy", ...energyIn(score, signedTxt)), fld("Mean power", ...powerIn(meanP, signedTxt)), pct !== null && fld("Optimum", pct.toFixed(0), "%")]),
+    fcol("Cycles", [fld("Counted", counted.length), fld("Best cycle", ...powerIn(cy.bestPower, signedTxt)), fld("Pumping efficiency", etaP !== null ? etaP.toFixed(0) : "–", "%")]),
+    fcol("Reference", [record ? `<span class="lab">Best run</span><span class="fvw">${fvBox(...bestRun)}<span class="newtag">New best</span></span>`
+                              : fld("Best run", ...bestRun),
+      !PLANE && fld("Best optimum", isFinite(bestPct) ? bestPct.toFixed(0) : "–", "%"), Po && fld("Optimum power", ...powerIn(Po, signedTxt))]),
+  ];
   const notes = run.cycles.map((c, i) => c.valid ? "" : `<div class="bars-note">Cycle ${i + 1} not counted: ${c.why}.</div>`).join("");
-  const extra = `<div class="rc-chart"><div><div class="sec">Power per cycle</div>${cycleBars(run.cycles, Po, cy.bestPower)}${notes}</div>` +
-    fcol("Cycles", [fld("Counted", counted.length), fld("Best", ...powerIn(cy.bestPower, signedTxt)), etaP !== null && fld("Pumping efficiency", etaP.toFixed(0), "%")]) +
-    `</div>`;
-  return { cols, extra };
+  const extra = `<div class="rc-chart"><div class="sec">Power per cycle</div>${cycleBars(run.cycles, Po, cy.bestPower, RC_PLOT_W)}${notes}</div>`;
+  return { cols, extra, rc: true };
 }
 // the cycles' mean power as bars: counted grey, the best ink, not counted dashed; the optimum a dashed magenta line
-function cycleBars(cycles, Po, bestP) {
-  const W = 376, H = 150, L = 30, R = 10, T = 10, B = 22;
+const RC_PLOT_W = 722;                                  // [px] the card's inner width, less the plot's border
+function cycleBars(cycles, Po, bestP, W = 376) {
+  const H = 140, L = 30, R = 10, T = 10, B = 22;
   if (!cycles.length) return `<svg class="bars" width="${W}" height="${H}"><text x="${W / 2}" y="${H / 2}" text-anchor="middle">No full cycle flown</text></svg>`;
   const [pd, pu] = plotPower(...cycles.map((c) => c.power), Po ?? 0);
   const ps = cycles.map((c) => c.power / pd), po = Po ? Po / pd : null;
@@ -1382,13 +1383,13 @@ function showMenuSettings() {
   menu.querySelector('[data-mode="auto"]').style.display = pilots.includes("auto") ? "" : "none";
   selectMode(pilots.includes(mode) ? mode : "easy"); selectRun(runLength); selectGhost(ghostOn); setMenuWind(menuWind);
 }
-// Fly, Start or Enter: the kite flying now starts; a different picked kite reloads the page and starts there
-function flyPicked() {
-  if (pickedKite === KITE) { startCount(COUNT); return; }
+// Start in Flight setup with a different kite picked: the page reloads with it, into the countdown
+// (each kite is its own page load: its data, model and scene)
+function reloadPicked() {
   const q = new URLSearchParams(location.search);
   ["model", "rigid", "mode", "warm", "run"].forEach((p) => q.delete(p));
   if (pickedKite === "v3") q.delete("kite"); else q.set("kite", pickedKite);
-  q.set("menu", "fly");
+  q.set("menu", "count");
   location.search = q.toString();
 }
 document.getElementById("m-ghost-box").style.display = GHOSTS.length ? "" : "none";
@@ -1491,8 +1492,8 @@ function startGame(m, wind, fromMenu) {
   const gh = ghostHeights(wind);
   const zFly = gh ? gh.outMean : PLANE ? PLANE.start.tetherLength * Math.sin(PLANE.start.elevationDeg * Math.PI / 180) : 150;
   // the wind where it flies first, the reference wind and the optimum under it
-  postEvent("L", resultMsg("start", "Wind", [
-    ["", globalThis.KitePhysics.windSpeed(wind, zFly).toFixed(1), `m/s at ${zFly.toFixed(0)} m`],
+  postEvent("L", cardMsg("start", "Wind", [
+    [`at ${zFly.toFixed(0)} m`, globalThis.KitePhysics.windSpeed(wind, zFly).toFixed(1), "m/s"],
     ...(!PLANE && optPower() ? [["Optimum", (optPower() / 1000).toFixed(1), "kW"]] : [])]), 5);
 }
 // The title's camera loop (06 menus, step 2): behind the menus the autopilot flies a live cycle (the V3;
@@ -1647,7 +1648,9 @@ document.getElementById("m-wind-up").addEventListener("click", () => setMenuWind
 // run and the keys. It flies by itself after READY_AUTO s, the last READY_SHOW counted
 // on the Fly button with a magenta bar running down; Enter flies sooner, through the
 // COUNT s countdown over the scene (or what is left of the auto count, if less).
-// Start in Flight setup goes straight to the countdown (flyPicked).
+// Two routes (06 step 68, Dario 20 Dec): the quick one, title Fly (or Tutorial Try it), shows the card;
+// the setup one, Start in Flight setup (or Change setup on the card, then Start), goes straight to the
+// countdown, with the keys under it, since the setup was just chosen. Esc in that countdown returns to Flight setup.
 const READY_AUTO = 10, READY_SHOW = 5, COUNT = 3;      // [s]
 const READY_FADE = 150;                                 // [ms] the card fading out
 const readyEl = document.getElementById("ready"), countEl = document.getElementById("count");
@@ -1656,7 +1659,17 @@ let readyT0 = null, countEnd = null;                    // [ms] performance.now(
 const readyOpen = () => readyT0 !== null, counting = () => countEnd !== null;
 const runText = () => runLength > 0 ? ["Timed", runLength % 60 ? `${runLength} s` : `${runLength / 60} min`] : ["Free flight", ""];
 const PILOT_TEXT = { easy: "Easy", hard: "Hard", auto: "Autopilot" };
-function fly() { if (menuPage === "setup") flyPicked(); else showReady(); }
+function fly() {
+  if (menuPage !== "setup") showReady();
+  else if (pickedKite !== KITE) reloadPicked();         // another kite: the page reloads into the countdown
+  else leaveSetup();
+}
+// Flight setup fades out (as the Ready card does), then the countdown with the keys
+function leaveSetup() {
+  if (menu.classList.contains("leaving")) return;      // (Enter twice)
+  menu.classList.add("leaving");
+  setTimeout(() => { startCount(COUNT, "setup"); menu.classList.remove("leaving"); }, motionOff ? 0 : READY_FADE);
+}
 function readyChip(label, value, small = "") {
   return `<div class="chip"><span class="lab">${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ""}</div>`;
 }
@@ -1674,10 +1687,10 @@ function readyKeys() {
 }
 function showReady() {
   if (pickedKite !== KITE) pickKite(KITE);
-  const [name, type, origin] = KITE_CARD[KITE], [run, len] = runText();
+  const [name, type, origin] = KITE_CARD[KITE], [run] = runText();   // (the run length is not shown: the chips stay one line)
   readyEl.querySelector(".rk").innerHTML = `<div class="pw"><canvas class="pic" data-kite="${KITE}"></canvas></div>` +
     `<b>${name}</b><span class="lab">${type.split(",")[0]}, ${origin}</span>`;
-  readyEl.querySelector(".chips").innerHTML = readyChip("Run", run, len) + readyChip("Pilot", PILOT_TEXT[mode]) +
+  readyEl.querySelector(".chips").innerHTML = readyChip("Run", run) + readyChip("Pilot", PILOT_TEXT[mode]) +
     readyChip("Wind", `${menuWind} m/s`) + (GHOSTS.length ? readyChip("Ghost", ghostOn ? "on" : "off") : "");
   readyEl.querySelector(".rkeys").innerHTML = readyKeys();
   readyT0 = performance.now(); readyCount(null);
@@ -1704,17 +1717,20 @@ function leaveReady(then) {
   menu.classList.add("leaving");
   setTimeout(() => { then(); menu.classList.remove("ready", "leaving"); }, motionOff ? 0 : READY_FADE);
 }
-function closeReady() { readyT0 = null; menu.classList.remove("ready"); }   // back to the title (or on to Flight setup)
+function closeReady() { readyT0 = null; menu.classList.remove("ready"); }   // back to the title (or on to Flight setup): the card fades out, then the window in (CSS)
 function readyKey(k) {
   if (k === "enter") { const n = Math.min(COUNT, readyLeft()); leaveReady(() => startCount(n)); }
-  else if (k === "s") { closeReady(); openPage("setup"); }
+  else if (k === "s") { openPage("setup", true); closeReady(); }   // Flight setup set at full size while hidden, then it fades in as the card fades out (step 63)
   else if (k === "escape") closeReady();
 }
 readyEl.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
 readyEl.querySelectorAll("[data-ready]").forEach((b) => b.addEventListener("click", () => readyKey(b.dataset.ready)));
 // The countdown: the run is set up and held (paused, no pause card) while a big 3, 2, 1
 // counts over the scene, with the kite and the run under it; Esc goes back to the menu.
-function startCount(sec) {
+let countFrom = null;                                   // the menu page Esc in the countdown returns to
+function startCount(sec, from = null) {
+  countFrom = from;
+  countEl.querySelector(".ckeys").innerHTML = from === "setup" ? readyKeys() : "";   // the setup route has not seen the Ready card's keys
   startGame(mode, menuWind, true);
   paused = true;
   if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up (as showMenu)
@@ -1748,12 +1764,11 @@ if (params.has("warm")) { const n = +params.get("warm") * 240; for (let i = 0; i
   if (brk !== null && sim.t >= Math.abs(brk)) breakLine(brk >= 0);
   sim.step(1 / 240);
 } }
-// ?menu=setup: open on Flight setup; ?menu=fly: fly at once (Start with another kite reloads into it).
-// The option then leaves the address.
-const startPage = params.get("menu") === "setup" ? "setup" : null;
+// ?menu=setup: open on Flight setup; ?menu=ready: the Ready card over Flight setup; ?menu=count: the
+// countdown, from Flight setup (Start with another kite reloads into it). The option then leaves the address.
+const startPage = ["setup", "ready", "count"].includes(params.get("menu")) ? "setup" : null;
 if (params.has("menu")) { const q = new URLSearchParams(location.search); q.delete("menu"); history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}`); }
-if (inMenu && params.get("menu") === "fly") startCount(COUNT);
-else if (inMenu) showMenu(startPage);
+if (inMenu) { showMenu(startPage); if (params.get("menu") === "ready") showReady(); else if (params.get("menu") === "count") startCount(COUNT, "setup"); }
 
 // aircraft inputs: Easy commands the course rate, Hard the surfaces. The
 // surfaces' signs differ between the aircraft (the AP2's +aileron rolls left, MegAWES's right):
@@ -2015,8 +2030,8 @@ function frame(now) {
 // ---------------- HUD ----------------
 // One bar for every meter (06, "S3 + I2"): a grey track, one solid fill (amber and
 // red past their limits, where the bar has them), a fine ruler under the track
-// (every 10 %, longer at 0, 50 and 100 %). Markers under the bar: a solid magenta
-// triangle (the reel-out setting), a hollow one (the reel-in setting), a 3 px
+// (every 10 %, longer at 0, 50 and 100 %). Markers under the bar: solid magenta
+// triangles, one size, at the reel-out and reel-in settings (06 step 71: the hollow one looked bigger), a 3 px
 // magenta line (an optimum range). A centred bar fills from its zero and has a thin
 // zero tick through it. Built once; set() and the markers only move what changed.
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -2038,7 +2053,7 @@ function makeBar(width, { lo, hi, zero = null, amber = null, red = null, amberLo
   if (zero !== null) s += `<rect class="zero" x="${(frac(zero) * width - 0.75).toFixed(2)}" y="-2" width="1.5" height="${BAR_H + 4}"/>`;
   s += `<rect class="opt band" y="${BAR_H + 5}" height="3" width="0" style="display:none"/>` +
        `<polygon class="opt mk-out" points="0,${BAR_H + 2} -5,${BAR_H + 9} 5,${BAR_H + 9}" style="display:none"/>` +
-       `<polygon class="hol mk-in" points="0,${BAR_H + 2.5} -4.5,${BAR_H + 8.5} 4.5,${BAR_H + 8.5}" style="display:none"/>`;
+       `<polygon class="opt mk-in" points="0,${BAR_H + 2} -5,${BAR_H + 9} 5,${BAR_H + 9}" style="display:none"/>`;
   svg.innerHTML = s;
   const fills = ["ink", "amb", "red"].map((c) => svg.querySelector("." + c + ":not(.lo)")), fillLo = svg.querySelector(".amb.lo");
   const fa = amber !== null ? frac(amber) : red !== null ? frac(red) : 2, fr = red !== null ? frac(red) : 2;
@@ -2062,7 +2077,7 @@ function makeBar(width, { lo, hi, zero = null, amber = null, red = null, amberLo
       piece(fills[1], Math.max(a, fa), Math.min(b, fr)); piece(fills[2], Math.max(a, fr), b);
     },
     out: mark("mk-out"),                               // the reel-out setting (solid), or null
-    in: mark("mk-in"),                                 // the reel-in setting (hollow), or null
+    in: mark("mk-in"),                                 // the reel-in setting, or null
     band(x0, x1) {                                     // an optimum range under the bar, or null
       attr(band, "style", x0 === null ? "display:none" : "");
       if (x0 !== null) { attr(band, "x", (frac(x0) * width).toFixed(1)); attr(band, "width", ((frac(x1) - frac(x0)) * width).toFixed(1)); }
@@ -2081,12 +2096,14 @@ const MAX_LENGTH_WARN = 40;                            // [m] warn this far befo
 const DEPOWER_TOL = 0.1;                               // [m] Hard: depower this far off the optimum's setting is prompted
 const CAUTION_DELAY = 0.5, COND_HOLD = 2;              // [s]
 const MAX_BARS = 4, BAR_GAP = 4;                       // a side; [CSS px] between bars and under a column
-const BAR_ROOM = 56, STRIP_H = 48;                     // [CSS px] one bar and its gap; the strip
+const BAR_ROOM = 56, STRIP_H = 48, LOGO_ROOM = 46;     // [CSS px] one bar and its gap; the strip; the logo above it (step 62)
+const hudLogo = document.getElementById("hud-logo");
 const BAR_OUT = 320;                                   // [ms] a leaving bar: fade 150, then its slot closes 150
 let msgClock = 0;                                      // [s] runs while flying, not while paused
 // what the situation shows now: conditions per side (L kite, R ground station)
 function liveMessages(o) {
   const easy = mode !== "hard", more = rowsOn();
+  const tip = (s) => mode === "auto" ? "" : s;         // what to press or steer: not when the autopilot flies (06 step 66)
   const Lmax = DATA.tether.length_max, Tmax = DATA.tether.force_max;
   const L = [], R = [];
   if (o.broken !== null) {                             // the rest no longer applies
@@ -2101,16 +2118,16 @@ function liveMessages(o) {
   if (o.collapsed) L.push(msg("warning", "collapsed", `Kite collapsed (${o.collapseReason})`,
     o.model === "6dof" ? "re-inflates when the wind is back on the front" : ""));
   else {
-    if (o.deepStall) L.push(msg("warning", "deep-stall", "Deep stall", `depower ${keycap("↓")} to recover`));
+    if (o.deepStall) L.push(msg("warning", "deep-stall", "Deep stall", tip(`depower ${keycap("↓")} to recover`)));
     else if (o.stalled) L.push(msg("warning", "stall", "Stall"));
-    if (!o.taut) L.push(msg("caution", "slack", "Tether slack", "ease the turn or reel in faster"));
-    if (o.sideslip && more) L.push(msg("caution", "sideslip", `Sideslip ${Math.abs(o.betaDeg).toFixed(0)}°`, "steer back"));
+    if (!o.taut) L.push(msg("caution", "slack", "Tether slack", tip("ease the turn or reel in faster")));
+    if (o.sideslip && more) L.push(msg("caution", "sideslip", `Sideslip ${Math.abs(o.betaDeg).toFixed(0)}°`, tip("steer back")));
   }
   // the ground station
   if (o.overload) R.push(msg("warning", "overload", `Overload, ${(100 * o.T / Tmax).toFixed(0)} %`,
-    easy ? "fly higher or less crosswind" : "depower or fly less crosswind"));
-  if (o.phase === "out" && o.L > Lmax - MAX_LENGTH_WARN) R.push(msg("caution", "nearly-out", "Tether nearly out", `hold ${keycap("Space")}`));
-  if (o.overspeed && (more || !easy)) R.push(msg("caution", "overspeed", "Drum overspeed", "depower or fly less crosswind"));   // Hard: it strikes
+    tip(easy ? "fly higher or less crosswind" : "depower or fly less crosswind")));
+  if (o.phase === "out" && o.L > Lmax - MAX_LENGTH_WARN) R.push(msg("caution", "nearly-out", "Tether nearly out", tip(`hold ${keycap("Space")}`)));
+  if (o.overspeed && (more || !easy)) R.push(msg("caution", "overspeed", "Drum overspeed", tip("depower or fly less crosswind")));   // Hard: it strikes
   return { L, R };
 }
 function updateMessages(o, dt) {
@@ -2159,6 +2176,9 @@ function updateMessages(o, dt) {
 // the stacks' places: under the columns (scaled with them at layer 2); with the rows off,
 // both at one height, under the drum view (the same when it is off: not in the corners)
 function placeStacks(lists) {
+  // the logo: not under the Help panel, nor where a long kite column (the aircraft, a short window) reaches it
+  const logoOn = !helpOpen && !(rowsOn() && INSET_M + l2Kite.offsetHeight * insetScale() > pageH() - STRIP_H - LOGO_ROOM);
+  if (hudLogo.style.visibility !== (logoOn ? "" : "hidden")) hudLogo.style.visibility = logoOn ? "" : "hidden";
   const s = insetScale(), rows = rowsOn(), sc = s < 1 ? `scale(${s.toFixed(3)})` : "";
   const clearTop = INSET_M + insetTabH() + INSET_FRAME + INSET_H + 3 + 1 + 6;   // [CSS px] under the small drum view
   const put = (el, top, right, left) => {
@@ -2170,7 +2190,7 @@ function placeStacks(lists) {
   };
   if (lists.L.length || stackEl.L.childElementCount) {
     // under the kite column, or beside it at the top when four bars don't fit under it (the aircraft's long column, short windows)
-    const under = INSET_M + Math.round((l2Kite.offsetHeight + BAR_GAP) * s), fits = under + MAX_BARS * BAR_ROOM * s <= pageH() - STRIP_H;
+    const under = INSET_M + Math.round((l2Kite.offsetHeight + BAR_GAP) * s), fits = under + MAX_BARS * BAR_ROOM * s <= pageH() - STRIP_H - LOGO_ROOM;
     put(stackEl.L, !rows ? clearTop : fits ? under : INSET_M, undefined, rows && !fits ? INSET_M + Math.round((l2Kite.offsetWidth + 6) * s) : INSET_M);
   }
   if (lists.R.length || stackEl.R.childElementCount)
@@ -2251,7 +2271,7 @@ function updateTension(o) {
   tensionBar.band(k === null ? null : k - OPT_BAND, k + OPT_BAND);
 }
 // Hard, layer 3: a small depower bar (no number) after Tether force, as the depower is the
-// pilot's; marks at the optimum's reel-out (solid) and reel-in (hollow) settings
+// pilot's; marks at the optimum's reel-out (left) and reel-in (right) settings
 const roDepower = stripField("Depower", "meter");
 const [DEPOWER_LO, DEPOWER_HI] = DATA.controls.depower_range;   // [m] power-tape length: more is more depowered
 const depowerStripBar = makeBar(70, { lo: DEPOWER_LO, hi: DEPOWER_HI });
@@ -2306,9 +2326,10 @@ let ringAngle = -90;                                   // [deg] the gap's angle;
 // nothing otherwise. The same two lines are the phase tag at the top centre in layers 1 and 2;
 // the cell shows only at layer 3 (step 59). At switch time the tag (or cell) pulses pale
 // pink, CUE_PERIOD per in-and-out, until the switch; the autopilot switches by itself, so
-// it gets one slow pulse at each switch (a steady tint with reduced motion).
+// it gets one longer pulse at each switch: up to pink, held, back (AP_FLASH; 06 step 71), a steady tint with reduced motion.
 const phCell = stripEl.querySelector(".ph"), phLine = document.getElementById("ph-line");
 const CUE_PERIOD = 1.5;                                // [s]
+const AP_FLASH = [0.4, 1.8, 3.4];                      // [s] the autopilot's switch: pink by, held until, grey again by
 const MAG_RGB = [192, 57, 154], PINK_RGB = [246, 213, 236], STRIP_RGB = [233, 235, 238], WHITE_RGB = [255, 255, 255], LINE_RGB = [154, 161, 170];
 let apPhase = null, flashT = null, cueT = 0;           // the autopilot's last phase; [s] into its pulse, or null; [s] into the cue
 let phaseK = 0, phaseHtml = "";                        // this frame's pulse (0 grey .. 1 pink) and line 2
@@ -2329,8 +2350,8 @@ function phaseLineOf(o, cue) {
   if (o.launching) return pl(easy ? "reel-out starts by itself" : `power up ${keycap("↑")} once airborne`, true);
   if (cue === "in") return pl(`hold ${keycap("Space")} to reel in${hand ? ` and depower ${keycap("↓")}` : ""}`, true);
   if (cue === "out") return pl(`release ${keycap("Space")} to reel out${hand ? ` and power up ${keycap("↑")}` : ""}`, true);
-  if (hand && o.phase === "in" && o.up < pump.upIn - DEPOWER_TOL) return pl(`depower ${keycap("↓")} to the hollow mark`, true);
-  if (hand && o.phase === "out" && o.up > pump.upOut + DEPOWER_TOL) return pl(`power up ${keycap("↑")} to the solid mark`, true);
+  if (hand && o.phase === "in" && o.up < pump.upIn - DEPOWER_TOL) return pl(`depower ${keycap("↓")} to the right mark`, true);
+  if (hand && o.phase === "out" && o.up > pump.upOut + DEPOWER_TOL) return pl(`power up ${keycap("↑")} to the left mark`, true);
   return "";
 }
 // the phase tag's ring (06 step 61): the strip's, its gap a break in the stroke (the tag's background
@@ -2352,10 +2373,12 @@ function updatePhaseCue(o, dt) {
     if (apPhase !== null && o.phase !== apPhase) flashT = 0;   // it switched
     apPhase = o.phase;
   } else apPhase = null;
-  if (flashT !== null && (flashT += dt) >= CUE_PERIOD) flashT = null;
+  if (flashT !== null && (flashT += dt) >= AP_FLASH[2]) flashT = null;
   cueT = cue ? cueT + dt : 0;
-  const t = cue ? cueT : flashT;                       // grey first, then pink: 0 -> 1 -> 0 per period
-  phaseK = t === null ? 0 : reducedMotion ? 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * t / CUE_PERIOD);
+  const ease = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x), [up, hold, end] = AP_FLASH;
+  phaseK = cue ? (reducedMotion ? 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * cueT / CUE_PERIOD))   // grey, pink, grey per period
+    : flashT === null ? 0 : reducedMotion ? 1
+    : flashT < up ? ease(flashT / up) : flashT < hold ? 1 : ease(1 - (flashT - hold) / (end - hold));
   phaseHtml = phaseLineOf(o, cue);
   if (phLine.dataset.html !== phaseHtml) { phLine.innerHTML = phaseHtml; phLine.dataset.html = phaseHtml; }
   const cell = !rowsOn();                              // layers 1 and 2: the phase tag at the top centre instead
@@ -2378,7 +2401,9 @@ function updatePhaseRing(o, dt) {
 // Elevation, Azimuth, Height, Depower, Steering, Wind at kite. Ground station
 // under the drum inset (as wide as its frame): Reel speed, Tether.
 const l2Kite = document.getElementById("l2kite"), l2Gs = document.getElementById("l2gs");
-const L2_BAR_W = 129;                                  // [px] 232 column - row padding (9 + 4) and lines - 72 number box - gap 6 - box lines and padding (4 + 4)
+// [px] 232 column - row padding (9 + 4) and lines - 72 number box - gap 6 - box lines and padding (4 + 4) = 129, less 1 px:
+// at UI 0.9 the 1 px lines round up to a whole screen pixel, and a 129 px bar pushed its row's number box 0.4 px right (06 step 70)
+const L2_BAR_W = 128;
 function l2Row(parent, cls, html) {
   const el = document.createElement("div");
   el.className = "l2r " + cls; el.innerHTML = html;
@@ -2529,9 +2554,7 @@ const l2Tether = l2Bar(l2Gs, "Tether length", "m", { lo: 0, hi: DATA.tether.leng
   const x = (L) => (L / DATA.tether.length_max * L2_BAR_W).toFixed(1), svg = l2Tether.bar.svg;
   svg.querySelector(".trk").insertAdjacentHTML("afterend",
     `<rect class="amb-z" x="${x(DATA.tether.length_max - MAX_LENGTH_WARN)}" width="${(MAX_LENGTH_WARN / DATA.tether.length_max * L2_BAR_W).toFixed(1)}" height="${BAR_H}"/>`);
-  svg.insertAdjacentHTML("beforeend", `<rect class="sw sw-in" y="-2" width="2" height="${BAR_H + 4}" style="display:none"/><rect class="sw sw-out" y="-2" width="2" height="${BAR_H + 4}" style="display:none"/>`);
 }
-const l2SwIn = l2Tether.bar.svg.querySelector(".sw-in"), l2SwOut = l2Tether.bar.svg.querySelector(".sw-out");
 // a force in a 72 px box: "6.9" kN, "128" kN, "1.25" MN (MegAWES)
 const forceIn = (T) => Math.abs(T) >= 1e6 ? [(T / 1e6).toFixed(2), "MN"] : [(T / 1000).toFixed(Math.abs(T) >= 99950 ? 0 : 1), "kN"];
 let l2PipsShown = -1;
@@ -2597,11 +2620,7 @@ function updateLayer2(o) {
     // magenta = the optimum's span: not for the aircraft, which have no optimum
     l2Tether.bar.set(o.L); l2Tether.set(o.L.toFixed(0));
     const ticks = chase && !!sim.optimum;                // the optimum's reel-in end (switch to reel-out) and reel-out end (switch to reel-in)
-    l2SwIn.style.display = l2SwOut.style.display = ticks ? "" : "none";
-    if (ticks) {
-      const x = (L) => (Math.min(Math.max(L / DATA.tether.length_max, 0), 1) * L2_BAR_W - 1).toFixed(1);
-      l2SwIn.setAttribute("x", x(lIn)); l2SwOut.setAttribute("x", x(lOut));
-    }
+    l2Tether.bar.in(ticks ? lOut : null); l2Tether.bar.out(ticks ? lIn : null);   // triangles as the other bars' (06 step 71): reel in at lOut, out at lIn
   }
 }
 // ---------------- layer 2: the sidebar's tabs (06 steps 20 to 24) ----------------
@@ -2716,8 +2735,7 @@ secOf("cycle").innerHTML = `<h3>Power</h3>
   <div class="ttl"><h3>Mean power per cycle</h3>${OPT_KEY}</div>${plotBox("bars")}`;
 secOf("wind").innerHTML = `<h3>Wind profile</h3>${plotBox("wind")}
   ${pair("Wind at kite", "vw", "m/s", "Altitude", "zk", "m")}
-  <div class="sh">Settings</div><div class="sbox">${srow("Speed", ["−", "+"], stepper("wind"))}
-    <div class="snote">Measured at ${WIND_HREF} m. Fixed in a timed run.</div></div>`;
+  <div class="sh">Settings</div><div class="sbox">${srow("Speed", ["−", "+"], stepper("wind"))}</div>`;
 secOf("view").innerHTML = `<div class="sh" style="margin-top:14px">View</div><div class="sbox">
     ${srow("Camera", ["C"], stepper("cam", true))}
     ${srow("Drum view", ["I"], stepper("drum", true))}
@@ -2786,7 +2804,7 @@ function drawWinch(o) {
   const vLo = DATA.winch.speed_min, vHi = WINCH_BAR_TOP;
   const tStep = niceStep(1.1 * Fmax, 3), Thi = Math.ceil(1.1 * Fmax / tStep) * tStep;   // a little over max tension: 0, 5, 10 kN for the V3
   const vStep = vHi - vLo > 30 ? 10 : 4;
-  const f = plotFrame({ H: 300, L: 40, R: 12, T: 22, B: 36, x: [vLo, vHi], y: [0, Thi], xTicks: ticksOf(vLo, vHi, vStep), yTicks: ticksOf(0, Thi, tStep),
+  const f = plotFrame({ H: 300 + growH(), L: 40, R: 12, T: 22, B: 36, x: [vLo, vHi], y: [0, Thi], xTicks: ticksOf(vLo, vHi, vStep), yTicks: ticksOf(0, Thi, tStep),
                         yFmt: (t) => String(+(t / 1000).toFixed(1)), xTitle: "Reel speed (m/s)", yTitle: "Tether force (kN)", yDx: 24 });
   const { X, Y } = f;
   let g = f.g;
@@ -2868,7 +2886,7 @@ function drawPolar(o) {
   const set = PLANE ? (o.surf ? o.surf[1] : 0) : o.up;   // the kite's depower, the aircraft's elevator
   if (!polarAxes) polarAxes = planeAxes(set);
   const A = polarAxes;
-  const f = plotFrame({ H: 210, L: 46, R: 14, T: 14, B: 38, x: A.cd, y: A.cl, xTicks: A.cdTicks, yTicks: A.clTicks, xFmt: (d) => d.toFixed(2),
+  const f = plotFrame({ H: 210 + growH(), L: 46, R: 14, T: 14, B: 38, x: A.cd, y: A.cl, xTicks: A.cdTicks, yTicks: A.clTicks, xFmt: (d) => d.toFixed(2),
                         xTitle: `Drag coefficient ${subscr("C", "D")}`, yTitle: `Lift coefficient ${subscr("C", "L")}`, yDx: 30 });
   const { X, Y } = f, W = f.W, R = PW - f.R;
   const out = o.launching || o.phase !== "in", pump = sim.cmd.pump;
@@ -2922,7 +2940,7 @@ function drawPower(o) {
   let hi = Math.max(Popt ? 1.3 * Popt : 0, 1000, ...ps), lo = Math.min(0, ...ps);
   const step = niceStep(hi - lo, 4); hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
   const [pd, pu] = plotPower(hi, lo);
-  const f = plotFrame({ H: 182, L: 46, R: 48, T: 12, B: 36, x: [0, tHi], y: [lo, hi], xTicks: ticksOf(0, tHi, tHi > 120 ? 40 : 20), yTicks: ticksOf(lo, hi, step),
+  const f = plotFrame({ H: 182 + growH(0.55), L: 46, R: 48, T: 12, B: 36, x: [0, tHi], y: [lo, hi], xTicks: ticksOf(0, tHi, tHi > 120 ? 40 : 20), yTicks: ticksOf(lo, hi, step),
                         yFmt: (p) => minus(+(p / pd).toFixed(1)), xTitle: "Time (s)", yTitle: `Power (${pu})` });
   const { X, Y } = f;
   let g = f.g;
@@ -2948,11 +2966,16 @@ function drawBars(o) {
   const tRef = rec.last ? rec.last.time : sim.optimum ? sim.optimum.at("cycle_time", sim.cmd.windRef) : null;
   const now = cy && cy.open && tRef ? (o.energy - cy.eStart) / tRef : null;
   const best = Math.max(...rec.bars, -Infinity);
+  if (!bars.length && now === null) {                  // nothing to draw yet: say so, not an empty 0–1 kW axis (06 step 66)
+    showOptKeys(!!Popt);
+    plot("bars", `<svg width="${PW}" height="148">${axText(PW / 2, 74, "No full cycle yet")}</svg>`);
+    return;
+  }
   let hi = Math.max(Popt ? 1.2 * Popt : 0, 1000, ...bars, now ?? 0), lo = Math.min(0, now ?? 0);
   const step = niceStep(hi - lo, 2); hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;   // 0, 10, 20 kW
   const [pd, pu] = plotPower(hi, lo);
   const n = Math.max(bars.length + (now !== null ? 1 : 0), 5);
-  const f = plotFrame({ H: 148, L: 46, R: 48, T: 20, B: 36, x: [0, n], y: [lo, hi], xTicks: [], yTicks: ticksOf(lo, hi, step), xGrid: false,
+  const f = plotFrame({ H: 148 + growH(0.45), L: 46, R: 48, T: 20, B: 36, x: [0, n], y: [lo, hi], xTicks: [], yTicks: ticksOf(lo, hi, step), xGrid: false,
                         yFmt: (p) => minus(+(p / pd).toFixed(1)), xTitle: "Cycle", yTitle: `Power (${pu})` });
   const { Y } = f, slot = (f.R - f.L) / n, bw = slot * 0.62, Xc = (i) => f.L + slot * (i + 0.5);
   let g = f.g, vals = "";
@@ -2970,7 +2993,8 @@ function drawBars(o) {
   plot("bars", `<svg width="${f.W}" height="${f.H}">${g}</svg>`);
 }
 function putCycleTable(o) {
-  const cy = o.cycle, wh = (e) => energyIn(e / 3600, signedFix), pct = (x) => x === null ? "–" : (100 * x).toFixed(0);
+  // the efficiency only while the cycle gains: with a net loss it says nothing, and early in a cycle it runs to −1000 % and beyond (06 step 66)
+  const cy = o.cycle, wh = (e) => energyIn(e / 3600, signedFix), pct = (x) => x === null || !(x >= 0) ? "–" : (100 * x).toFixed(0);
   const open = cy && cy.open;
   putU("genC", open ? wh(cy.eOut) : ["–"]); putU("conC", open && cy.eIn < 0 ? wh(cy.eIn) : ["–"]);
   putU("netC", open ? wh(cy.eOut + cy.eIn) : ["–"]);
@@ -2989,7 +3013,7 @@ function drawWind(o) {
   const w = sim.cmd.windRef, ws = (z) => globalThis.KitePhysics.windSpeed(w, z);
   const vMax = Math.max(Math.ceil(ws(WIND_TOP) / 2) * 2 + 2, Math.ceil(o.vw / 2) * 2 + 2);
   const vStep = vMax > 20 ? niceStep(vMax, 4) : 4;
-  const f = plotFrame({ H: 300, L: 46, R: 14, T: 12, B: 38, x: [0, vMax], y: [0, 400], xTicks: ticksOf(0, vMax, vStep), yTicks: ticksOf(0, 400, 100),
+  const f = plotFrame({ H: 300 + growH(), L: 46, R: 14, T: 12, B: 38, x: [0, vMax], y: [0, 400], xTicks: ticksOf(0, vMax, vStep), yTicks: ticksOf(0, 400, 100),
                         xTitle: "Wind speed (m/s)", yTitle: "Altitude (m)" });
   const { X, Y } = f;
   let g = f.g, labs = "";
@@ -3008,6 +3032,23 @@ function drawWind(o) {
 }
 
 let sideDrawn = 0, sideDrawnTab = null;                // [ms] when the visible tab last redrew, and which
+// The tabs fill the sidebar's height (06 step 71): the room left under a tab goes to its gaps (a few px
+// each, --sg) and its plots (growH: the rest, split between a tab's plots by share). Measured after each
+// redraw and corrected step by step, so it follows the window's height; at most SIDE_FILL_MAX px (room left over stays under the tab).
+const SIDE_FILL_MAX = 60, sideFill = {};               // [px] per tab: the plots' extra height (a little: 320 made them far too tall, Dario)
+const growH = (share = 1) => Math.round((sideFill[sideTab] || 0) * share);
+function fitSide() {
+  const sec = secOf(sideTab), kids = [...sec.children].filter((e) => e.offsetHeight);
+  if (!kids.length || sideTab === "view") return;      // (View has no plot)
+  const pad = parseFloat(getComputedStyle(sideEl).paddingBottom) + 1;
+  const spare = (sideEl.getBoundingClientRect().bottom - kids[kids.length - 1].getBoundingClientRect().bottom) / UI - pad;
+  if (Math.abs(spare) < 2) return;
+  const f = Math.min(Math.max((sideFill[sideTab] || 0) + 0.8 * spare, 0), SIDE_FILL_MAX);
+  if (Math.round(f) === Math.round(sideFill[sideTab] || 0)) return;
+  sideFill[sideTab] = f;
+  sec.style.setProperty("--sg", `${Math.min(4, f / 15).toFixed(1)}px`);
+  sideDrawn = 0;                                       // redraw now with the new heights
+}
 function updateSide(o) {
   recordCycle(o);
   if (!sideOn()) return;
@@ -3037,6 +3078,7 @@ function updateSide(o) {
   } else if (sideTab === "view") {
     put("cam", CAM_TEXT[camMode]); put("drum", drumText(insetView)); put("layer", LAYER_TEXT[infoLayer]); put("ui", `${Math.round(UI * 100)} %`);
   }
+  fitSide();
 }
 function updateHud(o) {
   updateStrip(o);
