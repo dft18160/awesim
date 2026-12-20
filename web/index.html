@@ -53,6 +53,9 @@
   @font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap;
                src: url("fonts/barlow-semi-condensed-latin-600.woff2") format("woff2"); }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-mono); }
+  /* one scale for the whole UI and the view (06 visual identity step 45; game.js UI, &ui=1 to compare) */
+  /* (inside the zoomed page 100vw is still the window in screen px: the page is 100vw / --ui wide) */
+  :root { --ui: 0.9; } body { zoom: var(--ui); }
   /* the status strip (06): readouts along the bottom; a readout = grey label outside a white field, number right-aligned */
   /* sections full height, divided by 1 px lines (D2): no flex gap, padding inside each section */
   #strip { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; box-sizing: border-box; display: flex; align-items: stretch;
@@ -86,11 +89,9 @@
   .bar6 .zero { fill: var(--b-ink); }
   .bar6 .opt { fill: var(--b-optimum); }
   .bar6 .hol { fill: #fff; stroke: var(--b-optimum); stroke-width: 1.3; }
-  /* tension meter on the strip: the bar, and from layer 2 the tension in kN after it */
+  /* tension meter on the strip: the bar, and with the rows (layers 1 and 2) the tension in kN after it */
   .ro .f.meter { gap: 10px; padding: 3px 9px 0; }
   .ro .f.meter .in { padding-bottom: 3px; }
-  #strip .cyc { font: 500 15px var(--font-b); color: var(--b-label); }
-  #strip .cyc b { font: 600 17px var(--font-b); color: var(--b-ink); font-variant-numeric: tabular-nums; }
   /* strikes (Hard): three squares, red when used */
   .ro .f.pips { justify-content: center; gap: 5px; min-width: 54px; padding: 0 6px; }
   .pips { display: inline-flex; gap: 5px; }
@@ -144,7 +145,7 @@
         font: 600 13px var(--font-b); color: var(--b-ink); background: #fff; border: 1px solid var(--b-field-line); border-radius: 3px;
         cursor: pointer; pointer-events: auto; }
   .ib.on { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
-  /* layer 2 (B2): no panels; see-through rows with a dark label, solid white bar and number boxes.
+  /* the rows, layers 1 and 2 (B2; layer 2 before the 19 Dec renumbering): no panels; see-through rows with a dark label, solid white bar and number boxes.
      Kite top left; ground station under the drum inset, as wide as its frame */
   .l2col { position: absolute; width: 232px; display: flex; flex-direction: column; gap: 5px; font-family: var(--font-b);
            color: var(--b-ink); white-space: nowrap; pointer-events: none; }
@@ -160,7 +161,7 @@
              border-radius: 2px; }
   .l2r.bar .bx { height: 38px; }
   .l2r .bx.b { flex: 1; justify-content: center; padding: 3px 8px 0; }
-  .l2r .bx.n { min-width: 72px; justify-content: flex-end; padding: 0 6px 2px; }
+  .l2r .bx.n { flex: none; width: 72px; justify-content: flex-end; padding: 0 4px 2px; }   /* one width for every number box: "10.4 m/s" fits */
   .l2r .in { display: inline-flex; align-items: baseline; gap: 3px; text-box: trim-both cap alphabetic; }
   .l2r b { font: 600 20px var(--font-b); font-variant-numeric: tabular-nums; }
   .l2r .u { font: 300 15px var(--font-b); color: var(--b-label); }
@@ -180,7 +181,6 @@
   .ctlp .grid { fill: none; stroke: #d4d8dc; stroke-width: 0.75; }
   .ctlp .trail { fill: none; stroke: var(--b-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .ctlp .dot { fill: var(--b-ink); }
-  .ctlp .tgt { fill: none; stroke: var(--b-optimum); stroke-width: 1.5; }
   .dome .grid { stroke: #d4d8dc; stroke-width: 0.75; fill: none; }
   .dome .rim { fill: #fff; stroke: var(--b-field-line); stroke-width: 1; }
   .dome .opt { fill: none; stroke: var(--b-optimum); stroke-width: 1.3; stroke-dasharray: 3 2.5; }
@@ -198,7 +198,7 @@
   /* the title is the rail alone, the small window, vertically centred; a page widens it to the big window (920 px,
      40 px from top and bottom), the left edge kept: it grows to the right. The rail is the same in both, so only the
      window grows; width, top and height animate together (06 menus step 16). --th, the rail's height, comes from game.js. */
-  #m-win { --mw: min(920px, calc(100vw - 32px)); --rw: 320px; position: absolute; left: calc((100vw - var(--mw)) / 2);
+  #m-win { --pw: calc(100vw / var(--ui)); --mw: min(920px, calc(var(--pw) - 32px)); --rw: 320px; position: absolute; left: calc((var(--pw) - var(--mw)) / 2);
            top: calc(50% - var(--th, 480px) / 2); height: var(--th, 480px); width: var(--rw); display: flex; overflow: hidden;
            transition: width 0.25s ease-in-out, top 0.25s ease-in-out, height 0.25s ease-in-out; }
   #menu.page #m-win { top: 40px; height: calc(100% - 80px); width: var(--mw); }   /* % of the menu, which covers the screen */
@@ -267,7 +267,15 @@
          border: 1px solid #dde0e4; border-radius: 2px; font: 500 16px var(--font-b); color: #6b7380; cursor: pointer; }
   .mopt.on { border: 2px solid var(--b-ink); color: var(--b-ink); font-weight: 600; }
   .mopt { transition: background-color 0.12s; } .mopt:hover, .mstp button:hover { background: #e9ebee; }   /* hover only: selected stays the ink border */
-  #m-setup .two { display: grid; grid-template-columns: 180px auto; gap: 30px; justify-content: start; }   /* one column line for both rows */
+  #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for both rows */
+  #m-setup #m-ghost-box { justify-self: end; }   /* Ghost flush right, in line with the plot's right edge */
+  /* the wind profile beside the wind speed, across the Pilot and Ghost columns */
+  /* the profile takes all the free height down to Start (at least 92 px), redrawn at its size */
+  #m-setup .wrow { flex: 1 1 auto; min-height: 0; }
+  #m-setup .wcell { grid-column: 2 / 4; margin-top: 18px; display: flex; min-height: 92px; }
+  .wplot { display: block; flex: 1; width: 100%; height: 100%; box-sizing: border-box; background: #fff; border: 1px solid #dde0e4; }
+  .wplot text { font: 400 11px var(--font-b); fill: var(--b-label); }
+  .wplot .halo { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
   .mstp { display: inline-flex; }
   .mstp button { width: 34px; height: 34px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; font: 500 16px var(--font-b);
                 color: var(--b-ink); cursor: pointer; }
@@ -287,7 +295,7 @@
   .pcard [data-logo] { width: 260px; margin: 0 auto 22px; }
   .pcard h2 { margin-bottom: 4px; }
   /* the stop cards: heading row (icon, title, the logo 26 px high), columns of label-and-field rows, buttons below a line */
-  .scard { width: 780px; max-width: calc(100vw - 32px); padding: 24px 28px 22px; }
+  .scard { width: 780px; max-width: calc(100vw / var(--ui) - 32px); padding: 24px 28px 22px; }
   .scard.narrow { width: 720px; }
   .shead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .shead [data-logo] { margin-left: auto; }
@@ -313,11 +321,45 @@
   .cact .mb { flex: 1; }
   #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* the camera loop's cross-fade */
   body:not(.in-menu) #m-fade { display: none; }
+  /* the Ready card before Fly (06 menus step 19): it takes the title window's place, cross-fading;
+     on the way into the run it fades out alone (.leaving) */
+  #ready { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 760px; max-width: calc(100vw / var(--ui) - 32px); padding: 24px 28px 22px;
+           opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s linear 0.15s; }
+  #menu.ready #ready { opacity: 1; visibility: visible; transition: opacity 0.15s; }
+  #menu.ready.leaving #ready { opacity: 0; }
+  #menu.ready #m-win { opacity: 0; visibility: hidden; }
+  .rcols { display: flex; gap: 28px; margin-top: 8px; }
+  .rleft { flex: 1.15; min-width: 0; } .rright { flex: 1; min-width: 0; }
+  .rright .sec { margin-top: 0; }
+  .rk { display: flex; flex-direction: column; }
+  .rk .pw { position: relative; height: 150px; background: #fff; border: 1px solid #dde0e4; }
+  .rk .pic { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  .rk b { margin-top: 8px; font: 600 22px var(--font-b); }
+  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .chip { display: flex; flex-direction: column; padding: 5px 10px 6px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; }
+  .chip .lab { font-size: 13px; } .chip b { font: 600 18px var(--font-b); } .chip small { font: 500 13px var(--font-b); color: var(--b-label); }
+  .rkeys { display: grid; grid-template-columns: max-content 1fr; gap: 9px 12px; align-items: center; font: 500 15px var(--font-b); }
+  .rkc { display: flex; gap: 4px; }
+  #ready .cact { margin-top: 20px; }
+  #ready .mb.on { position: relative; overflow: hidden; }
+  .rbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--b-optimum); transform-origin: left; transform: scaleX(0); }
+  /* the countdown over the scene, lightly dimmed: a big white number, the kite and the run under it */
+  #count { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           background: rgba(16,18,22,0.2); color: #fff; font-family: var(--font-b); pointer-events: none;
+           text-shadow: 0 2px 18px rgba(16,18,22,0.55), 0 1px 3px rgba(16,18,22,0.45); }   /* readable on a light sky: a soft dark shadow, and a tight one at the edge */
+  #count .cn { font: 600 160px/1 var(--font-b); font-variant-numeric: tabular-nums; }
+  #count .csub { margin-top: 10px; font: 500 22px var(--font-b); }
+  @keyframes count-pop { from { opacity: 0.2; scale: 1.18; } }
+  #count .cn.pop { animation: count-pop 0.35s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    #ready, #menu.ready #ready { transition: none !important; }
+    #count .cn.pop { animation: none; }
+  }
   /* while a menu shows, the flight's HUD steps aside: the scene alone behind the window */
   body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, #msgline, #help, #ph-cue, .inset-frame, .itab.alone) { display: none !important; }
   .dim { color: var(--dim); }
-  /* layer 3: a solid sidebar on the right, from the top to the strip; the 3D view shrinks to the space left of it
-     (game.js layoutView) and layer 2 shrinks to 85 % beside it */
+  /* layer 2 (B3; layer 3 before the renumbering): a solid sidebar on the right, from the top to the strip; the 3D view shrinks to the space left of it
+     (game.js layoutView) and the rows shrink to 85 % beside it */
   #side { position: absolute; top: 0; right: 0; bottom: 48px; width: 380px; box-sizing: border-box; padding: 10px 14px;
           background: var(--b-page); border-left: 1px solid var(--b-strip-line); font-family: var(--font-b); color: var(--b-ink);
           overflow: hidden auto; }
@@ -327,15 +369,32 @@
   #side .tabs button:hover { color: var(--b-ink); }
   #side .tabs button.on { background: #fff; border-color: var(--b-field-line); font-weight: 600; color: var(--b-ink); }
   #side .tabs .kc { margin-left: auto; }
-  #side h3 { margin: 10px 0 2px; font: 600 16px var(--font-b); }
-  #side .sub { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 3px 8px; margin: 4px 0 3px;
+  #side h3 { margin: 8px 0 2px; font: 600 16px var(--font-b); }
+  #side .sub { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 3px 8px; margin: 2px 0 3px;
                font: 500 15px var(--font-b); color: var(--b-label); }
-  /* a plot's header never breaks words: with too little room the legend drops under the title, still right-aligned */
-  #side .sub > * { white-space: nowrap; } #side .sub > .sg { margin-left: auto; }
+  /* a plot's toggle row: the toggles at the left, a key (Optimum) at the right; nothing breaks its words */
+  #side .sub > * { white-space: nowrap; }
   #side .plot { background: #fff; border: 1px solid #dde0e4; }
   #side .plot svg { display: block; width: 100%; height: auto; }   /* full size, smaller only when the column is narrower */
-  #side svg .ax { font: 400 12px var(--font-b); fill: var(--b-label); }
-  /* number boxes (as layer 2's): label, then a white box with the number right-aligned */
+  /* the plots' text (06 visual identity steps 35 to 40, _dev/references/06-B/plots/SPEC.md): tick labels, axis titles,
+     line labels and α marks with a white halo, bar values, the optimum's number at its line's end */
+  #side svg .ax { font: 400 12px var(--font-b); fill: #6b7380; }
+  #side svg .at { font: 500 13px var(--font-b); fill: var(--b-ink); }
+  #side svg :is(.ll, .am, .bv) { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  #side svg .ll { font: 400 12.5px var(--font-b); }
+  #side svg .am { font: 400 11.5px var(--font-b); fill: #6b7380; }
+  #side svg .bv { font: 600 12px var(--font-b); fill: var(--b-ink); stroke-width: 6px; }
+  #side svg .onum { font: 600 12.5px var(--font-b); fill: var(--b-optimum); }
+  /* a plot's title row with something at its right (the polar's phase, the bars' Optimum key) */
+  #side .ttl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; margin: 8px 0 3px; }
+  #side .ttl h3 { margin: 0; }
+  /* the plots' toggles and keys: 13 px, 20 px high; off a faint border, on an ink one */
+  #side :is(.sub, .ttl) .so { font-size: 13px; border-color: #dde0e4; color: #6b7380; }
+  #side :is(.sub, .ttl) .so.on { border-color: var(--b-ink); color: var(--b-ink); }
+  #side .okey { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font: 600 13px var(--font-b); color: var(--b-optimum); }
+  #side .okey i { display: inline-block; width: 14px; border-top: 2px dashed var(--b-optimum); }
+  #side .nb b[data-k="phaseW"] { font-size: 17px; }   /* "Reel-out" fits the 76 px box */
+  /* number boxes (as the rows'): label, then a white box with the number right-aligned */
   #side .pair { display: grid; grid-template-columns: 1fr 76px 1fr 76px; gap: 5px 12px; align-items: center; margin-top: 5px; }
   #side .lab { font: 500 15px var(--font-b); }
   #side .nb { display: inline-flex; align-items: center; justify-content: flex-end; box-sizing: border-box; height: 28px; padding: 0 6px 2px;
@@ -347,7 +406,7 @@
   #side .bpair { display: grid; grid-template-columns: 80px minmax(0, 1fr) 76px; gap: 12px; align-items: center; margin-top: 5px; }
   #side .bpair .bx { display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: 34px; padding: 3px 8px 0;
                      background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; }
-  #side .tbl { display: grid; grid-template-columns: 1fr 92px 92px; gap: 5px 8px; align-items: center; margin-top: 6px; }
+  #side .tbl { display: grid; grid-template-columns: 1fr 92px 92px; gap: 3px 8px; align-items: center; margin-top: 4px; }
   #side .tbl .hd { text-align: right; font: 500 15px var(--font-b); color: var(--b-label); }
   /* small boxes: toggles and choices (T1); the chosen one has an ink border and is semi-bold */
   #side .so { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 6px; background: none;
@@ -358,7 +417,7 @@
   #side .sw { display: inline-block; width: 12px; height: 2px; }
   /* settings, as the menus' (Flight setup): an ink heading, then rows with no box around them; key caps after
      the label, the choice on the right as white option boxes, the chosen one with a 2 px ink border */
-  #side .sh { margin: 12px 0 4px; font: 600 16px var(--font-b); color: var(--b-ink); }
+  #side .sh { margin: 8px 0 4px; font: 600 16px var(--font-b); color: var(--b-ink); }
   #side .srow { display: flex; align-items: center; gap: 6px; padding: 3px 0; font: 500 15px var(--font-b); }
   #side .srow .sg { gap: 4px; }
   #side .srow .so { height: 26px; padding: 0 9px; background: #fff; border: none; color: var(--b-label); }
@@ -371,16 +430,36 @@
   #side .stp button { width: 26px; cursor: pointer; }
   #side .stp span { min-width: 64px; border-left: none; border-right: none; font-weight: 600; font-variant-numeric: tabular-nums; }
   #side .stp.lock button { color: #c4c9cf; cursor: default; }
+  #side .stp.words span { min-width: 76px; }   /* the longest word, "detailed" or "standard", fits */
   #side .snote { padding: 2px 0 6px; font: 400 15px var(--font-b); color: var(--b-label); }
-  body.l3 #l2kite { transform: scale(0.85); transform-origin: top left; }
-  body.l3 #l2gs { right: 390px; transform: scale(0.85); transform-origin: top right; }
-  body.l3 #msgline { right: 380px; }
-  body.l3 #keys-float { right: 394px; }
+  body.side-on #l2kite { transform: scale(0.85); transform-origin: top left; }
+  body.side-on #l2gs { right: 390px; transform: scale(0.85); transform-origin: top right; }
+  body.side-on #msgline { right: 380px; }
+  body.side-on #keys-float { right: 394px; }
+  /* switching layers slides (06 menus step 17): the rows in from the screen edge beside them, staggered
+     top to bottom (--i, game.js l2Row), out faster; the sidebar in from the right (the view follows it,
+     game.js sizeView); the rows' 85 % and the bottom-right items ease with it. A press mid-slide reverses
+     from where it is (CSS transitions). The column's visibility waits for the rows to leave. */
+  .l2col { visibility: hidden; transition: transform .25s ease-in-out, right .25s ease-in-out, visibility 0s .15s; }
+  body.rows-on .l2col { visibility: visible; transition: transform .25s ease-in-out, right .25s ease-in-out, visibility 0s; }
+  .l2col .l2r { opacity: 0; translate: -24px 0; transition: opacity .15s ease-in, translate .15s ease-in; }
+  #l2gs .l2r { translate: 24px 0; }
+  body.rows-on :is(#l2kite, #l2gs) .l2r { opacity: 1; translate: 0 0; transition: opacity .2s ease-out calc(var(--i, 0) * 20ms), translate .2s ease-out calc(var(--i, 0) * 20ms); }
+  #side { translate: 100% 0; visibility: hidden; transition: translate .25s ease-in-out, visibility 0s .25s; }
+  body.side-on #side { translate: 0 0; visibility: visible; transition: translate .25s ease-in-out, visibility 0s; }
+  #msgline, #keys-float { transition: right .25s ease-in-out; }
+  /* the strip's extra with the rows (the tension in kN): a fade in, no slide */
+  @keyframes fade-in { from { opacity: 0; } }
+  #strip .tn { animation: fade-in .2s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    .l2col, .l2col .l2r, body.rows-on :is(#l2kite, #l2gs) .l2r, #side, body.side-on #side, #msgline, #keys-float { transition: none !important; }
+    #strip .tn { animation: none; }
+  }
 </style>
 </head>
 <body>
-<div id="l2kite" class="l2col" style="display:none"></div>
-<div id="l2gs" class="l2col" style="display:none"></div>
+<div id="l2kite" class="l2col"></div>
+<div id="l2gs" class="l2col"></div>
 <!-- the logo: one source for every place it shows (Logo 1, from _dev/logos/logo1; swap it here) -->
 <template id="tud-src"><svg viewBox="19 19 103 39.65" role="img" aria-label="TU Delft"><g fill="currentColor"><path d="M49.08,55.31c2.51,0,3.88-1.67,3.88-4.01v-11.94h5.34v12.21c-.05,5.37-4.36,7.48-9.22,7.48s-9.17-2.11-9.22-7.48v-12.21h5.34v11.94c0,2.34,1.36,4.01,3.88,4.01Z"/><path d="M84.47,50.66c.02-2.09,1.28-3.98,3.4-3.98,2.46,0,3.42,1.68,3.42,3.98h-6.81ZM93.96,52.42v-1.26c0-3.71-2.1-6.34-5.91-6.34-4.25,0-6.23,3.29-6.23,7.22s1.71,7,6.01,7c3.21,0,5.56-1.52,5.96-4.57h-2.67c-.3,1.95-1.28,2.73-3.26,2.73-2.59,0-3.45-2.31-3.45-4.78h9.55Z"/><rect x="97.04" y="39.36" width="2.54" height="19.29"/><polygon points="26.01 58.65 31.36 58.65 31.36 43.1 37.34 43.1 37.34 39.36 20.03 39.36 20.03 43.1 26.01 43.1 26.01 58.65"/><path d="M38.85,29.96c-1.3.41-2.65.08-2.64-1.66,0-2.66,6.24-4.89,7.11-7.21.21-.58.23-1.06-.05-1.04-.2.01-.04.3-.48.74-2.58,2.59-6.92,2.58-10.24,4.07-2.18.98-8.57,3.99-7.09,10.69.07.32.26,1.39.45,1.39.23,0,.22-.63.22-1.4-.05-3.99,4.68-5.11,6.21-7.72.18-.31.5-.75.58-.55.04.1.01.24-.05.52-.48,2.14-2.72,3.52-2.09,5.05.82,1.99,3.2.51,3.93-.77.2-.35.31-.58.44-.53.1.03.09.44.03.8-.39,2.31-.92,3.6-2.61,4.92-.54.42-1.39.51-1.28.83.03.08.39.07.69.05,4.49-.29,8.25-5.59,9.25-9.05.1-.24.14-.47.03-.56-.14-.1-.33.14-.53.31-.51.45-1.22.92-1.87,1.13Z"/><path d="M107.54,58.65v-11.65h3.1v-1.77h-3.1v-2.17c0-1.55.75-1.82,2.19-1.82.43,0,.85.06,1.28.08v-2.11c-.59-.13-1.2-.27-1.82-.27-2.4,0-4.2,1.21-4.2,3.77v2.51h-2.62v1.77h2.62v11.65h2.54Z"/><path d="M112.09,45.24v1.77h2.3v8.55c0,1.78.03,3.5,3.8,3.5.59,0,1.14-.06,1.74-.16v-1.95c-.41.1-.94.16-1.34.16-.91,0-1.66-.46-1.66-1.42v-8.68h3.1v-1.77h-3.1v-3.66l-2.54.8v2.86h-2.3Z"/><path d="M63.64,58.65h6.63c8.25,0,9.11-6.98,9.11-9.65s-.87-9.65-9.11-9.65h-6.63v19.29ZM66.31,41.65h3.95c4.46,0,6.31,3.36,6.31,7.35s-1.85,7.35-6.31,7.35h-3.95v-14.7Z"/></g></svg></template>
 <template id="logo-src"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 89.3 580 196"><path d="M80.11428571428571 268.2857142857143 75.65714285714286 249.94285714285715Q75.48571428571428 249.25714285714287 74.8 249.25714285714287H39.48571428571429Q38.8 249.25714285714287 38.62857142857143 249.94285714285715L34.34285714285714 268.2857142857143Q33.82857142857143 270.0 31.942857142857143 270.0H15.657142857142858Q13.428571428571429 270.0 13.942857142857143 267.77142857142854L45.142857142857146 151.71428571428572Q45.65714285714286 150.0 47.542857142857144 150.0H67.08571428571429Q68.97142857142858 150.0 69.4857142857143 151.71428571428572L100.68571428571428 267.77142857142854L100.85714285714286 268.45714285714286Q100.85714285714286 270.0 98.97142857142858 270.0H82.51428571428572Q80.62857142857143 270.0 80.11428571428571 268.2857142857143ZM43.6 233.65714285714284H70.68571428571428Q71.02857142857144 233.65714285714284 71.37142857142858 233.39999999999998Q71.71428571428572 233.14285714285714 71.54285714285714 232.62857142857143L57.48571428571429 176.4Q57.31428571428572 175.8857142857143 56.971428571428575 175.8857142857143Q56.628571428571426 175.8857142857143 56.457142857142856 176.4L42.74285714285714 232.62857142857143Q42.57142857142857 233.14285714285714 42.91428571428571 233.39999999999998Q43.25714285714286 233.65714285714284 43.6 233.65714285714284ZM136.0 268.2857142857143 108.91428571428573 152.22857142857143V151.54285714285714Q108.91428571428573 150.0 110.80000000000001 150.0H127.25714285714287Q129.14285714285714 150.0 129.4857142857143 151.8857142857143L145.42857142857144 226.8Q145.60000000000002 227.31428571428572 145.94285714285715 227.31428571428572Q146.28571428571428 227.31428571428572 146.45714285714286 226.62857142857143L161.2 151.8857142857143Q161.37142857142857 150.0 163.42857142857144 150.0H178.34285714285716Q180.22857142857143 150.0 180.57142857142858 151.8857142857143L196.51428571428573 226.8Q196.6857142857143 227.4857142857143 197.02857142857144 227.4857142857143Q197.37142857142857 227.4857142857143 197.54285714285714 226.8L212.62857142857143 151.8857142857143Q212.9714285714286 150.0 214.85714285714286 150.0H230.62857142857143Q233.02857142857144 150.0 232.51428571428573 152.22857142857143L206.9714285714286 268.1142857142857Q206.62857142857143 270.0 204.74285714285713 270.0H189.31428571428572Q187.42857142857144 270.0 187.0857142857143 268.1142857142857L171.31428571428572 190.8Q171.14285714285717 190.28571428571428 170.8 190.28571428571428Q170.45714285714286 190.28571428571428 170.28571428571428 190.8L155.37142857142857 268.1142857142857Q155.2 270.0 153.14285714285714 270.0H138.22857142857143Q136.51428571428573 270.0 136.0 268.2857142857143ZM316.1714285714286 167.14285714285714H268.51428571428573Q267.65714285714284 167.14285714285714 267.65714285714284 168.0V200.22857142857143Q267.65714285714284 201.0857142857143 268.51428571428573 201.0857142857143H299.02857142857147Q299.8857142857143 201.0857142857143 300.48571428571427 201.68571428571428Q301.0857142857143 202.28571428571428 301.0857142857143 203.14285714285714V216.17142857142858Q301.0857142857143 217.0285714285714 300.48571428571427 217.62857142857143Q299.8857142857143 218.22857142857143 299.02857142857147 218.22857142857143H268.51428571428573Q267.65714285714284 218.22857142857143 267.65714285714284 219.0857142857143V252.0Q267.65714285714284 252.85714285714286 268.51428571428573 252.85714285714286H316.1714285714286Q317.02857142857147 252.85714285714286 317.6285714285715 253.45714285714286Q318.22857142857146 254.05714285714285 318.22857142857146 254.9142857142857V267.9428571428571Q318.22857142857146 268.8 317.6285714285715 269.4Q317.02857142857147 270.0 316.1714285714286 270.0H249.82857142857145Q248.9714285714286 270.0 248.37142857142857 269.4Q247.77142857142857 268.8 247.77142857142857 267.9428571428571V152.05714285714285Q247.77142857142857 151.2 248.37142857142857 150.6Q248.9714285714286 150.0 249.82857142857145 150.0H316.1714285714286Q317.02857142857147 150.0 317.6285714285715 150.6Q318.22857142857146 151.2 318.22857142857146 152.05714285714285V165.0857142857143Q318.22857142857146 165.94285714285712 317.6285714285715 166.54285714285714Q317.02857142857147 167.14285714285714 316.1714285714286 167.14285714285714ZM333.48571428571427 240.85714285714286V236.22857142857143Q333.48571428571427 234.5142857142857 335.2 234.5142857142857H340.51428571428573Q342.2285714285714 234.5142857142857 342.2285714285714 236.22857142857143V240.34285714285716Q342.2285714285714 250.62857142857143 349.1714285714286 256.97142857142853Q356.1142857142857 263.3142857142857 367.77142857142854 263.3142857142857Q378.9142857142857 263.3142857142857 385.34285714285716 257.4Q391.77142857142854 251.4857142857143 391.77142857142854 241.54285714285714Q391.77142857142854 235.2 388.85714285714283 230.48571428571427Q385.9428571428571 225.77142857142857 380.37142857142857 221.82857142857142Q374.8 217.8857142857143 364.51428571428573 212.4Q353.54285714285714 206.4 347.7142857142857 202.2Q341.8857142857143 198.0 338.2857142857143 192.0857142857143Q334.68571428571425 186.17142857142858 334.68571428571425 177.42857142857144Q334.68571428571425 163.8857142857143 343.1714285714286 156.25714285714287Q351.65714285714284 148.62857142857143 366.0571428571428 148.62857142857143Q381.65714285714284 148.62857142857143 390.74285714285713 157.1142857142857Q399.8285714285714 165.6 399.8285714285714 179.65714285714284V183.77142857142857Q399.8285714285714 185.48571428571427 398.1142857142857 185.48571428571427H392.45714285714286Q390.74285714285713 185.48571428571427 390.74285714285713 183.77142857142857V180.0Q390.74285714285713 169.37142857142857 384.0571428571428 163.0285714285714Q377.37142857142857 156.68571428571428 365.8857142857143 156.68571428571428Q355.42857142857144 156.68571428571428 349.51428571428573 162.0857142857143Q343.59999999999997 167.48571428571427 343.59999999999997 177.42857142857144Q343.59999999999997 183.77142857142857 346.25714285714287 188.05714285714288Q348.9142857142857 192.34285714285716 353.97142857142853 195.77142857142857Q359.0285714285714 199.2 369.48571428571427 204.85714285714286Q380.97142857142853 211.2 387.4 215.82857142857142Q393.8285714285714 220.45714285714286 397.34285714285716 226.37142857142857Q400.85714285714283 232.28571428571428 400.85714285714283 240.68571428571428Q400.85714285714283 254.57142857142858 391.85714285714283 262.9714285714286Q382.85714285714283 271.37142857142857 367.59999999999997 271.37142857142857Q352.0 271.37142857142857 342.74285714285713 262.9714285714286Q333.48571428571427 254.57142857142858 333.48571428571427 240.85714285714286ZM420.9142857142857 268.2857142857143V185.31428571428572Q420.9142857142857 183.6 422.62857142857143 183.6H428.28571428571433Q430.0 183.6 430.0 185.31428571428572V268.2857142857143Q430.0 270.0 428.28571428571433 270.0H422.62857142857143Q420.9142857142857 270.0 420.9142857142857 268.2857142857143ZM554.9714285714286 210.68571428571428V268.2857142857143Q554.9714285714286 270.0 553.2571428571429 270.0H547.7714285714286Q546.0571428571429 270.0 546.0571428571429 268.2857142857143V211.8857142857143Q546.0571428571429 201.94285714285712 541.0857142857144 196.2Q536.1142857142858 190.45714285714286 527.8857142857144 190.45714285714286Q519.3142857142857 190.45714285714286 514.1714285714286 196.1142857142857Q509.02857142857147 201.77142857142857 509.02857142857147 211.54285714285714V268.2857142857143Q509.02857142857147 270.0 507.31428571428575 270.0H501.8285714285714Q500.11428571428576 270.0 500.11428571428576 268.2857142857143V211.8857142857143Q500.11428571428576 201.94285714285712 495.14285714285717 196.2Q490.1714285714286 190.45714285714286 482.11428571428576 190.45714285714286Q473.54285714285714 190.45714285714286 468.4 196.1142857142857Q463.25714285714287 201.77142857142857 463.25714285714287 211.54285714285714V268.2857142857143Q463.25714285714287 270.0 461.54285714285714 270.0H456.0571428571429Q454.34285714285716 270.0 454.34285714285716 268.2857142857143V185.31428571428572Q454.34285714285716 183.6 456.0571428571429 183.6H461.54285714285714Q463.25714285714287 183.6 463.25714285714287 185.31428571428572V192.51428571428573Q463.25714285714287 193.0285714285714 463.6 193.1142857142857Q463.9428571428572 193.2 464.11428571428576 192.68571428571428Q467.54285714285714 187.54285714285714 472.9428571428572 184.9714285714286Q478.34285714285716 182.4 484.8571428571429 182.4Q492.5714285714286 182.4 498.14285714285717 186.0857142857143Q503.7142857142857 189.77142857142857 506.4571428571429 196.45714285714286Q506.8 197.31428571428572 507.31428571428575 196.28571428571428Q510.5714285714286 189.25714285714287 516.7428571428571 185.82857142857142Q522.9142857142857 182.4 530.6285714285715 182.4Q541.7714285714286 182.4 548.3714285714286 189.94285714285712Q554.9714285714286 197.48571428571427 554.9714285714286 210.68571428571428Z" fill="#1a1d21"/><path d="M425.4,158.4 L425.4,120.4" stroke="#1a1d21" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(425.4,120.4)"><g fill="#c0399a" transform="scale(5.1064) translate(-0.000,8.480)"><path d="M4.70,-9.03 L4.69,-9.09 L4.68,-9.13 L4.68,-9.18 L4.67,-9.22 L4.67,-9.27 L4.66,-9.32 L4.65,-9.38 L4.63,-9.44 L4.61,-9.50 L4.59,-9.57 L4.56,-9.64 L4.53,-9.71 L4.50,-9.78 L4.47,-9.86 L4.43,-9.95 L4.39,-10.05 L4.33,-10.16 L4.28,-10.27 L4.21,-10.39 L4.14,-10.51 L4.05,-10.64 L3.96,-10.76 L3.86,-10.89 L3.74,-11.01 L3.63,-11.11 L3.52,-11.21 L3.40,-11.29 L3.28,-11.38 L3.16,-11.46 L3.04,-11.53 L2.92,-11.60 L2.80,-11.66 L2.67,-11.72 L2.55,-11.78 L2.43,-11.83 L2.30,-11.88 L2.16,-11.93 L2.02,-11.98 L1.88,-12.01 L1.75,-12.05 L1.61,-12.07 L1.48,-12.10 L1.35,-12.12 L1.23,-12.14 L1.10,-12.16 L0.98,-12.17 L0.87,-12.18 L0.75,-12.19 L0.63,-12.20 L0.50,-12.21 L0.38,-12.22 L0.25,-12.23 L0.13,-12.23 L0.00,-12.23 L-0.13,-12.23 L-0.25,-12.23 L-0.38,-12.22 L-0.50,-12.21 L-0.63,-12.20 L-0.75,-12.19 L-0.87,-12.18 L-0.98,-12.17 L-1.10,-12.16 L-1.23,-12.14 L-1.35,-12.12 L-1.48,-12.10 L-1.61,-12.07 L-1.75,-12.05 L-1.88,-12.01 L-2.02,-11.98 L-2.16,-11.93 L-2.30,-11.88 L-2.43,-11.83 L-2.55,-11.78 L-2.67,-11.72 L-2.80,-11.66 L-2.92,-11.60 L-3.04,-11.53 L-3.16,-11.46 L-3.28,-11.38 L-3.40,-11.29 L-3.52,-11.21 L-3.63,-11.11 L-3.74,-11.01 L-3.86,-10.89 L-3.96,-10.76 L-4.05,-10.64 L-4.14,-10.51 L-4.21,-10.39 L-4.28,-10.27 L-4.33,-10.16 L-4.39,-10.05 L-4.43,-9.95 L-4.47,-9.86 L-4.50,-9.78 L-4.53,-9.71 L-4.56,-9.64 L-4.59,-9.57 L-4.61,-9.50 L-4.63,-9.44 L-4.65,-9.38 L-4.66,-9.32 L-4.67,-9.27 L-4.67,-9.22 L-4.68,-9.18 L-4.68,-9.13 L-4.69,-9.09 L-4.70,-9.03 L-3.91,-8.48 L-3.86,-8.52 L-3.81,-8.55 L-3.77,-8.57 L-3.73,-8.60 L-3.69,-8.62 L-3.64,-8.64 L-3.60,-8.66 L-3.56,-8.69 L-3.52,-8.71 L-3.47,-8.74 L-3.42,-8.77 L-3.36,-8.82 L-3.28,-8.89 L-3.21,-8.96 L-3.13,-9.03 L-3.05,-9.11 L-2.98,-9.18 L-2.90,-9.25 L-2.83,-9.32 L-2.76,-9.38 L-2.69,-9.43 L-2.63,-9.47 L-2.57,-9.50 L-2.52,-9.53 L-2.47,-9.55 L-2.40,-9.58 L-2.34,-9.61 L-2.27,-9.64 L-2.19,-9.67 L-2.12,-9.70 L-2.04,-9.73 L-1.96,-9.76 L-1.88,-9.78 L-1.80,-9.81 L-1.72,-9.83 L-1.64,-9.85 L-1.57,-9.87 L-1.50,-9.88 L-1.42,-9.89 L-1.34,-9.90 L-1.26,-9.91 L-1.17,-9.92 L-1.08,-9.93 L-0.99,-9.93 L-0.89,-9.94 L-0.79,-9.95 L-0.68,-9.95 L-0.58,-9.96 L-0.48,-9.97 L-0.39,-9.97 L-0.29,-9.97 L-0.19,-9.97 L-0.10,-9.98 L0.00,-9.98 L0.10,-9.98 L0.19,-9.97 L0.29,-9.97 L0.39,-9.97 L0.48,-9.97 L0.58,-9.96 L0.68,-9.95 L0.79,-9.95 L0.89,-9.94 L0.99,-9.93 L1.08,-9.93 L1.17,-9.92 L1.26,-9.91 L1.34,-9.90 L1.42,-9.89 L1.50,-9.88 L1.57,-9.87 L1.64,-9.85 L1.72,-9.83 L1.80,-9.81 L1.88,-9.78 L1.96,-9.76 L2.04,-9.73 L2.12,-9.70 L2.19,-9.67 L2.27,-9.64 L2.34,-9.61 L2.40,-9.58 L2.47,-9.55 L2.52,-9.53 L2.57,-9.50 L2.63,-9.47 L2.69,-9.43 L2.76,-9.38 L2.83,-9.32 L2.90,-9.25 L2.98,-9.18 L3.05,-9.11 L3.13,-9.03 L3.21,-8.96 L3.28,-8.89 L3.36,-8.82 L3.42,-8.77 L3.47,-8.74 L3.52,-8.71 L3.56,-8.69 L3.60,-8.66 L3.64,-8.64 L3.69,-8.62 L3.73,-8.60 L3.77,-8.57 L3.81,-8.55 L3.86,-8.52 L3.91,-8.48ZM3.82,-8.76 a0.48,0.48 0 1 0 0.96,0 a0.48,0.48 0 1 0 -0.96,0ZM-4.78,-8.76 a0.48,0.48 0 1 0 0.96,0 a0.48,0.48 0 1 0 -0.96,0Z"/></g></g><circle cx="425.4" cy="158.4" r="7.5" fill="#c0399a"/></svg></template>
@@ -405,12 +484,13 @@
           <div class="mopts"><button class="mopt" data-run="300">Timed</button><button class="mopt" data-run="0">Free flight</button></div></div>
         <div><div class="sec">Pilot <span class="kc"><span>D</span></span></div>
           <div class="mopts"><button class="mopt" data-mode="easy">Easy</button><button class="mopt" data-mode="hard">Hard</button><button class="mopt" data-mode="auto">Autopilot</button></div></div>
-      </div>
-      <div class="two">
-        <div><div class="sec">Wind speed</div>
-          <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div></div>
         <div id="m-ghost-box"><div class="sec">Ghost <span class="kc"><span>G</span></span></div>
           <div class="mopts"><button class="mopt" data-ghost="1">on</button><button class="mopt" data-ghost="0">off</button></div></div>
+      </div>
+      <div class="two wrow">
+        <div><div class="sec">Wind speed</div>
+          <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div></div>
+        <div class="wcell"><svg id="m-wplot" class="wplot"></svg></div>
       </div>
       <div class="wact"><button class="mb on" data-go="fly">Start <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
@@ -435,8 +515,16 @@
       <div class="wact"><button class="mb on" data-go="more">Read more <span class="kc"><span>M</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
   </div>
+</div>
+<div id="ready" class="win rcard">
+  <div class="shead"><h2>Ready</h2><div data-logo></div></div>
+  <div class="rcols">
+    <div class="rleft"><div class="rk"></div><div class="chips"></div></div>
+    <div class="rright"><div class="sec">Controls</div><div class="rkeys"></div></div>
+  </div>
+  <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="s">Change setup <span class="kc"><span>S</span></span></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
 </div></div>
-<div id="side" style="display:none">
+<div id="side">
   <div class="tabs"><button data-tab="winch">Winch</button><button data-tab="kite">Kite</button><button data-tab="cycle">Cycle</button><button data-tab="wind">Wind</button><button data-tab="view">View</button><span class="kc"><span>Tab</span></span></div>
   <section data-tab="winch"><h3>Winch</h3></section>
   <section data-tab="kite"><h3>Aerodynamics</h3></section>
@@ -444,6 +532,7 @@
   <section data-tab="wind"><h3>Wind</h3></section>
   <section data-tab="view"><h3>View</h3></section>
 </div>
+<div id="count" style="display:none"><div class="cn"></div><div class="csub"></div></div>
 <div id="pause" style="display:none"><div class="win pcard">
   <div data-logo></div>
   <h2>Paused</h2>
