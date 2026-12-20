@@ -612,7 +612,6 @@ function updatePlane(o) {
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 // the aileron as the aircraft gives it: in degrees, or normalised (MegAWES, +-1)
-const fmtAil = (x) => PLANE && PLANE.surfaces.aileronUnit === "normalised" ? `${x >= 0 ? " " : ""}${x.toFixed(2)} ` : `${(x * 57.3).toFixed(1).padStart(5)}°`;
 // bracket of x in a sorted grid: index i and weight f of g[i + 1], clamped to the grid
 function bracket(g, x) {
   if (x <= g[0]) return [0, 0];
@@ -952,7 +951,7 @@ function runOptPct() { return !PLANE && run.refValid > 0 ? 100 * sim.cycle.energ
 // the run so far: energy, cycles counted, optimum (or, short, energy and cycles)
 function runColumn(short = false) {
   const cy = sim.cycle, pct = runOptPct();
-  return fcol("Run", [fld("Energy", signedTxt(cy.energyValid / 3600), "Wh"), fld("Cycles counted", cy.count),
+  return fcol("Run", [fld("Energy", ...energyIn(cy.energyValid / 3600, signedTxt)), fld("Cycles counted", cy.count),
     !short && pct !== null && fld("Optimum", pct.toFixed(0), "%")]);
 }
 // endRun(kind): "strikeout", "broke", "ranout", "crash" or "time"
@@ -963,7 +962,7 @@ function endRun(kind) {
   let icon = ICON_STOP, title, cols, again = "Fly again", extra = "", narrow = false;
   if (kind === "crash" && !timed) {                     // free flight: what was flown
     title = "Crash report"; again = "Relaunch"; narrow = true;
-    cols = [fcol(null, [fld("Flown", fmtTime(sim.t)), fld("Energy", signedTxt(o.energy / 3600), "Wh"), fld("Cause", causeWords(o.collapseReason))]),
+    cols = [fcol(null, [fld("Flown", fmtTime(sim.t)), fld("Energy", ...energyIn(o.energy / 3600, signedTxt)), fld("Cause", causeWords(o.collapseReason))]),
             fcol(null, [fld("Highest", run.zMax.toFixed(0), "m"), fld("Cycles", cy.count)])];
   } else if (kind === "crash") {
     title = "Crashed"; again = "Relaunch";
@@ -1009,8 +1008,8 @@ function runComplete() {
     : best ? { ...best, bestPct } : null;
   if (saved) { try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) { /* storage off */ } }
   const cols = [
-    fcol(null, [fld("Energy", signedTxt(score), "Wh"), fld("Mean power", signedTxt(meanP / 1000, 1), "kW"), pct !== null && fld("Optimum", pct.toFixed(0), "%")]),
-    fcol(null, [fld("Best run", saved ? saved.score.toFixed(0) : "–", "Wh"), Po && fld("Optimum power", (Po / 1000).toFixed(1), "kW"),
+    fcol(null, [fld("Energy", ...energyIn(score, signedTxt)), fld("Mean power", ...powerIn(meanP, signedTxt)), pct !== null && fld("Optimum", pct.toFixed(0), "%")]),
+    fcol(null, [fld("Best run", ...(saved ? energyIn(saved.score, signedTxt) : ["–", "Wh"])), Po && fld("Optimum power", ...powerIn(Po, signedTxt)),
       !PLANE && fld("Best optimum", isFinite(bestPct) ? bestPct.toFixed(0) : "–", "%"), record && '<span></span><span class="newtag">New best</span>']),
   ];
   // pumping efficiency of the counted cycles: their net energy over their reel-out energy
@@ -1018,7 +1017,7 @@ function runComplete() {
   const etaP = eOut > 0 ? 100 * counted.reduce((a, c) => a + c.E, 0) / eOut : null;
   const notes = run.cycles.map((c, i) => c.valid ? "" : `<div class="bars-note">Cycle ${i + 1} not counted: ${c.why}.</div>`).join("");
   const extra = `<div class="rc-chart"><div><div class="sec">Power per cycle</div>${cycleBars(run.cycles, Po, cy.bestPower)}${notes}</div>` +
-    fcol("Cycles", [fld("Counted", counted.length), fld("Best", (cy.bestPower / 1000).toFixed(1), "kW"), etaP !== null && fld("Pumping efficiency", etaP.toFixed(0), "%")]) +
+    fcol("Cycles", [fld("Counted", counted.length), fld("Best", ...powerIn(cy.bestPower, signedTxt)), etaP !== null && fld("Pumping efficiency", etaP.toFixed(0), "%")]) +
     `</div>`;
   return { cols, extra };
 }
@@ -1026,7 +1025,8 @@ function runComplete() {
 function cycleBars(cycles, Po, bestP) {
   const W = 376, H = 150, L = 30, R = 10, T = 10, B = 22;
   if (!cycles.length) return `<svg class="bars" width="${W}" height="${H}"><text x="${W / 2}" y="${H / 2}" text-anchor="middle">No full cycle flown</text></svg>`;
-  const ps = cycles.map((c) => c.power / 1000), po = Po ? Po / 1000 : null;
+  const [pd, pu] = plotPower(...cycles.map((c) => c.power), Po ?? 0);
+  const ps = cycles.map((c) => c.power / pd), po = Po ? Po / pd : null;
   const hi = Math.max(...ps, po ?? 0, 0.1), lo = Math.min(...ps, 0);
   const step = [0.5, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000].find((d) => (hi - lo) / d <= 4) || 2000;   // about 3 to 4 gridlines
   const top = Math.ceil(hi / step) * step, bot = Math.floor(lo / step) * step;
@@ -1043,7 +1043,7 @@ function cycleBars(cycles, Po, bestP) {
   });
   if (po !== null) s += `<line x1="${L}" x2="${W - R}" y1="${Y(po).toFixed(1)}" y2="${Y(po).toFixed(1)}" stroke="#c0399a" stroke-width="1.5" stroke-dasharray="4 3"/>` +
     `<text class="opt-t" x="${W - R - 2}" y="${(Y(po) - 4).toFixed(1)}" text-anchor="end">optimum ${po.toFixed(1)}</text>`;
-  s += `<text x="${L + 3}" y="${T + 10}">kW</text>`;
+  s += `<text x="${L + 3}" y="${T + 10}">${pu}</text>`;
   return `<svg class="bars" width="${W}" height="${H}">${s}</svg>`;
 }
 // time spent in valid cycles, for the run's average cycle power
@@ -1100,9 +1100,10 @@ function setHelpOpen(on) {
 // ---- the menus (06): title, Flight setup, Tutorial, Background ----
 // The logo: one source for every place it shows (the title, the rail, the pause and stop cards): the
 // <template id="logo-src"> in index.html; each place sizes it with CSS.
-const logoSrc = document.getElementById("logo-src");
+const logoSrc = document.getElementById("logo-src"); const tudSrc = document.getElementById("tud-src");
 function fillLogos() {
   document.querySelectorAll("[data-logo]").forEach((el) => { if (!el.firstChild) el.append(logoSrc.content.cloneNode(true)); });
+  document.querySelectorAll("[data-tud]").forEach((el) => { if (!el.firstChild) el.append(tudSrc.content.cloneNode(true)); });   // TU Delft
 }
 fillLogos();
 // The kite picked in Flight setup. The page is built for one kite (KITE), so picking a card only marks it:
@@ -1128,14 +1129,22 @@ loadFlight();
 // the kite cards: a click picks the kite (see pickedKite above)
 const KITE_ORDER = ["v3", "ap2", "megawes"].filter((k) => KITES[k]);
 const kitesEl = document.getElementById("m-kites");
-const KITE_CARD = { v3: ["LEI V3", "Soft kite, TU Delft"], ap2: ["AP2", "Rigid wing, Ampyx"], megawes: ["MegAWES", "Rigid wing, reference"] };
+// name, type, origin. The picked card grows (06 menus step 15); its Details (a toggle, closed again on a new pick)
+// slide up from the bottom with these and the span and area, pushing the name up and shrinking the drawing.
+const KITE_CARD = { v3: ["V3", "Soft wing,<br>leading-edge inflatable (LEI)", "TU Delft"], ap2: ["AP2", "Rigid wing", "Ampyx Power"],
+                    megawes: ["MegAWES", "Rigid wing", "Reference design"] };
 for (const k of KITE_ORDER) {
-  const [name, line] = KITE_CARD[k], b = document.createElement("button");
+  const [name, type, origin] = KITE_CARD[k], f = kiteFacts(k), b = document.createElement("button");
   b.className = "kcard"; b.dataset.kite = k;
   b.title = (({ name: n, type, m, ...f }) => `${n}: ${type}, ${massText(m)}, ${factsText(f)}`)(kiteFacts(k));   // the facts on hover
-  b.innerHTML = `<canvas class="pic" data-kite="${k}"></canvas><b>${name}</b><span>${line}</span>`;
+  const row = (t, v) => v ? `<dt>${t}</dt><dd>${v}</dd>` : "";
+  b.innerHTML = `<span class="dl">Details</span><div class="pw"><canvas class="pic" data-kite="${k}"></canvas></div><b>${name}</b>` +
+    `<div class="kdw"><dl class="kd">${row("Type", type)}${row("Origin", origin)}${row("Wingspan", f.b && `${f.b.toFixed(1)} m`)}${row("Area", f.S && `${f.S.toFixed(f.S < 100 ? 1 : 0)} m²`)}</dl></div>`;
   b.classList.toggle("on", k === KITE);
-  b.addEventListener("click", () => pickKite(k));
+  b.addEventListener("click", (e) => {
+    if (e.target.closest(".dl") && k === pickedKite) { showDetails(!b.classList.contains("open")); return; }
+    pickKite(k);
+  });
   kitesEl.append(b);
 }
 // The kite pictures (06 menus, step 4): a drawing of each kite, the chosen one turning slowly. One small
@@ -1255,7 +1264,7 @@ function drawKiteCards(dt) {
     if (!w || !h) continue;
     const turning = k === pickedKite;
     if (!turning && md.angle !== md.angle0) { md.angle = md.angle0; md.drawn = false; }   // unpicked: back to the start, drawn once
-    if (!turning && md.drawn && el.width === Math.round(w * window.devicePixelRatio)) continue;   // the still ones once
+    if (!turning && md.drawn && el.width === Math.round(w * window.devicePixelRatio) && el.height === Math.round(h * window.devicePixelRatio)) continue;   // the still ones once (and when resized)
     if (turning) md.angle += CARD_TURN * dt;
     r.setSize(w, h, false); cam.aspect = w / h;
     // far enough for the whole kite as it turns: its turning radius across, its height and depth up the picture
@@ -1271,10 +1280,18 @@ function drawKiteCards(dt) {
   }
 }
 // pick a kite: its card turns, the pilots and settings become its own; nothing reloads yet
+// the picked card's details, open or closed (the label reads Hide while open)
+function showDetails(on) {
+  kitesEl.querySelectorAll(".kcard").forEach((b) => {
+    const open = on && b.dataset.kite === pickedKite;
+    b.classList.toggle("open", open); b.querySelector(".dl").textContent = open ? "Hide" : "Details";
+  });
+}
 function pickKite(k) {
   if (k === pickedKite) return;
   pickedKite = k;
   kitesEl.querySelectorAll(".kcard").forEach((b) => b.classList.toggle("on", b.dataset.kite === k));
+  showDetails(false);
   loadFlight(k);
   showMenuSettings();
 }
@@ -1433,13 +1450,45 @@ function menuCamera(dt, o, p, kc) {
 }
 // The menu window: the title (rail only) or a page beside the rail. Esc closes a page; Enter flies.
 let menuPage = null;
+document.fonts.ready.then(() => { if (inMenu) sizeTitle(); });   // the rail's height with the real font
 const MENU_KEYS = { s: "setup", t: "tutorial", b: "background" };
-function openPage(p) {
+// Opening a page (06 menus step 16): the window grows (CSS, 0.25 s), then the page fades in (0.15 s); closing it
+// fades the page out, then the window shrinks; page to page fades out, swaps, fades in. Reduced motion: all at once.
+const winEl = document.getElementById("m-win"), railEl = document.getElementById("m-rail"), pageEl = document.getElementById("m-page");
+const MENU_GROW = 250, MENU_SWAP = 150;                // [ms] the window's change, the page's fade
+const menuStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let pageTimer = null;
+const showSection = (p) => menu.querySelectorAll("#m-page > section").forEach((sec) => sec.classList.toggle("on", sec.dataset.page === p));
+// the title window's height: the rail's own height (measured with the rail not stretched)
+function sizeTitle() {
+  railEl.style.alignSelf = "flex-start";
+  const h = railEl.offsetHeight;
+  railEl.style.alignSelf = "";
+  if (h) winEl.style.setProperty("--th", `${h}px`);
+}
+function openPage(p, now = false) {
+  const from = menuPage;
   menuPage = p;
   if (p !== "setup" && pickedKite !== KITE) { pickKite(KITE); }   // leaving Flight setup drops a pick not flown
-  menu.classList.toggle("page", !!p);
   menu.querySelectorAll("#m-rail [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === (p || "fly")));
-  menu.querySelectorAll("#m-page > section").forEach((sec) => sec.classList.toggle("on", sec.dataset.page === p));
+  clearTimeout(pageTimer);
+  const later = (ms, f) => { if (menuStill) f(); else pageTimer = setTimeout(f, ms); };
+  if (now) {                                           // no animation: opening the menu straight on a page, or on the title
+    menu.classList.add("still");
+    if (p) showSection(p);
+    menu.classList.toggle("page", !!p); pageEl.classList.toggle("shown", !!p);
+    void winEl.offsetWidth;                            // apply it before the transitions come back
+    menu.classList.remove("still");
+  } else if (p && !from) {                             // grow, then fade the page in
+    showSection(p); menu.classList.add("page");
+    later(MENU_GROW, () => pageEl.classList.add("shown"));
+  } else if (!p && from) {                             // fade the page out, then shrink
+    pageEl.classList.remove("shown");
+    later(MENU_SWAP, () => menu.classList.remove("page"));
+  } else if (p && from && p !== from) {                // page to page: fade out, swap, fade in
+    pageEl.classList.remove("shown");
+    later(MENU_SWAP, () => { showSection(p); pageEl.classList.add("shown"); });
+  }
 }
 function menuKey(e) {
   const k = e.key.toLowerCase();
@@ -1465,8 +1514,9 @@ function showMenu(page = null) {
   startMenuFlight(); resetMenuCam(); showGuide(false);
   document.body.classList.add("in-menu");
   if (viewBuilt) layoutView();                      // the whole window for the scene (no sidebar)
-  openPage(page);
   menu.style.display = "";
+  sizeTitle();
+  openPage(page, true);
 }
 // buttons take no focus (or Enter and Space would press them as well)
 menu.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
@@ -1916,11 +1966,14 @@ function readout(label, unit, width, right) {
   el.innerHTML = `<span class="lab">${label}</span><span class="f" style="min-width:${width}px"><span class="in"><b></b>` +
                  (unit ? `<span class="u">${unit}</span>` : "") + `</span></span>`;
   stripEl.insertBefore(el, right ? null : stripEl.querySelector(".gap"));
-  const num = el.querySelector("b");
+  const num = el.querySelector("b"), unitEl = el.querySelector(".u");
   let shown = null;
   return {
     el,
-    set(text) { if (text !== shown) { num.textContent = text; shown = text; } },   // touch the page only on a change
+    set(text, u) {                                       // touch the page only on a change; a unit may change with the size
+      if (text !== shown) { num.textContent = text; shown = text; }
+      if (u && unitEl && unitEl.textContent !== u) unitEl.textContent = u;
+    },
     show(on) { el.style.display = on ? "" : "none"; },
   };
 }
@@ -1977,8 +2030,7 @@ function updateStrikes() {
   if (run.strikes !== pipsShown) { pipEls.forEach((p, i) => p.classList.toggle("used", i < run.strikes)); pipsShown = run.strikes; }
 }
 function updateStrip(o) {
-  const P = o.power / 1000;
-  roPower.set((P < -0.05 ? "−" : "") + Math.abs(P).toFixed(1));   // a real minus sign, and no "−0.0"
+  roPower.set(...powerIn(o.power));                      // a real minus sign, and no "−0.0"
   updateTension(o);
   updateStrikes();
   // Live, every frame: the counted cycles plus the open one so far (a cycle that
@@ -1994,10 +2046,14 @@ function updateStrip(o) {
   roOpt.set(Po && ref > 5 * Po ? signed(100 * E / ref, 0) : "–");
   const timed = runLength > 0;                           // free flight: no energy score, no clock
   roEnergy.show(timed); roTime.show(timed);
-  if (timed) { roEnergy.set(signed(E / 3600, 0)); roTime.set(fmtTime(runLength - o.t)); }
+  if (timed) { roEnergy.set(...energyIn(E / 3600)); roTime.set(fmtTime(runLength - o.t)); }
 }
 // a number with a real minus sign and no "−0"
 function signed(x, digits) { const s = Math.abs(x).toFixed(digits); return (x < 0 && +s !== 0 ? "−" : "") + s; }
+// big values (MegAWES) change unit so they fit their fields: kW to MW from 1000 kW, Wh to kWh from 10 000 Wh; [text, unit]
+const powerIn = (W, f = signed) => Math.abs(W) >= 999.5e3 ? [f(W / 1e6, 2), "MW"] : [f(W / 1000, 1), "kW"];
+const plotPower = (...W) => Math.max(...W.map(Math.abs)) >= 999.5e3 ? [1e6, "MW"] : [1e3, "kW"];   // a plot's [divisor, unit]
+const energyIn = (Wh, f = signed) => Math.abs(Wh) >= 9999.5 ? [f(Wh / 1000, 1), "kWh"] : [f(Wh, 0), "Wh"];
 // The phase indicator on the strip: the word, + (reel-out) or − (reel-in), and
 // the ring's gap turning clockwise on reel-out, anticlockwise on reel-in, at one
 // turn per 2 s whatever the frame rate. Still while paused and with reduced motion.
@@ -2079,8 +2135,8 @@ function l2Num(parent, label, unit) {
   return { ...r, set: l2Setter(r.el) };
 }
 // a bar row: label above, the bar box and the number box under it
-function l2Bar(parent, label, unit, opts) {
-  const r = l2Row(parent, "bar", `<span class="lab">${label}</span><div class="bb"><span class="bx b"></span>${l2NumBox(unit)}</div>`);
+function l2Bar(parent, label, unit, opts, note = "") {   // note: html at the right of the heading line
+  const r = l2Row(parent, "bar", `<div class="hd"><span class="lab">${label}</span>${note}</div><div class="bb"><span class="bx b"></span>${l2NumBox(unit)}</div>`);
   const bar = makeBar(L2_BAR_W, opts);
   r.el.querySelector(".bx.b").appendChild(bar.svg);
   return { ...r, bar, set: l2Setter(r.el) };
@@ -2152,10 +2208,71 @@ const [STEER_LO, STEER_HI] = DATA.controls.steering_range;
 const l2El = l2Num(l2Kite, "Elevation", "°"), l2Az = l2Num(l2Kite, "Azimuth", "°"), l2Height = l2Num(l2Kite, "Height", "m");
 const l2Depower = l2Bar(l2Kite, "Depower", "m", { lo: DEPOWER_LO, hi: DEPOWER_HI });
 const l2Steer = l2Bar(l2Kite, "Steering", "", { lo: STEER_LO, hi: STEER_HI, zero: 0 });
-const l2Turn = l2Num(l2Kite, "Turn rate", "°/s");      // the aircraft, instead of steering
-const l2Surf = l2Text(l2Kite);                         // the aircraft: control surfaces (also Hard at layer 1)
+// The aircraft (06 menus step 11, option B1), instead of Depower and Steering: Controls, Rudder, Sideslip, Angle of attack.
+// Controls: a round plot, the ring = full travel of aileron (across) and elevator (up), two faint inner rings and a
+// crosshair; the dot is drawn as the input's effect, right = rolls right, up = nose up (PLANE_SIGN, the aircraft differ),
+// with a fading trail of the last 2 s. Aileron and Elevator as fields beside it.
+const CTL_R = 44, CTL_W = 2 * CTL_R + 8, CTL_C = CTL_W / 2, CTL_TRAIL_T = 2;
+const CONTROLS_TARGET = false;                        // the magenta target circle: what it means is still open (trim for now)
+const l2Ctl = l2Row(l2Kite, "ctl", (() => {
+  let g = `<circle class="rim" cx="${CTL_C}" cy="${CTL_C}" r="${CTL_R}"/>`;
+  for (const f of [1 / 3, 2 / 3]) g += `<circle class="grid" cx="${CTL_C}" cy="${CTL_C}" r="${(f * CTL_R).toFixed(1)}"/>`;
+  g += `<line class="grid" x1="${CTL_C - CTL_R}" x2="${CTL_C + CTL_R}" y1="${CTL_C}" y2="${CTL_C}"/>` +
+       `<line class="grid" x1="${CTL_C}" x2="${CTL_C}" y1="${CTL_C - CTL_R}" y2="${CTL_C + CTL_R}"/>`;
+  for (let i = 0; i < TRAIL_PARTS; i++) g += `<polyline class="trail" style="opacity:${((i + 1) / TRAIL_PARTS * 0.8).toFixed(2)}"/>`;
+  g += `<circle class="tgt" r="6" style="display:none"/><circle class="dot" r="4"/>`;
+  const fld = (lab, k) => `<div><span class="lab">${lab}</span><span class="bx n" data-c="${k}"><span class="in"><b></b><span class="u"></span></span></span></div>`;
+  return `<span class="lab">Controls</span><div class="cc"><svg class="ctlp" width="${CTL_W}" height="${CTL_W}" viewBox="0 0 ${CTL_W} ${CTL_W}">${g}</svg>` +
+         `<div class="cf">${fld("Aileron", "a")}${fld("Elevator", "e")}</div></div>`;
+})());
+const ctlTrail = [...l2Ctl.el.querySelectorAll(".trail")], ctlDot = l2Ctl.el.querySelector(".dot"), ctlTgt = l2Ctl.el.querySelector(".tgt");
+const ctlNum = (k) => { const f = l2Ctl.el.querySelector(`[data-c="${k}"]`); return [f.querySelector("b"), f.querySelector(".u")]; };
+const [ctlAil, ctlAilU] = ctlNum("a"), [ctlElev, ctlElevU] = ctlNum("e");
+let ctlPts = [], ctlPtsT = -1;
+// a surface setting to the plot: fractions of full travel, kept inside the ring
+function ctlXY(surf) {
+  const m = PLANE.surfaces.max, [sa, se] = PLANE_SIGN;
+  let x = sa * surf[0] / m[0], y = se * surf[1] / m[1];
+  const r = Math.hypot(x, y); if (r > 1) { x /= r; y /= r; }
+  return [CTL_C + CTL_R * x, CTL_C - CTL_R * y];
+}
+function updateControls(o) {
+  if (o.t < ctlPtsT) ctlPts = [];                      // a new flight
+  if (!ctlPts.length || o.t - ctlPtsT >= TRAIL_DT) {
+    ctlPts.push(ctlXY(o.surf)); ctlPtsT = o.t;
+    if (ctlPts.length > CTL_TRAIL_T / TRAIL_DT + 1) ctlPts.shift();
+    const n = Math.ceil((ctlPts.length - 1) / TRAIL_PARTS);
+    ctlTrail.forEach((pl, i) => { const part = ctlPts.slice(i * n, (i + 1) * n + 1); pl.setAttribute("points", part.length > 1 ? ptsText(part) : ""); });
+  }
+  const [x, y] = ctlXY(o.surf);
+  ctlDot.setAttribute("cx", x.toFixed(1)); ctlDot.setAttribute("cy", y.toFixed(1));
+  if (CONTROLS_TARGET) {                               // for now the reel-out trim: no aileron, the trim elevator
+    const de = globalThis.KitePhysics.trimElevator(sim.coeffs6, PLANE.assist.alphaOut, PLANE.surfaces.max[1]), [tx, ty] = ctlXY([0, de]);
+    ctlTgt.style.display = ""; ctlTgt.setAttribute("cx", tx.toFixed(1)); ctlTgt.setAttribute("cy", ty.toFixed(1));
+  }
+  const norm = PLANE.surfaces.aileronUnit === "normalised";
+  const a = norm ? signedFix(o.surf[0], 2) : signedFix(o.surf[0] / DEG, 1), e = signedFix(o.surf[1] / DEG, 1);
+  if (ctlAil.textContent !== a) ctlAil.textContent = a;
+  if (ctlElev.textContent !== e) ctlElev.textContent = e;
+  const au = norm ? "" : "°";
+  if (ctlAilU.textContent !== au) ctlAilU.textContent = au;
+  if (ctlElevU.textContent !== "°") ctlElevU.textContent = "°";
+}
+const RUD_MAX = PLANE ? PLANE.surfaces.max[2] / DEG : 30;   // [deg]
+const l2Rud = l2Bar(l2Kite, "Rudder", "°", { lo: -RUD_MAX, hi: RUD_MAX, zero: 0 });
+const l2Beta = l2Bar(l2Kite, "Sideslip β", "°", { lo: -40, hi: 40, zero: 0, amber: 30, amberLo: -30 });   // as layer 3's
+// angle of attack: the stall marked (a red line, pale red past it, "stall 15°" on the heading line); MegAWES has no stall angle
+const L2_STALL = PLANE && sim.coeffs6.stallAlpha ? sim.coeffs6.stallAlpha / DEG : null, L2_A = [-10, 20];   // [deg]
+// the heading's right end: the model's note when there is one (amber, the aircraft have no note row), else the stall angle
+const l2Alpha = l2Bar(l2Kite, "Angle of attack α", "°", { lo: L2_A[0], hi: L2_A[1], red: L2_STALL }, `<span class="stall"></span>`);
+const l2AlphaNote = l2Alpha.el.querySelector(".stall"), L2_STALL_TEXT = L2_STALL !== null ? `stall ${L2_STALL.toFixed(0)}°` : "";
+if (L2_STALL !== null) {                               // under the fill: the pale zone and the line
+  const svg = l2Alpha.bar.svg, w = +svg.getAttribute("width"), x = Math.round(w * (L2_STALL - L2_A[0]) / (L2_A[1] - L2_A[0]));
+  svg.querySelector(".trk").insertAdjacentHTML("afterend", `<rect class="stall-z" x="${x}" width="${w - x}" height="${BAR_H}"/>`);
+  svg.insertAdjacentHTML("beforeend", `<rect class="stall-l" x="${x - 0.75}" y="-2" width="1.5" height="${BAR_H + 4}"/>`);
+}
 const l2Wind = l2Num(l2Kite, "Wind at kite", "m/s");
-const l2Note = l2Text(l2Kite);                         // the model's notes (turn limited, past the data)
+const l2Note = l2Text(l2Kite);                         // the V3's model notes (turn limited, outside ROM validity)
 // ground station: reel speed centred on zero, red past the top reel-out speed;
 // tether from TETHER_LO to the end of the drum, amber where "Tether nearly out" warns
 const TETHER_LO = Math.round(0.35 * DATA.tether.length_max / 10) * 10;   // [m] 150 for the V3's 415 m
@@ -2177,18 +2294,28 @@ function updateLayer2(o) {
     l2Depower.bar.set(o.up); l2Depower.bar.out(pump.upOut); l2Depower.bar.in(pump.upIn);
     l2Depower.set(o.up.toFixed(2));
   }
-  l2Steer.show(more && !PLANE); l2Turn.show(more && !!PLANE);
+  l2Steer.show(more && !PLANE);
   if (more && !PLANE) { l2Steer.bar.set(o.us); l2Steer.set(signedFix(o.us, 2)); }
-  if (more && PLANE) l2Turn.set(signedFix(o.turnRate / DEG, 0));
-  const surf = !!o.surf && (more || hard);
-  l2Surf.show(surf);
-  if (surf) l2Surf.set(`ail <span>${fmtAil(o.surf[0]).trim()}</span>  elev <span>${(o.surf[1] * 57.3).toFixed(1)}°</span>  rud <span>${(o.surf[2] * 57.3).toFixed(1)}°</span>`);
+  const plane = more && !!PLANE && !!o.surf;
+  l2Ctl.show(plane); l2Rud.show(plane); l2Beta.show(plane); l2Alpha.show(plane);
+  if (plane) {
+    updateControls(o);
+    const rud = o.surf[2] / DEG; l2Rud.bar.set(rud); l2Rud.set(signedFix(rud, 1));
+    l2Beta.bar.set(o.betaDeg); l2Beta.set(signedFix(o.betaDeg, 0));
+    const a = o.alphaWingDeg ?? o.alphaDeg; l2Alpha.bar.set(a); l2Alpha.set(signed(a, 1));
+  }
   const note = o.saturated ? "Turn limited by lift"
     : o.pastData ? `α ${o.alphaWingDeg.toFixed(0)}° past the ${PLANE_TEXT.short} data`
     : !o.alphaValid ? `Outside ${MODEL === "rom" ? "ROM validity" : "the tables' range"}` : "";
-  l2Note.show(more && !!note);
-  if (more && note) l2Note.set(note);
-  l2Kite.style.display = more || surf ? "" : "none";
+  l2Note.show(more && !PLANE && !!note);
+  if (more && !PLANE && note) l2Note.set(note);
+  if (plane) {                                          // the aircraft: short, on the α heading line, so the column fits 720 px
+    const short = o.saturated ? "turn limited" : o.pastData ? "past the data" : !o.alphaValid ? "outside the tables" : "";
+    const t = short || L2_STALL_TEXT, warn = !!short;
+    if (l2AlphaNote.textContent !== t) l2AlphaNote.textContent = t;
+    l2AlphaNote.classList.toggle("warn", warn);
+  }
+  l2Kite.style.display = more ? "" : "none";
   // ground station, under the drum inset (or under its "Drum [I]" tab when hidden)
   const gs = more;
   l2Gs.style.display = gs ? "" : "none";
@@ -2203,7 +2330,10 @@ function updateLayer2(o) {
   // the strip: "cycle" (this cycle's mean power so far) and the tension in kN from layer 2; Hard's depower at layer 1
   const cy = o.cycle, cycAvg = cy.open ? (o.energy - cy.eStart) / Math.max(o.t - cy.tStart, 1e-6) : null;
   cycEl.style.display = more ? "" : "none";
-  if (more) { const t = cycAvg === null ? "–" : signed(cycAvg / 1000, 1); if (cycNum.textContent !== t) cycNum.textContent = t; }
+  if (more) {                                           // in Power's unit (kW), or with "MW" after it when that big
+    const [n, u] = cycAvg === null ? ["–", "kW"] : powerIn(cycAvg), t = u === "MW" ? `${n} MW` : n;
+    if (cycNum.textContent !== t) cycNum.textContent = t;
+  }
   const stripDepower = infoLayer === 1 && hard && !PLANE;
   roDepower.show(stripDepower);
   if (stripDepower) { depowerStripBar.set(o.up); depowerStripBar.out(pump.upOut); depowerStripBar.in(pump.upIn); }
@@ -2294,6 +2424,12 @@ secOf("view").innerHTML = `<div class="sh" style="margin-top:14px">View</div><di
 const sideVals = new Map([...sideEl.querySelectorAll("[data-k]")].map((e) => [e.dataset.k, e]));
 const sidePlots = new Map([...sideEl.querySelectorAll("[data-p]")].map((e) => [e.dataset.p, e]));
 function put(k, text) { const e = sideVals.get(k); if (e && e.textContent !== text) e.textContent = text; }
+// a value and its unit ([text, unit], as energyIn gives); "–" keeps the unit shown
+function putU(k, [text, unit]) {
+  put(k, text);
+  const u = sideVals.get(k)?.nextElementSibling;
+  if (u && text !== "–" && u.textContent !== unit) u.textContent = unit;
+}
 function setSeg(key, v) { const g = sideEl.querySelector(`[data-seg="${key}"]`); if (g) g.querySelectorAll(".so").forEach((b) => b.classList.toggle("on", b.dataset.v === String(v))); }
 // a viewBox lets a plot scale down to the column (a sidebar scrollbar takes ~15 px of it, e.g. at 125 % zoom)
 function plot(k, svg) {
@@ -2356,7 +2492,9 @@ function drawWinch(o) {
   g += law.inMode === "speed"
     ? `<line x1="${X(-law.speedIn)}" x2="${X(-law.speedIn)}" y1="${T}" y2="${H - B}" stroke="#8a919a" stroke-width="1.5"/>`
     : `<line x1="${X(vLo)}" x2="${X(0)}" y1="${Y(law.forceIn)}" y2="${Y(law.forceIn)}" stroke="#8a919a" stroke-width="1.5"/>`;
-  g += axText(X(vLo) + 6, law.inMode === "speed" ? T + 12 : Y(law.forceIn) - 5, "reel-in", "start", `fill:${C3.ink}`);
+  // its label by its own line, clear of "rating" at the top left: beside a speed line at the foot, under a force line's left end
+  g += law.inMode === "speed" ? axText(X(-law.speedIn) + 4, H - B - 6, "reel-in", "start", `fill:${C3.ink}`)
+                              : axText(X(vLo) + 6, Y(law.forceIn) + 14, "reel-in", "start", `fill:${C3.ink}`);
   // your reel-out curve, then the optimum's dashed over it (at x1.00 they coincide: under the ink it was hidden)
   g += `<polyline points="${ptsOf(curve(law.out), X, Y)}" fill="none" stroke="${C3.ink}" stroke-width="2"/>` + axText(W - R - 2, Y(Fcap) - 5, "reel-out", "end", `fill:${C3.ink}`);
   if (sim.optimum) {
@@ -2500,18 +2638,19 @@ function drawPower(o) {
   const ps = rec.cur.concat(rec.prev).map((p) => p[4]);
   let hi = Math.max(Popt ? 1.3 * Popt : 0, 1000, ...ps), lo = Math.min(0, ...ps);
   const step = niceStep(hi - lo, 4); hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
+  const [pd, pu] = plotPower(hi, lo);
   const X = (t) => L + (W - L - R) * Math.min(t, tHi) / tHi, Y = (p) => H - B - (H - B - T) * (Math.min(Math.max(p, lo), hi) - lo) / (hi - lo);
   let g = "";
   for (let t = 0; t <= tHi; t += tHi > 120 ? 40 : 20) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H - B}" stroke="${C3.grid}"/>` + axText(X(t), H - 6, t);
-  for (let p = lo; p <= hi + 1e-6; p += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${Math.abs(p) < 1e-6 ? C3.axis : C3.grid}"/>` + axText(L - 5, Y(p) + 4, minus(+(p / 1000).toFixed(1)), "end");
-  if (Popt) g += `<line x1="${L}" x2="${W - R}" y1="${Y(Popt).toFixed(1)}" y2="${Y(Popt).toFixed(1)}" stroke="${C3.mag}" stroke-width="1.5" stroke-dasharray="4 3"/>` + axText(L + 4, Y(Popt) + 14, `optimum ${(Popt / 1000).toFixed(1)}`, "start", `fill:${C3.mag}`);
+  for (let p = lo; p <= hi + 1e-6; p += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${Math.abs(p) < 1e-6 ? C3.axis : C3.grid}"/>` + axText(L - 5, Y(p) + 4, minus(+(p / pd).toFixed(1)), "end");
+  if (Popt) g += `<line x1="${L}" x2="${W - R}" y1="${Y(Popt).toFixed(1)}" y2="${Y(Popt).toFixed(1)}" stroke="${C3.mag}" stroke-width="1.5" stroke-dasharray="4 3"/>` + axText(L + 4, Y(Popt) + 14, `optimum ${(Popt / pd).toFixed(1)}`, "start", `fill:${C3.mag}`);
   const tp = (s) => s.map((p) => [p[0], p[4]]);
   if (show3.tp.last && rec.prev.length > 1) g += `<polyline points="${ptsOf(tp(rec.prev), X, Y)}" fill="none" stroke="${C3.grey}" stroke-width="1.6"/>`;
   if (show3.tp.cur && rec.cur.length > 1) {
     const p = rec.cur[rec.cur.length - 1];
     g += `<polyline points="${ptsOf(tp(rec.cur), X, Y)}" fill="none" stroke="${C3.ink}" stroke-width="2"/><circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[4]).toFixed(1)}" r="4" fill="${C3.ink}"/>`;
   }
-  g += axText(L + 4, T + 12, "kW", "start") + axText(W - R - 2, H - B - 4, "s", "end");
+  g += axText(L + 4, T + 12, pu, "start") + axText(W - R - 2, H - B - 4, "s", "end");
   plot("power", `<svg width="${W}" height="${H}">${g}</svg>`);
 }
 // Current run: each counted cycle's mean power as a bar (the best in ink), the
@@ -2526,31 +2665,32 @@ function drawBars(o) {
   const best = Math.max(...rec.bars, -Infinity);
   let hi = Math.max(Popt ? 1.2 * Popt : 0, 1000, ...bars, now ?? 0), lo = Math.min(0, now ?? 0);
   const step = niceStep(hi - lo, 3); hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
+  const [pd, pu] = plotPower(hi, lo);
   const Y = (p) => H - B - (H - B - T) * (p - lo) / (hi - lo);
   const n = bars.length + (now !== null ? 1 : 0), slot = (W - L - R) / Math.max(n, 5), bw = Math.min(slot * 0.62, 34);
   const Xc = (i) => L + slot * (i + 0.5);
   let g = "";
-  for (let p = lo; p <= hi + 1e-6; p += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${Math.abs(p) < 1e-6 ? C3.axis : C3.grid}"/>` + axText(L - 5, Y(p) + 4, minus(+(p / 1000).toFixed(1)), "end");
+  for (let p = lo; p <= hi + 1e-6; p += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${Math.abs(p) < 1e-6 ? C3.axis : C3.grid}"/>` + axText(L - 5, Y(p) + 4, minus(+(p / pd).toFixed(1)), "end");
   const bar = (i, p, fill, dashed, label) => {
     const y0 = Y(Math.max(p, 0)), y1 = Y(Math.min(p, 0)), x = Xc(i) - bw / 2, tall = y1 - y0 > 18;
     return `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(y1 - y0, 0.5).toFixed(1)}" fill="${fill}"${dashed ? ` stroke="${C3.ink}" stroke-width="1.3" stroke-dasharray="3 2"` : ""}/>` +
-           axText(Xc(i), tall ? y0 + 13 : y0 - 4, minus((p / 1000).toFixed(1)), "middle", `fill:${tall && !dashed ? "#fff" : C3.ink};font-weight:600`) + axText(Xc(i), H - 6, label);
+           axText(Xc(i), tall ? y0 + 13 : y0 - 4, minus((p / pd).toFixed(1)), "middle", `fill:${tall && !dashed ? "#fff" : C3.ink};font-weight:600`) + axText(Xc(i), H - 6, label);
   };
   bars.forEach((p, i) => { g += bar(i, p, p === best ? C3.ink : "#8a919a", false, first + i); });
   if (now !== null) g += bar(bars.length, now, "#fff", true, "now");
-  if (Popt) g += `<line x1="${L}" x2="${W - R}" y1="${Y(Popt).toFixed(1)}" y2="${Y(Popt).toFixed(1)}" stroke="${C3.mag}" stroke-width="1.5" stroke-dasharray="4 3"/>` + axText(W - R - 2, T + 2, `optimum ${(Popt / 1000).toFixed(1)}`, "end", `fill:${C3.mag}`);   // top right, clear of the bars (the line is at most 5/6 up)
-  g += axText(L + 4, T + 2, "kW", "start");
+  if (Popt) g += `<line x1="${L}" x2="${W - R}" y1="${Y(Popt).toFixed(1)}" y2="${Y(Popt).toFixed(1)}" stroke="${C3.mag}" stroke-width="1.5" stroke-dasharray="4 3"/>` + axText(W - R - 2, T + 2, `optimum ${(Popt / pd).toFixed(1)}`, "end", `fill:${C3.mag}`);   // top right, clear of the bars (the line is at most 5/6 up)
+  g += axText(L + 4, T + 2, pu, "start");
   plot("bars", `<svg width="${W}" height="${H}">${g}</svg>`);
 }
 function putCycleTable(o) {
-  const cy = o.cycle, wh = (e) => signedFix(e / 3600, 0), pct = (x) => x === null ? "–" : (100 * x).toFixed(0);
+  const cy = o.cycle, wh = (e) => energyIn(e / 3600, signedFix), pct = (x) => x === null ? "–" : (100 * x).toFixed(0);
   const open = cy && cy.open;
-  put("genC", open ? wh(cy.eOut) : "–"); put("conC", open && cy.eIn < 0 ? wh(cy.eIn) : "–");
-  put("netC", open ? wh(cy.eOut + cy.eIn) : "–");
+  putU("genC", open ? wh(cy.eOut) : ["–"]); putU("conC", open && cy.eIn < 0 ? wh(cy.eIn) : ["–"]);
+  putU("netC", open ? wh(cy.eOut + cy.eIn) : ["–"]);
   put("effC", open && cy.eIn < 0 && cy.eOut > 0 ? pct((cy.eOut + cy.eIn) / cy.eOut) : "–");   // once the reel-in has cost something
   put("timeC", open ? (o.t - cy.tStart).toFixed(0) : "–");
   const l = rec.last;
-  put("genL", l ? wh(l.gen) : "–"); put("conL", l ? wh(l.con) : "–"); put("netL", l ? wh(l.net) : "–");
+  putU("genL", l ? wh(l.gen) : ["–"]); putU("conL", l ? wh(l.con) : ["–"]); putU("netL", l ? wh(l.net) : ["–"]);
   put("effL", l ? pct(l.eff) : "–"); put("timeL", l ? l.time.toFixed(0) : "–");
 }
 
