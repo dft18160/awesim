@@ -63,10 +63,15 @@
   #strip { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; box-sizing: border-box; display: flex; align-items: stretch;
            padding: 0 2px 0 0; background: var(--b-strip); border-top: 1px solid var(--b-strip-line);
            font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; pointer-events: none; }
-  #strip .gap { flex: 1; }
+  #strip .gap { flex: 1; border-left: 1px solid var(--b-strip-line); }   /* a line after the last field on the left (06 step 105) */
   /* the phase indicator: a ring whose gap turns clockwise on reel-out, anticlockwise on reel-in; + or − inside */
   #strip .ph { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
   #strip > .ro { padding: 0 8px; border-left: 1px solid var(--b-strip-line); }
+  /* the meters (Reel speed, Tether force, Depower, Tether length): the label small above the meter, so the minimal
+     strip fits 1280 px in Hard mode (06 consistency B1) */
+  #strip > .ro.stk { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+  #strip > .ro.stk .lab { font: 500 13px/1 var(--font-b); }
+  #strip > .ro.stk .f.meter { height: 28px; padding: 2px 9px 0; }
   #phase-word { font: 600 22px var(--font-b); line-height: 1; }
   /* the tether length under the phase word: ink fill, magenta marks at the optimum's switch lengths */
   #strip .phw { display: flex; flex-direction: column; gap: 3px; min-width: 150px; }
@@ -103,6 +108,20 @@
   .wstack { position: absolute; left: 10px; width: 232px; display: flex; flex-direction: column; pointer-events: none;
             font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; transform-origin: top left; }
   #warn-r { left: auto; transform-origin: top right; }
+  /* the message slot (06 step 101): each column's last row: the warnings block, the cautions block (.mblk: one bar
+     each, quiet or lit, switched at once), then the side's info cards (its stack, docked) */
+  .l2m { display: flex; flex-direction: column; white-space: normal; }
+  .wb.mblk { transition: none; }
+  .wb.mblk.quiet .bar { background: rgba(255,255,255,0.3); border-color: rgba(154,161,170,0.55); font: 500 15px var(--font-b); color: var(--b-label); }   /* quiet: a held place, lighter than the rows */
+  .wb .mcount { margin-left: 6px; padding: 0 5px; border-radius: 8px; background: rgba(255,255,255,0.85); color: var(--b-ink); font: 600 12px var(--font-b); vertical-align: 1px; }
+  .wstack.docked { position: static; width: auto; transform: none !important; }
+  /* in a column an info card doesn't slide: it fades in where it belongs; leaving, it fades, then its space closes */
+  .wstack.docked .wb { grid-template-rows: 1fr; translate: none; transition: opacity .2s ease-out; }
+  .wstack.docked .wb.out { grid-template-rows: 0fr; transition: opacity .15s ease-in, grid-template-rows .15s ease-in .15s; }
+  .wstack.arrive { animation: stk-arrive .2s ease-out; }
+  @keyframes stk-arrive { from { opacity: 0; } }
+  .wb.flash .bar { animation: wb-flash .5s ease-out; }   /* a block lighting up (or a new message in it): one quick flash */
+  @keyframes wb-flash { 0%, 50% { opacity: 1; } 25% { opacity: .35; } 100% { opacity: 1; } }
   .wb { display: grid; grid-template-rows: 0fr; opacity: 0; translate: 0 -10px;
         transition: grid-template-rows .2s ease-out, opacity .2s ease-out, translate .2s ease-out; }
   .wb.in { grid-template-rows: 1fr; opacity: 1; translate: 0 0; }
@@ -123,8 +142,9 @@
         background: #fff; border: 1px solid var(--b-field-line); border-bottom-width: 3px; border-radius: 3px; vertical-align: middle;
         font: 600 13px var(--font-b); line-height: 1; color: var(--b-ink); }
   .kc > span { display: contents; }
-  /* the key list (H): light like the bars (06 step 66), ending before Drum / Info / Help so its lines wrap short of them */
-  #help { position: absolute; bottom: 58px; left: 10px; max-width: calc(100% - 270px); box-sizing: border-box; padding: 8px 12px;
+  /* the key list (H): light like the bars (06 step 66), centred over the view above the strip, clear of the columns
+     (game.js sets left, as for #centre; 06 consistency B4) */
+  #help { position: absolute; bottom: 58px; left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
           background: var(--b-hud); border: 1px solid var(--b-field-line); border-radius: 2px;
           color: var(--b-ink); font: 500 14px var(--font-b); line-height: 1.5; pointer-events: none; }
   #help b { font-weight: 600; }
@@ -137,8 +157,8 @@
   /* "Ground station [I]  Info [L]  Help [H]": white words and keycaps floating above the strip at the right, no box;
      key feedback (a keycap and a word) shows to their left for 1.5 s */
   /* the logo above the strip's left end (06 step 62); hidden when it would meet the Help panel or a long kite column */
-  #hud-logo { position: absolute; left: 14px; bottom: 60px; pointer-events: none; }
-  #hud-logo svg { width: auto; height: 30px; }   /* no glow (06 step 78): if it gets lost over bright sky, move it onto the strip */
+  #strip > #hud-logo { display: flex; align-items: center; padding: 0 12px 0 10px; }   /* the strip's right end (06 step 105) */
+  #hud-logo svg { width: auto; height: 34px; }
   #keys-float { position: absolute; right: 14px; bottom: 58px; display: flex; align-items: center; gap: 14px; pointer-events: none; }
   #keys-float button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
                        font: 600 15px var(--font-b); color: #fff; pointer-events: auto; }
@@ -189,6 +209,19 @@
   @keyframes ap-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
   /* the drum inset: white frame and grey ring round the picture, a "Ground station [1] [2]" tab on its top edge */
   .inset-frame { position: absolute; border: 3px solid #fff; pointer-events: none; }
+  /* the two heads at the top (06 step 103): the kite's name over its column, the Ground station bar over the view;
+     a row's look, 36 px, shown at every layer */
+  .l2h { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; width: 232px; height: 36px;
+         padding: 0 6px 0 9px; background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
+         font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; visibility: visible; }
+  .l2h b { font: 600 17px var(--font-b); }
+  .l2h .lab { font: 500 13px var(--font-b); color: var(--b-label); margin-right: auto; }
+  #l2kite .l2h { justify-content: flex-start; }
+  .gsbar { position: absolute; z-index: 2; transform-origin: top right; cursor: pointer; pointer-events: auto; text-align: left; }
+  .gsbar .gsk { display: flex; align-items: center; gap: 6px; }
+  .gsbar .chev { width: 7px; height: 7px; border: solid var(--b-label); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .2s, translate .2s; }
+  .gsbar.on .chev { rotate: -135deg; translate: 0 2px; }   /* down: closed (it opens downwards); up: open */
+  .gsbar:hover .kc { background: var(--b-strip); }
   .itab { position: absolute; right: -4px; bottom: calc(100% + 3px); height: 32px; box-sizing: border-box; display: flex; align-items: center;
           gap: 6px; padding: 0 7px 0 10px; background: var(--b-strip); border: 1px solid var(--b-field-line); border-bottom: none;
           font: 500 15px var(--font-b); color: var(--b-label); pointer-events: auto; }
@@ -239,21 +272,21 @@
   /* ---- the menus and cards (06, B; _dev/references/06-B/menus/SPEC.md) ----
      One frosted window style for the title, the big window (Flight setup, Tutorial, Background), the pause
      card and the stop cards, over the scene dimmed by one overlay. */
-  #menu, #pause, #results { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(16,18,22,0.45);
+  #menu, #pause, #leave, #results { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(16,18,22,0.45);
                             font-family: var(--font-b); color: var(--b-ink); }
   #menu { z-index: 5; }
-  #pause, #results { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
-  /* window transitions (06 step 85; game.js setShown), as the title to Flight setup: opening, the backdrop fades in and the
-     card grows, then its content fades in; closing, the content fades out, then the card shrinks and the backdrop fades */
-  :is(#menu, #pause, #results, #count) { opacity: 0; transition: opacity .2s ease-in .15s; }
-  :is(#menu, #pause, #results, #count).ov-in { opacity: 1; transition: opacity .2s ease-out; }
-  :is(#pause, #results) > .win { scale: .94; transition: scale .2s ease-in .15s; }
-  :is(#pause, #results).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
-  :is(#pause, #results) > .win > * { opacity: 0; transition: opacity .15s ease; }
-  :is(#pause, #results).ov-in > .win > * { opacity: 1; transition: opacity .15s ease .25s; }
+  #pause, #leave, #results { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
+  /* window transitions (06 steps 85, 110; game.js setShown): one piece, in and out. Opening, the backdrop fades in, the
+     card grows and its content fades in, together (0.2 s); closing, the same together, reversed */
+  :is(#menu, #pause, #leave, #results, #count) { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#menu, #pause, #leave, #results, #count).ov-in { opacity: 1; transition: opacity .2s ease-out; }
+  :is(#pause, #leave, #results) > .win { scale: .94; transition: scale .2s ease-in; }
+  :is(#pause, #leave, #results).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
+  :is(#pause, #leave, #results) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#pause, #leave, #results).ov-in > .win > * { opacity: 1; transition: opacity .2s ease-out; }
   #menu:not(.ov-in) #m-win { scale: .94; }
   @media (prefers-reduced-motion: reduce) {
-    :is(#menu, #pause, #results, #count), :is(#pause, #results) > .win, :is(#pause, #results) > .win > * { transition: none !important; }
+    :is(#menu, #pause, #leave, #results, #count), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
   }
   .win { box-sizing: border-box; background: rgba(246,247,248,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
          border: 1px solid var(--b-field-line); box-shadow: 0 2px 6px rgba(0,0,0,0.18); }   /* tight shadow, grey line (06 step 79) */
@@ -407,9 +440,9 @@
   /* back from the card (.from-ready): the card's content out, the window resizes, then its own content fades in */
   #menu.from-ready #m-win { transition: width .25s ease-in-out .15s, height .25s ease-in-out .15s, top .25s ease-in-out .15s, left .25s ease-in-out .15s; }
   #menu.from-ready #m-win > * { transition: opacity .15s ease .4s; }
-  /* the menu opening over the scene (.ov-open): the window grows, then its content fades in */
+  /* the menu opening over the scene (.ov-open): its content fades in with the window (06 step 110) */
   #menu:not(.ov-in) #m-win > * { opacity: 0; }
-  #menu.ov-open #m-win > * { transition: opacity .15s ease .25s; }
+  #menu.ov-open #m-win > * { transition: opacity .2s ease-out; }
   .rcols { display: flex; gap: 28px; margin-top: 8px; }
   /* three columns under level headings (06 step 75, L3): Kite, Flight, Controls; no tile grids */
   .rcol { min-width: 0; } .rkite { flex: 1.25; } .rflight { flex: 0.9; } .rctl { flex: 1; }
@@ -426,14 +459,11 @@
   #ready .cact { margin-top: 20px; } #ready .cact .mb { white-space: nowrap; }   /* narrower card (06 step 69): one-line labels */
   #ready .mb.on { position: relative; overflow: hidden; }
   .rbar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--b-optimum); transform-origin: left; transform: scaleX(0); }
-  /* the countdown over the scene, lightly dimmed: a big white number, the kite and the run under it */
+  /* the countdown over the scene, lightly dimmed: a big white number */
   #count { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center;
            background: rgba(16,18,22,0.2); color: #fff; font-family: var(--font-b); pointer-events: none;
            text-shadow: 0 2px 18px rgba(16,18,22,0.55), 0 1px 3px rgba(16,18,22,0.45); }   /* readable on a light sky: a soft dark shadow, and a tight one at the edge */
   #count .cn { font: 600 160px/1 var(--font-b); font-variant-numeric: tabular-nums; }
-  #count .csub { display: flex; gap: 22px; margin-top: 14px; font: 500 20px var(--font-b); }   /* label and white field blocks (06 step 74) */
-  #count .cb { display: flex; align-items: center; gap: 8px; }
-  #count .cb .fv { justify-content: center; color: var(--b-ink); text-shadow: none; }
   @keyframes count-pop { from { opacity: 0.2; scale: 1.18; } }
   #count .cn.pop { animation: count-pop 0.35s ease-out; }
   @media (prefers-reduced-motion: reduce) {
@@ -441,7 +471,7 @@
     #count .cn.pop { animation: none; }
   }
   /* while a menu shows, the flight's HUD steps aside: the scene alone behind the window */
-  body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame) { display: none !important; }
+  body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
   .dim { color: var(--dim); }
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
@@ -537,23 +567,32 @@
   /* every settings control one width, 132 px (28 + 76 + 28): steppers with numbers or words, and the two-way choices */
   #side .srow .sg .so { width: 64px; justify-content: center; }
   #side .snote { padding: 2px 0 6px; font: 400 15px var(--font-b); color: var(--b-label); }
-  body.side-on #l2kite { transform: scale(0.85); transform-origin: top left; }
-  body.side-on #l2gs { right: 390px; transform: scale(0.85); transform-origin: top right; }
+  #l2kite { transform-origin: top left; } #l2gs { transform-origin: top right; }
+  body.side-shrunk :is(#l2kite, #l2gs) { transform: scale(0.85); }   /* before the sidebar slides in, after it slides out (game.js setShrink) */
+  #centre { transform-origin: 50% 0; transition: scale .25s ease-in-out; }
+  body.side-shrunk #centre { scale: 0.85; }   /* the top tags (Autopilot, the phase) as the columns (06 step 109) */
+  #help { transform-origin: 50% 100%; transition: scale .25s ease-in-out; }
+  body.side-shrunk #help { scale: 0.85; }      /* the key list too, so it fits between the columns (06 consistency B4) */
+  body.side-on #l2gs { right: 390px; }
   body.side-on #keys-float { right: 394px; }
   /* switching layers slides (06 menus step 17): the rows in from the screen edge beside them, staggered
      top to bottom (--i, game.js l2Row), out faster; the sidebar in from the right (the view follows it,
      game.js sizeView); the rows' 85 % and the bottom-right items ease with it. A press mid-slide reverses
      from where it is (CSS transitions). The column's visibility waits for the rows to leave. */
-  .l2col { visibility: hidden; transition: transform .25s ease-in-out, right .25s ease-in-out, visibility 0s calc(.15s + (var(--n, 1) - 1) * 20ms); }
+  .l2col { visibility: hidden; transition: transform .25s ease-in-out, right .25s ease-in-out, visibility 0s calc(.12s + (var(--n, 1) - 1) * 15ms); }
   body.rows-on .l2col { visibility: visible; transition: transform .25s ease-in-out, right .25s ease-in-out, visibility 0s; }
-  .l2col .l2r { opacity: 0; translate: -24px 0; transition: opacity .15s ease-in calc(var(--j, 0) * 20ms), translate .15s ease-in calc(var(--j, 0) * 20ms); }   /* out: bottom row first (--j, game.js rowsLeaving) */
-  #l2gs .l2r { translate: 24px 0; }
-  body.rows-on :is(#l2kite, #l2gs) .l2r { opacity: 1; translate: 0 0; transition: opacity .2s ease-out calc(var(--i, 0) * 20ms), translate .2s ease-out calc(var(--i, 0) * 20ms); }
+  /* the rows as a ladder from the top (06 step 101): in, the dome fades in, then the rows drop in top to bottom;
+     out, they rise and fade bottom first (--j, game.js rowsLeaving), the dome last */
+  .l2col :is(.l2r, .l2m) { opacity: 0; translate: 0 -10px; transition: opacity .12s ease-in calc(var(--j, 0) * 15ms), translate .12s ease-in calc(var(--j, 0) * 15ms); }
+  .l2col .l2r.pos { translate: none; }
+  body.rows-on :is(#l2kite, #l2gs) :is(.l2r, .l2m) { opacity: 1; translate: 0 0; transition: opacity .12s ease-out calc(var(--i, 0) * 15ms), translate .12s ease-out calc(var(--i, 0) * 15ms); }   /* in as fast as out (06 step 101) */
+  body.rows-on #l2kite .l2r.pos { transition: opacity .12s ease-out; }
   #side { translate: calc(100% + 12px) 0; visibility: hidden; transition: translate .2s ease-in, visibility 0s .2s; }   /* out: 0.2 s, after the rows (game.js layoutView) */
   body.side-on #side { translate: 0 0; visibility: visible; transition: translate .25s ease-in-out, visibility 0s; }
   #keys-float { transition: right .25s ease-in-out; }
   @media (prefers-reduced-motion: reduce) {
-    .l2col, .l2col .l2r, body.rows-on :is(#l2kite, #l2gs) .l2r, #side, body.side-on #side, #keys-float, .wb, .wb.out, .wb .bar { transition: none !important; }
+    .l2col, .l2col :is(.l2r, .l2m), body.rows-on :is(#l2kite, #l2gs) :is(.l2r, .l2m), #side, body.side-on #side, #keys-float, #centre, #help, .wb, .wb.out, .wb .bar { transition: none !important; }
+    .wstack.arrive, .wb.flash .bar { animation: none; }
     #centre .ap .apd .f { animation: none; }
   }
 </style>
@@ -633,7 +672,7 @@
   <section data-tab="wind"><h3>Wind</h3></section>
   <section data-tab="view"><h3>View</h3></section>
 </div>
-<div id="count" style="display:none"><div class="cn"></div><div class="csub"></div></div>
+<div id="count" style="display:none"><div class="cn"></div></div>
 <div id="pause" style="display:none"><div class="win pcard">
   <div class="shead"><h2>Paused</h2><div data-logo></div></div>
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
@@ -641,6 +680,11 @@
   <button class="mb" data-act="S">Flight setup <span class="kc"><span>S</span></span></button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
   <div class="wfoot"><span data-tud title="TU Delft"></span><span>v1.4.0</span></div>
+</div></div>
+<div id="leave" style="display:none"><div class="win pcard">
+  <div class="shead"><h2>Leave this run?</h2><div data-logo></div></div>
+  <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
+  <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="results" style="display:none"></div>
 <div id="centre"></div><div id="warn-l" class="wstack"></div><div id="warn-r" class="wstack"></div>
@@ -655,7 +699,7 @@
   <div class="gap"></div>
 </div>
 <div id="help" style="display:none"><div id="help-keys"></div></div>
-<div id="hud-logo" data-logo></div><div id="keys-float"><span id="keynote"></span><button id="btn-drum" tabindex="-1" title="the ground-station view (I)">Ground station <span class="kc"><span>I</span></span></button><button id="btn-info" tabindex="-1" title="information layers (L, or 1 / 2 / 3)">Info <span class="kc"><span>L</span></span></button><button id="btn-help" tabindex="-1" title="all keys (H)">Help <span class="kc"><span>H</span></span></button></div>
+<div id="hud-logo" data-logo></div><div id="keys-float"><span id="keynote"></span><button id="btn-info" tabindex="-1" title="information layers (L, or 1 / 2 / 3)">Info <span class="kc"><span>L</span></span></button><button id="btn-help" tabindex="-1" title="all keys (H)">Help <span class="kc"><span>H</span></span></button></div>
 <script src="kites/v3.js"></script>
 <script src="kites/ap2.js"></script>
 <script src="kites/megawes.js"></script>
