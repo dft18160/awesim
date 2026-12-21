@@ -347,9 +347,11 @@
   #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for both rows */
   #m-setup #m-ghost-box { justify-self: end; }   /* Ghost flush right, in line with the plot's right edge */
   /* the wind profile beside the wind speed, across the Pilot and Ghost columns */
-  /* the profile takes all the free height down to Fly (at least 92 px), redrawn at its size */
+  /* the profile fills the free height down to Fly, from 92 px (the spec's, too thin on its own) up to 190 px: 190 at
+     1080p, 92 at 720p, where a fixed 190 pushed Fly / Back out of the window. Its size per screen resolution is for the
+     next UI fixes. Fly / Back stay at the page's bottom (.wact margin-top: auto); game.js drawSetupWind draws it at its size */
   #m-setup .wrow { flex: 1 1 auto; min-height: 0; }
-  #m-setup .wcell { grid-column: 2 / 4; margin-top: 18px; display: flex; min-height: 92px; }
+  #m-setup .wcell { grid-column: 2 / 4; margin-top: 18px; display: flex; min-height: 92px; max-height: 190px; }
   .wplot { display: block; flex: 1; width: 100%; height: 100%; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); }
   .wplot text { font: 400 12px var(--font-b); fill: var(--b-label); }
   .wplot .halo { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
