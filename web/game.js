@@ -1776,7 +1776,7 @@ document.getElementById("m-wind-up").addEventListener("click", () => setMenuWind
 // over the scene. Esc in the countdown returns to the page the card was opened from.
 const READY_AUTO = 15, READY_SHOW = 5, COUNT = 3;      // [s]
 const READY_FADE = 230;                                 // [ms] the card's content and its window box fading out together (0.2 s, a little margin) before the run or countdown (M1)
-const WIN_IN = 250;                                     // [ms] back from the card: its content out, the resize and the content in, together (M1)
+const WIN_IN = 300;                                     // [ms] back from the card: its content out (0.1 s) as the window resizes, then the content in (0.2 s)
 const readyEl = document.getElementById("ready"), countEl = document.getElementById("count");
 const readyFly = readyEl.querySelector(".rfl"), readyBar = readyEl.querySelector(".rbar");
 let readyT0 = null, countEnd = null;                    // [ms] performance.now(): the card opened, the countdown ends
