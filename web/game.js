@@ -1683,9 +1683,9 @@ const MENU_KEYS = { s: "setup", t: "tutorial", b: "background" };
 // Opening a page (06 menus step 16): the window grows (CSS, 0.25 s), then the page fades in (0.15 s); closing it
 // fades the page out, then the window shrinks; page to page fades out, swaps, fades in. Reduced motion: all at once.
 const winEl = document.getElementById("m-win"), railEl = document.getElementById("m-rail"), pageEl = document.getElementById("m-page");
-const MENU_GROW = 250, MENU_SWAP = 150;                // [ms] the window's change, the page's fade
+const MENU_GROW = 250, MENU_SWAP = 180;                // [ms] the window's change, the page's fade out (CSS --swap-out)
 const menuStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let pageTimer = null;
+let pageTimer = null, pageFadeOff = null;              // the page's pending step: its timer, and the off switch of its fade-out listener
 const showSection = (p) => menu.querySelectorAll("#m-page > section").forEach((sec) => sec.classList.toggle("on", sec.dataset.page === p));
 // the title window's height: the rail's own height (measured with the rail not stretched)
 function sizeTitle() {
@@ -1701,8 +1701,17 @@ function openPage(p, now = false, keep = false) {
   if (!keep && (p === "setup") !== (from === "setup")) pickKite(FLIGHT_STD.kite, true);   // a pick not flown is dropped
   // the rail has no Fly (06 step 84): Flight setup is the main button, ink on the title too
   menu.querySelectorAll("#m-rail [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === (p || "setup")));
-  clearTimeout(pageTimer);
+  clearTimeout(pageTimer); if (pageFadeOff) { pageFadeOff(); pageFadeOff = null; }
   const later = (ms, f) => { if (menuStill) f(); else pageTimer = setTimeout(f, ms); };
+  // once the page has faded out (its transitionend), not after a fixed time: the fade starts only at the next frame, and
+  // after a slow one the timer swapped the page before its fade had shown, a blink (Dario 21 Dec); the timer stays as a fallback
+  const afterFadeOut = (f) => {
+    if (menuStill) { f(); return; }
+    const ac = new AbortController(), go = () => { ac.abort(); clearTimeout(pageTimer); pageFadeOff = null; f(); };
+    pageEl.addEventListener("transitionend", (e) => { if (e.target === pageEl && e.propertyName === "opacity") go(); }, { signal: ac.signal });
+    pageFadeOff = () => ac.abort();
+    pageTimer = setTimeout(go, MENU_SWAP + 250);
+  };
   if (now) {                                           // no animation: opening the menu straight on a page, or on the title
     menu.classList.add("still");
     if (p) showSection(p);
@@ -1715,10 +1724,10 @@ function openPage(p, now = false, keep = false) {
     later(MENU_GROW, () => { if (p === "setup") drawSetupWind(); pageEl.classList.add("shown"); });
   } else if (!p && from) {                             // fade the page out, then shrink
     pageEl.classList.remove("shown");
-    later(MENU_SWAP, () => menu.classList.remove("page"));
+    afterFadeOut(() => menu.classList.remove("page"));
   } else if (p && from && p !== from) {                // page to page: fade out, swap, fade in
     pageEl.classList.remove("shown");
-    later(MENU_SWAP, () => { showSection(p); if (p === "setup") drawSetupWind(); pageEl.classList.add("shown"); });
+    afterFadeOut(() => { showSection(p); if (p === "setup") drawSetupWind(); pageEl.classList.add("shown"); });
   }
 }
 function menuKey(e) {
@@ -1776,7 +1785,7 @@ document.getElementById("m-wind-up").addEventListener("click", () => setMenuWind
 // over the scene. Esc in the countdown returns to the page the card was opened from.
 const READY_AUTO = 15, READY_SHOW = 5, COUNT = 3;      // [s]
 const READY_FADE = 230;                                 // [ms] the card's content and its window box fading out together (0.2 s, a little margin) before the run or countdown (M1)
-const WIN_IN = 300;                                     // [ms] back from the card: its content out (0.1 s) as the window resizes, then the content in (0.2 s)
+const WIN_IN = 460;                                     // [ms] back from the card: its content out (--swap-out, 0.18 s) as the window resizes, then the content in (--swap-in, 0.28 s)
 const readyEl = document.getElementById("ready"), countEl = document.getElementById("count");
 const readyFly = readyEl.querySelector(".rfl"), readyBar = readyEl.querySelector(".rbar");
 let readyT0 = null, countEnd = null;                    // [ms] performance.now(): the card opened, the countdown ends
