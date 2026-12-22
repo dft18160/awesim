@@ -4,7 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildScenery, SCENERY_LAYER } from "awesim/scenery";
 import { buildStation, buildMast, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
-import { applyView, flyIn, pilotView } from "awesim/views";
+import { applyView, flyIn, pilotView, chaseView, sideView, topView, orbitView } from "awesim/views";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
@@ -481,16 +481,17 @@ let paused = false, leaveAsk = false, camMode = 0;       // leaveAsk: Esc mid-ru
 // "hard" = the depower is the player's (↑/↓).
 let mode = "easy", inMenu = true;
 let viewBuilt = false;                                 // layoutView needs the sidebar and the drum inset, built further down
-const CAM_MODES = ["pilot", "pilot wide", "chase", "orbit"];
-const viewPilot = pilotView();
+const CAM_MODES = ["pilot", "chase", "side", "top", "orbit"];
 let firstFrame = true, orbitInit = false, zbCentre = [0, 0, 1];
 // the camera's distances scale with the aircraft (MegAWES: ~5x the V3's span)
 const VIEW = PLANE ? Math.max(1, PLANE.b / 8.3) : 1;
+const views = { pilot: pilotView(), chase: chaseView(VIEW), side: sideView(), top: topView(), orbit: orbitView() };   // the cameras (views.js)
+const seenBox = new THREE.Box3();
 const orbitOffset = new THREE.Vector3(-20, -20, 6).multiplyScalar(VIEW);
-// debug URL options: ?model=rom (reduced-order kite; 6dof is the default) &warm=SECONDS (pre-simulate) &cam=0..3 &off=x,y,z (orbit offset) &fov=DEG &us=STEERING
+// debug URL options: ?model=rom (reduced-order kite; 6dof is the default) &warm=SECONDS (pre-simulate) &cam=0..4 &off=x,y,z (orbit offset) &fov=DEG &us=STEERING
 // &brk=SECONDS (tether break during the warm-up)
 const params = new URLSearchParams(location.search);
-if (params.has("cam")) { camMode = +params.get("cam"); orbit.enabled = CAM_MODES[camMode] === "orbit"; }
+if (params.has("cam")) camMode = Math.min(+params.get("cam"), CAM_MODES.length - 1);
 if (params.has("off")) orbitOffset.fromArray(params.get("off").split(",").map(Number));
 if (params.has("fov")) { camera.fov = +params.get("fov"); camera.updateProjectionMatrix(); }
 const holdSteer = params.has("us") ? +params.get("us") : null;
@@ -592,9 +593,12 @@ function sideStopped() {
 let viewSize = "", viewOff = 0, clearShift = 0;        // clearShift: 0..1, how far the scene moves right, clear of the left column
 // On a narrow window the kite's column covers the ground station in the Pilot view: there the scene moves right
 const CLEAR = 140, NARROW = [1420, 1780];              // [page px] the shift: clear of the left column, and the kite not under the right one; whole up to the first width, none from the second
-// the picture between the columns: from the scene's centre to the nearest one, as a share of half the height
+// the part of the picture the panels leave free, from the scene's centre, as shares of half the height (views.js s.free)
 const COLUMN = 244;                                    // [page px] a column with its margin (index.html .l2col)
-const freeSide = () => Math.max(viewW() / 2 - (rowsOn() ? COLUMN * insetScale() : 0) - CLEAR * clearShift, 80) / (pageH() / 2);
+function freePicture() {
+  const H = pageH() / 2, k = insetScale(), col = rowsOn() ? COLUMN * k : 0, mid = viewW() / 2 + CLEAR * clearShift;   // [page px] mid: the scene's centre
+  return { l: -Math.max(mid - col, 80) / H, r: Math.max(viewW() - mid - col, 80) / H, t: 1 - 56 * k / H, b: (STRIP_H + 8) / H - 1 };   // under the tags at the top, over the strip
+}
 function clearColumn(on, dt, now) {
   const to = on ? THREE.MathUtils.clamp((NARROW[1] - viewW()) / (NARROW[1] - NARROW[0]), 0, 1) : 0;
   clearShift = now || Math.abs(to - clearShift) < 0.002 ? to : to + (clearShift - to) * Math.exp(-dt / 0.25);
@@ -1424,7 +1428,7 @@ function menuCamera(dt, o, p, kc) {
   look.addScaledVector(right, -0.25 * pos.distanceTo(look) * Math.tan(fov * Math.PI / 360) * camera.aspect);
   if (snap || ease >= 1) { camera.position.copy(pos); camLook.copy(look); }
   else { camera.position.lerp(pos, ease); camLook.lerp(look, ease); }
-  camera.lookAt(camLook);
+  camera.up.copy(UP_Z); camera.lookAt(camLook);
   if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 // The menu window: the title (rail only) or a page beside the rail. Esc closes a page; Enter flies.
@@ -1947,30 +1951,14 @@ function frame(now) {
   const mode = CAM_MODES[camMode];
   const kiteCentre = p.clone().addScaledVector(V(zbCentre), PLANE ? 0 : 9);   // the wing, not the KCU (aircraft: the CoM)
   clearColumn(!inMenu && mode === "pilot" && rowsOn(), elapsed, firstFrame);
-  const seen = { t: o.t, wing: kiteCentre, free: freeSide() };   // what the views need (views.js)
+  seenBox.min.set(-12, -10, 0); seenBox.max.set(20, 10, 10);    // the station and the windsock
+  seenBox.expandByPoint(kiteCentre); trail.bounds(seenBox);
+  if (optimum.group.visible) seenBox.union(optimum.box);
+  const seen = { t: o.t, wing: kiteCentre, out: V(zbCentre), heading: V(o.heading), box: seenBox, free: freePicture() };   // what the views need (views.js)
   if (inMenu) menuCamera(elapsed, o, p, kiteCentre);
-  else if (mode === "pilot") {
-    const view = viewPilot(seen, elapsed, firstFrame);
+  else {
+    const view = views[mode](seen, elapsed, firstFrame);
     applyView(camera, flying() ? flyIn((performance.now() - flyT0) / (FLY_IN * 1000), view) : view);
-  }
-  else if (mode === "pilot wide") {
-    camera.position.set(-14, -6, 1.8);          // beside the ground station, upwind
-    camLook.copy(firstFrame ? kiteCentre : camLook.lerp(kiteCentre, 0.25));
-    camera.lookAt(camLook);
-    camera.fov = 70;                            // the whole window
-    camera.updateProjectionMatrix();
-  } else if (mode === "chase") {
-    const h = V(o.heading), er = V(o.er);
-    const target = kiteCentre.clone().addScaledVector(h, -28 * VIEW).addScaledVector(er, -10 * VIEW);
-    camera.position.copy(firstFrame ? target : camera.position.lerp(target, 0.08));
-    camLook.copy(firstFrame ? kiteCentre : camLook.lerp(kiteCentre, 0.3)); camera.lookAt(camLook);
-    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
-  } else {
-    // orbit: follows the kite, drag to look around, scroll to zoom
-    if (firstFrame || !orbitInit) { camera.position.copy(kiteCentre).add(orbitOffset); orbitInit = true; }
-    else camera.position.add(kiteCentre.clone().sub(orbit.target));
-    orbit.target.copy(kiteCentre); orbit.update();
-    if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); }
   }
   firstFrame = false;
 
@@ -2789,7 +2777,7 @@ secOf("view").innerHTML = `<div class="sh" style="margin-top:14px">View</div><di
     ${srow("Quality", [], segs("quality", [["normal", "Normal"], ["high", "High"]]))}</div>`;
 // the View tab's choices step through their lists, round and round (as their keys);
 // the KCU speed and the UI scale stop at their ends
-const CAM_TEXT = ["Pilot", "Wide", "Chase", "Orbit"];
+const CAM_TEXT = ["Pilot", "Chase", "Side", "Top", "Orbit"];
 const drumText = (i) => i < 0 ? "Off" : insetViews.length > 1 ? `View ${i + 1}` : "On";   // values capitalised (06 consistency W8)
 const wrapStep = (i, d, n) => (i + d + n) % n;
 const sideVals = new Map([...sideEl.querySelectorAll("[data-k]")].map((e) => [e.dataset.k, e]));

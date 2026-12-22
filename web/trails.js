@@ -82,9 +82,11 @@ const EVERY = 0.05, KEEP = 800;                        // [s] a point of the flo
 export function buildTrail() {
   const p = path(KEEP), group = new THREE.Group(), list = new Float32Array(3 * KEEP);
   group.add(stroke(p, { color: DARK, width: 6.3, tail: 0.3, opacity: 0.5 }), stroke(p, { color: YELLOW, width: 4.8, tail: 0.3, opacity: 0.97, order: 3.5 }));
+  const at = new THREE.Vector3();
   let n = 0, last = 0;
   return {
     group,
+    bounds(box) { for (let i = 0; i < n; i += 4) box.expandByPoint(at.fromArray(list, 3 * i)); },   // makes the box hold the path
     clear() { n = 0; p.set(list, 0); },
     add(q, t) {                                        // the kite's place at time t [s]: the newest point goes along with the kite
       if (n < 2 || t - last >= EVERY || t < last) { if (n < KEEP) n++; else list.copyWithin(0, 3); last = t; }
@@ -108,12 +110,15 @@ export function buildOptimum({ ghost }) {
   const full = new Map();                              // every material's own opacity
   group.traverse((o) => { if (o.material?.colorWrite) full.set(o.material, o.material.uniforms?.opacity.value ?? o.material.opacity); });
   let loop = null;
+  const box = new THREE.Box3();
   const m = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(), a = new THREE.Vector3();
   return {
     group,
+    box,                                               // around the whole loop
     set({ xyz, out }) {
       const n = out.length;
       loop = new THREE.CatmullRomCurve3(Array.from({ length: n }, (_, i) => new THREE.Vector3().fromArray(xyz, 3 * i)), true);
+      box.setFromPoints(loop.points);
       const point = (i) => loop.getPoint((((i / FINE) % n + n) % n) / n).toArray();
       for (const { p, side } of paths) {                 // each half as its own line, from where it starts (out: 1 on the reel-out, 0 on the reel-in)
         let i0 = 0;
