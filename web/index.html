@@ -34,7 +34,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-b); }
   /* one scale for the whole UI and the view (06 visual identity step 45; game.js UI, &ui=1 to compare) */
   /* (inside the zoomed page 100vw is still the window in screen px: the page is 100vw / --ui wide) */
-  :root { --ui: 0.9; --strip-h: 60px; --swap-out: .18s; --swap-in: .28s; }   /* --swap-*: one content handing over to another (menu pages,
+  :root { --ui: 0.9; --strip-h: 60px; --foot: var(--strip-h); --swap-out: .18s; --swap-in: .28s; }   /* --swap-*: one content handing over to another (menu pages,
      Flight setup to the Ready card): out, then in, slow enough to read as a fade, not a blink (Dario 21 Dec; game.js MENU_SWAP, WIN_IN) */
   body { zoom: var(--ui); }   /* --strip-h: the status strip (game.js STRIP_H; 06 consistency) */
   /* the status strip (06): readouts along the bottom; a readout = grey label outside a white field, number right-aligned */
@@ -43,6 +43,25 @@
            padding: 0 2px 0 0; background: var(--b-strip); border-top: 1px solid var(--b-strip-line);
            font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; pointer-events: none; }
   #strip .gap { flex: 1; border-left: 1px solid var(--b-strip-line); }   /* a line after the last field on the left (06 step 105) */
+  /* the replay (issue 23; replay.js, game.js startReplay): its time bar in the strip's place, over the strip while Info shows the
+     numbers. --foot: the height at the page's bottom that is taken. After 3 s without the mouse or a key (.idle) only the tags stay */
+  #rbar { position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); box-sizing: border-box; display: none; align-items: stretch; background: var(--b-strip);
+          border-top: 1px solid var(--b-strip-line); color: var(--b-ink); font: 500 15px var(--font-b); white-space: nowrap; user-select: none; transition: opacity .3s; }
+  #rwho { position: absolute; left: 10px; top: 10px; display: none; align-items: center; gap: 12px; height: 36px; box-sizing: border-box; padding: 0 11px 1px; background: var(--b-hud);
+          border: 1px solid rgba(154,161,170,0.9); border-radius: 2px; font: 500 15px var(--font-b); color: var(--b-ink); pointer-events: none; transition: opacity .3s; }
+  #rwho b { font: 600 17px var(--font-b); }
+  body.replay #rbar, body.replay:not(.num) #rwho { display: flex; } body.replay.num #rbar { bottom: var(--strip-h); } body.replay.num { --foot: calc(2 * var(--strip-h)); }
+  body.replay:not(.num) :is(#strip, #l2kite, #l2gs, .wstack), body.replay:not(.num):not(.drum) :is(.inset-frame, .gsbar), body.replay #keys-float button { display: none !important; }
+  body.replay.idle { cursor: none; } body.replay.idle :is(#rbar, #rwho) { opacity: 0; }
+  #rbar > div { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-left: 1px solid var(--b-strip-line); } #rbar > div:first-child { border-left: 0; }
+  #rbar button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+  #rbar button:hover .kc { background: #fff; } #rbar .vw { display: inline-block; min-width: 36px; }
+  #rbar .pp { width: 40px; height: 36px; justify-content: center; background: var(--b-ink); color: #fff; border-radius: 2px; } #rbar .pp:hover { background: #33383f; }
+  #rbar .tm { justify-content: flex-end; min-width: 104px; box-sizing: border-box; gap: 0; font: 600 20px var(--font-b); font-variant-numeric: tabular-nums; } #rbar .tm small { white-space: pre; font: 500 15px var(--font-b); color: var(--b-label); translate: 0 1px; }
+  #rbar .tl { flex: 1 1 0; min-width: 0; padding: 0 18px; cursor: pointer; touch-action: none; } #rbar .tl svg { display: block; width: 100%; height: 48px; overflow: visible; }
+  #rbar .tl text { font: 500 13px var(--font-b); fill: var(--b-label); } #rbar .tl text.red { font-weight: 600; fill: var(--b-red); } #rbar .done { fill: var(--b-ink); } #rbar .at { fill: var(--b-ink); stroke: #fff; }
+  #rbar .sp { gap: 4px; } #rbar .sp button { height: 28px; min-width: 34px; justify-content: center; padding: 0 5px; background: #fff; border: 1px solid var(--b-line-2); box-sizing: border-box; border-radius: 2px; color: var(--b-label-2); }
+  #rbar .sp button:hover { background: #e9ebee; } #rbar .sp button.on { border: 2px solid var(--b-ink); color: var(--b-ink); font-weight: 600; }
   /* the phase indicator: a ring whose gap turns clockwise on reel-out, anticlockwise on reel-in; + or − inside */
   #strip > .ro { padding: 0 8px; border-left: 1px solid var(--b-strip-line); }
   /* the meters (Reel speed, Tether force, Depower, Tether length): the label small above the meter, so the minimal
@@ -120,7 +139,7 @@
         font: 600 13px var(--font-b); line-height: 1; color: var(--b-ink); }
   .kc > span { display: contents; }
   /* the guided flight's lesson card (issue 18), where the key list opens; it steps aside for the list */
-  #tour { position: absolute; bottom: calc(var(--strip-h) + 14px); left: 50%; translate: -50% 0; width: 504px; box-sizing: border-box; padding: 11px 14px 12px;
+  #tour { position: absolute; bottom: calc(var(--foot) + 14px); left: 50%; translate: -50% 0; width: 504px; box-sizing: border-box; padding: 11px 14px 12px;
           background: rgba(246,247,248,0.9); border: 1px solid var(--b-field-line); border-radius: 2px; box-shadow: 0 2px 6px rgba(0,0,0,0.18);
           color: var(--b-ink); font: 500 16px/1.4 var(--font-b); }
   #tour.up { bottom: 42%; }
@@ -135,7 +154,7 @@
   #tour.wait .tf button:first-child .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }   /* the key to press, as on the cards */
   /* the key list (H): light like the bars (06 step 66), centred over the view above the strip, clear of the columns
      (game.js sets left, as for #centre; 06 consistency B4) */
-  #help { position: absolute; bottom: calc(var(--strip-h) + 10px); left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
+  #help { position: absolute; bottom: calc(var(--foot) + 10px); left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
           background: var(--b-hud); border: 1px solid var(--b-field-line); border-radius: 2px;
           color: var(--b-ink); font: 500 14px var(--font-b); line-height: 1.5; pointer-events: none; }
   #help b { font-weight: 600; }
@@ -150,7 +169,7 @@
   /* the logo above the strip's left end (06 step 62); hidden when it would meet the Help panel or a long kite column */
   #strip > #hud-logo { display: flex; align-items: center; padding: 0 12px; border-left: 1px solid var(--b-strip-line); }   /* a line after Time too */   /* the strip's right end (06 step 105) */
   #hud-logo svg { width: auto; height: 40px; }
-  #keys-float { position: absolute; right: 14px; bottom: calc(var(--strip-h) + 10px); display: flex; align-items: center; gap: 14px; pointer-events: none; }
+  #keys-float { position: absolute; right: 14px; bottom: calc(var(--foot) + 10px); display: flex; align-items: center; gap: 14px; pointer-events: none; }
   #keys-float button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
                        font: 600 15px var(--font-b); color: #fff; pointer-events: auto; }
   #keys-float button:is(:hover, .on) .kc { background: var(--b-strip); }
@@ -333,10 +352,11 @@
         transition: background-color 0.12s, color 0.12s; }
   /* hover: a slightly darker fill, the border unchanged; pressed (mouse down) and selected: ink with a magenta key cap */
   .mb:hover { background: #e9ebee; }
-  .mb.on, .mb:active { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
+  .mb:disabled { background: none; border-color: var(--b-line-2); color: var(--b-label); cursor: default; } .mb:disabled .kc { opacity: 0.5; }
+  .mb:is(.on, :active):not(:disabled) { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
   #m-rail .mb { height: 46px; font-size: 20px; }
   /* key caps in the windows: the one style (above); magenta on the primary button */
-  .win :is(.mb.on, .mb:active) .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }
+  .win .mb:is(.on, :active):not(:disabled) .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }
   /* the big window's page */
   /* the page: its full width from the start (no reflow while the window grows), shown by fading in once it has grown */
   #m-page { flex: none; width: calc(var(--mw) - var(--rw)); box-sizing: border-box; display: flex; flex-direction: column; padding: 54px 30px 20px;
@@ -415,9 +435,10 @@
         background: rgba(255,255,255,0.6); font: 500 15px var(--font-b); color: var(--b-label-2); }
   /* the flight log: one line per flight, only the list scrolls; under it the selected flight's numbers, in fields */
   .win [data-page="log"] .sub { margin-bottom: 10px; }
-  .lrow { display: grid; grid-template-columns: 102px 64px 68px 52px 1fr 40px 58px; column-gap: 6px; align-items: center; height: 31px; padding: 0 5px; box-sizing: border-box;
+  .lrow { display: grid; grid-template-columns: 9px 102px 62px 66px 50px 1fr 38px 56px; column-gap: 6px; align-items: center; height: 31px; padding: 0 5px; box-sizing: border-box;
           border: 1px solid transparent; border-bottom-color: var(--b-line-2); font: 600 15px var(--font-b); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .lrow > :nth-child(4), .lrow > :nth-child(6), .lrow > :nth-child(7) { text-align: right; } .lrow > :nth-child(5) { padding-left: 6px; }
+  .lrow > :is(:nth-child(5), :nth-child(7), :nth-child(8)) { text-align: right; } .lrow > :nth-child(6) { padding-left: 6px; }
+  .rt { display: block; width: 9px; height: 11px; } .sub .rt { display: inline-block; margin: 0 4px 0 6px; }   /* ▶: can be replayed */
   .lhead { height: 24px; border-bottom-color: var(--b-field-line); font: 500 14px var(--font-b); color: var(--b-label); }
   .llist { flex: 0 1 auto; min-height: 62px; max-height: 310px; overflow-y: auto; scrollbar-gutter: stable; margin-right: -12px; } .llist .lrow { cursor: pointer; }
   .llist .lrow.on { background: #fff; border-color: var(--b-field-line); border-radius: 2px; }
@@ -476,7 +497,7 @@
   .bars .opt-t { fill: var(--b-optimum); }
   .bars-note { margin-top: 4px; font: 500 14px var(--font-b); color: var(--b-label); }
   .cact { display: flex; gap: 8px; margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--b-line-2); }
-  .cact .mb { flex: 1; }
+  .cact .mb { flex: 1; white-space: nowrap; }
   #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* every scene cut's cross-fade (game.js sceneFade) */
   /* the Ready card before Fly (06 menus step 19). One window that changes size, as the title to Flight setup (step 85): the
      menu window is the card's box. A hand-over (06 consistency M1): as the window resizes to the card (0.3 s, --rdw /
@@ -536,7 +557,7 @@
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */
-  #side { position: absolute; top: 10px; right: 10px; bottom: calc(var(--strip-h) + 10px); width: 370px; box-sizing: border-box; padding: 10px 14px;
+  #side { position: absolute; top: 10px; right: 10px; bottom: calc(var(--foot) + 10px); width: 370px; box-sizing: border-box; padding: 10px 14px;
           background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
           font-family: var(--font-b); color: var(--b-ink); overflow: hidden auto; }
   #side .tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--b-line-2); }
@@ -657,6 +678,7 @@
 </style>
 </head>
 <body>
+<div id="rwho"></div><div id="rbar"></div>
 <div id="veil"><div class="ld"><div class="bar"><i></i></div></div></div>
 <script>{ const v = document.getElementById("veil"), bar = v.querySelector("i"); let at = 0, seen = 0;   // every page opens from dark (game.js liftVeil, 06 step 122)
   v.className = "on now load";
@@ -721,12 +743,12 @@
     </section>
     <section data-page="log">
       <h2>Flight log</h2>
-      <div class="sub">Your flights in this browser, newest first.<span class="lclear"></span></div>
-      <div class="lrow lhead"><span>Date</span><span>Kite</span><span>Pilot</span><span>Wind</span><span>Result</span><span>Time</span><span>Optimum</span></div>
+      <div class="sub"><span>Your flights in this browser, newest first.<svg class="rt" viewBox="0 0 9 11"><polygon points="0,0 9,5.5 0,11" fill="currentColor"/></svg>Can be replayed: the last 10.</span><span class="lclear"></span></div>
+      <div class="lrow lhead"><span></span><span>Date</span><span>Kite</span><span>Pilot</span><span>Wind</span><span>Result</span><span>Time</span><span>Optimum</span></div>
       <div class="llist"></div>
       <div class="lsel"><div class="sec">Selected flight</div><div class="lnum"></div></div>
       <p class="lnone">No flights yet. Your flights show up here.</p>
-      <div class="wact"><button class="mb on" data-go="setup">Flight setup <span class="kc"><span>S</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="credits">
       <h2>Credits</h2>
@@ -814,6 +836,7 @@
     "awesim/tutorial": "./tutorial.js",
     "awesim/flightlog": "./flightlog.js",
     "awesim/recorder": "./recorder.js",
+    "awesim/replay": "./replay.js",
     "awesim/layout": "./scenery/layout.js"
 } }
 </script>
