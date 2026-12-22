@@ -4,7 +4,10 @@
 //   const rover = buildRover({ kiteModel, logo });    logo: a canvas, white
 //   rover.group                      add it to the scene
 //   rover.place()                    stands it under the kite as the kite is now (at the start of a launch), and holds it
+//   rover.release(k)                 0: held, 1: the pins are out and the arms down, clear of the kite
+//   rover.leave(pole, fade)          after the launch, both 0 to 1: the pole pulls in, the rover fades out (at 1 it is gone)
 //   rover.update()                   once a frame: the ports stay on the kite's tube
+//   rover.shade                      the material of its shadow, if it has one: fades with it
 import * as THREE from "three";
 
 const INK = 0x2a2e33, DARK = 0x1d2024, GREY = 0x7f878e, STEEL = 0xb9bec4, MAGENTA = 0xc0399a, RUBBER = 0x1c1c1d, HUB = 0x9a9fa4, AMBER = 0xf2a21c, LAMP = 0xf4f4ee, RED = 0xc8241c;
@@ -12,6 +15,9 @@ const AHEAD = 10.75;                                   // [m] the chassis' centr
 const DECK = 0.79;                                     // [m] the chassis' top
 const WHEEL_R = 0.46;
 const PIN_OUT = 0.45;                                  // [m] from the tube to the arm's end
+const PIN_TRAVEL = 0.36;                               // [m]
+const PINS = 0.22;                                     // the pins are out at this share of the release; only then do the arms move
+const MAST_FALL = 1.05;                                // [rad] the centre arm falls back downwind
 const POLE_Z = 0.6, POLE_N = 4;                        // [m] the pole's height; its sections
 const Y = new THREE.Vector3(0, 1, 0), v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -45,7 +51,8 @@ export function buildRover({ kiteModel, logo }) {
   const kite = kiteModel.group, tube = kiteModel.tubes.geometry.attributes;
   const group = new THREE.Group(); group.visible = false;
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });   // its own, so nothing else fades with it
-  let ports = null, arms = null, pole = null;
+  const signs = [paint];
+  let ports = null, arms = null, pole = null, shade = null, shadeFull = 1;
 
   // where a pin meets the kite's tube, coming from outside along `out` (world) towards `at`: the tube's nearest corner to that line
   function touch(at, out) {
@@ -81,7 +88,7 @@ export function buildRover({ kiteModel, logo }) {
     body.rod(rel(cx + 1.4, -0.75, top), rel(cx + 1.4, -0.75, top + 0.14), 0.03, INK).rod(rel(cx + 1.4, -0.75, top + 0.14), rel(cx + 1.4, -0.75, top + 0.24), 0.05, AMBER);   // the beacon
     group.add(body.mesh());
     const map = new THREE.CanvasTexture(logo); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-    const sign = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+    const sign = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }); signs.push(sign);
     for (const s of [-1, 1]) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.86 * logo.height / logo.width), sign);
       m.position.set(cx, 1.005 * s, 0.63 - K.z); m.up.set(0, 0, 1); m.lookAt(v3(cx, 5 * s, 0.63 - K.z).add(K)); m.userData.flat = true; group.add(m);
@@ -97,7 +104,10 @@ export function buildRover({ kiteModel, logo }) {
       const hinge = (r) => [v3(-0.12, 0, 0), v3(0.12, 0, 0), r, INK], o = v3(0, 0, 0), g = grip.clone().sub(elbow);
       lower.add(maker(paint).rod(...hinge(0.11)).rod(o, upper.position, 0.055, GREY).mesh());
       upper.add(maker(paint).rod(...hinge(0.07)).rod(o, g, 0.045, GREY).rod(g.clone().addScaledVector(spot.out, 0.06), g.clone().addScaledVector(spot.out, -0.25), 0.075, INK).mesh());
-      arms.push({ s, lower, upper, pin: pin(upper, elbow.clone().add(K), spot) });
+      // down: the elbow on the grass, the upright folded outwards flat beside it
+      const { y, z } = upper.position, height = (a) => shoulder.z + K.z - Math.abs(y) * Math.sin(a) + z * Math.cos(a);
+      let drop = 0; while (drop < 0.6 && height(drop) > 0.08) drop += 0.002;
+      arms.push({ s, lower, upper, drop, fold: 1.44 - drop, pin: pin(upper, elbow.clone().add(K), spot) });
     }
     {                                                  // a mast behind the canopy, bent over the leading edge
       const spot = touch(w(le[n >> 1]).add(w(le[(n >> 1) - 1])).multiplyScalar(0.5), v3(0.75, 0, 0.66).normalize()); spots.push(spot);
@@ -133,11 +143,28 @@ export function buildRover({ kiteModel, logo }) {
     pole.platform.position.x = pole.from - pole.piece - (POLE_N - 1) * pole.piece * (1 - k);
   }
 
+  function release(k) {
+    if (!arms) return;
+    const out = THREE.MathUtils.smoothstep(k, 0, PINS), t = THREE.MathUtils.clamp((k - PINS) / (1 - PINS), 0, 1), fall = t * t * (2.2 - 1.2 * t);   // the arms start slowly and swing down
+    for (const { s, lower, upper, drop, fold, pin } of arms) {
+      pin.mesh.position.copy(pin.out).multiplyScalar(PIN_TRAVEL * out);
+      if (s) { lower.rotation.x = -s * drop * fall; upper.rotation.x = -s * fold * fall; } else lower.rotation.y = MAST_FALL * fall;
+    }
+  }
+  function leave(k, fade) {
+    if (!arms) return;
+    setPole(THREE.MathUtils.smoothstep(k, 0, 1));
+    group.visible = fade < 1;
+    for (const m of signs) { m.opacity = 1 - fade; const t = m !== paint || fade > 0; if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; } }
+    if (shade) shade.opacity = shadeFull * (1 - fade);
+  }
+
   const n = v3();
   return {
-    group,
+    group, release, leave,
+    set shade(m) { shade = m; shadeFull = m.opacity; },
     get built() { return arms !== null; },
-    place() { if (!arms) build(); setPole(0); group.visible = true; },
+    place() { if (!arms) build(); release(0); leave(0, 0); },
     update() {
       for (const { m, corner } of ports ?? []) { n.fromBufferAttribute(tube.normal, corner).normalize(); m.position.fromBufferAttribute(tube.position, corner); m.quaternion.setFromUnitVectors(Y, n); }
     },

@@ -573,13 +573,15 @@ export function buildScenery({ scene, renderer, camera }) {
   const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0c1408, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   const flat = new THREE.Matrix4().set(1, 0, -sunDir.x / sunDir.z, 0, 0, 1, -sunDir.y / sunDir.z, 0, 0, 0, 0, 0.04, 0, 0, 0, 1), shades = [];
-  function shadowOf(object) {
+  function shadowOf(object) {                            // returns the shadow's material
+    const shade = shadeMat.clone();
     const seen = new Set();                              // two meshes on one geometry (the canopy's sides) throw one shadow; thin lines, knots and stickers (userData.flat) none
     object.traverse((of) => {
       if (!of.isMesh || of.isInstancedMesh || of.userData.flat || seen.has(of.geometry)) return;
       seen.add(of.geometry);
-      const m = new THREE.Mesh(of.geometry, shadeMat); m.matrixAutoUpdate = false; m.frustumCulled = false; add(m); shades.push({ m, of, object });
+      const m = new THREE.Mesh(of.geometry, shade); m.matrixAutoUpdate = false; m.frustumCulled = false; add(m); shades.push({ m, of, object });
     });
+    return shade;
   }
 
   const grassAt = new THREE.Vector3(...GRASS_AT, 0);

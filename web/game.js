@@ -387,17 +387,29 @@ const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 scenery.shadowOf(PLANE ? plane : kite);
 // the launch rover (rover.js, issue 21): holds the soft kite before a ground launch, so in free flight only
 const rover = PLANE ? null : buildRover({ kiteModel, logo: await logoCanvas("#ffffff") });
+const RELEASE_BY = 0.3, RELEASE_MIN = 0.6;             // [s] the arms are down this long before the count is over; and take at least this long
+const POLE_IN = 1.6, ROVER_FADE = 3;                   // [s] after the launch
+let roverK = 0, roverUp = null, roverDone = null;      // the release, 0 to 1; [s] when the KCU was clear of its platform, when the launch was over
 let roverNew = false;                                  // a flight has just been set up: the rover isn't placed yet
 if (rover) scene.add(rover.group);
-function updateRover(o) {
+function updateRover(o, dt) {
   if (!rover) return;
   if (roverNew) {
     const first = !rover.built;
-    roverNew = false;
+    roverNew = false; roverK = 0; roverUp = roverDone = null;
     if (!inMenu && o.launching) rover.place(); else rover.group.visible = false;
-    if (first && rover.built) { outOfDrumView(rover.group); scenery.shadowOf(rover.group); }
+    if (first && rover.built) { outOfDrumView(rover.group); rover.shade = scenery.shadowOf(rover.group); }
   }
-  if (!o.launching) rover.group.visible = false;
+  if (rover.group.visible) {
+    // the release runs over the 3, 2, 1 of a flight that hasn't started; the kite only moves once it is over
+    const left = (countEnd - performance.now()) / 1000, to = sim.t > 0.02 ? 1 : counting() ? THREE.MathUtils.clamp((COUNT - left) / (COUNT - RELEASE_BY), 0, 1) : 0;
+    roverK += THREE.MathUtils.clamp(to - roverK, -dt / RELEASE_MIN, dt / RELEASE_MIN);
+    rover.release(roverK);
+    // then, in flight time (a pause holds it), the pole pulls in and the rover fades out
+    if (roverUp === null && sim.pos[2] > 4) roverUp = o.t;
+    if (roverDone === null && !o.launching) roverDone = o.t;
+    rover.leave(roverUp === null ? 0 : Math.min(1, (o.t - roverUp) / POLE_IN), roverDone === null ? 0 : THREE.MathUtils.clamp((o.t - roverDone - 1) / ROVER_FADE, 0, 1));
+  }
   rover.update();
 }
 
@@ -1926,7 +1938,7 @@ function frame(now) {
   if (PLANE) { plane.position.copy(p); plane.quaternion.set(o.q[1], o.q[2], o.q[3], o.q[0]); updatePlane(o); }
   else kiteModel.setShape(sim.up, sim.us);
 
-  updateRover(o);
+  updateRover(o, elapsed);
 
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;
