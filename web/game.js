@@ -2182,7 +2182,7 @@ function setTab(t) {
   sideEl.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   sideEl.querySelectorAll("section").forEach((sec) => { sec.style.display = sec.dataset.tab === t ? "" : "none"; });
 }
-sideEl.querySelectorAll(".tabs button").forEach((b) => {
+sideEl.querySelectorAll(".tabs [data-tab]").forEach((b) => {   // (not the ✕, which is no tab)
   b.tabIndex = -1;
   b.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
   b.addEventListener("click", () => setTab(b.dataset.tab));
