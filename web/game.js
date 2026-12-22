@@ -120,13 +120,16 @@ function setQuality(q) {
 let sceneryIn = false, ready = false;                  // its images are in (or took too long: play on plain colours); all is prepared
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function prepare() {
+  const { images } = scenery; let got = 0;             // (loading: the bar on the veil, index.html)
+  loading(0.45); for (const i of images) i.then(() => loading(0.45 + 0.2 * ++got / images.length), () => {});
   await Promise.race([scenery.ready, pause(20000)]).catch((e) => console.error("scenery:", e));
   sceneryIn = true;
   try {
     renderer.compile(scene, camera);
     await pause(0); buildCards(); cards.r.compile(cards.sc, cards.cam);
     const programs = [...renderer.info.programs, ...cards.r.info.programs], t0 = performance.now();
-    while (performance.now() - t0 < 20000 && !programs.every((p) => p.isReady())) await pause(20);
+    for (let n = 0; n < programs.length && performance.now() - t0 < 20000; await pause(20)) { n = programs.filter((p) => p.isReady()).length; loading(0.65 + 0.3 * n / programs.length); }
+    loading(1);
     // one picture with everything in it: hands the shapes and the last images to the graphics card
     const hidden = [], culled = [];
     scene.traverse((o) => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
@@ -1299,7 +1302,7 @@ function reloadPicked(into = "count") {
   q.set("flight", flightParam());                       // the form, over the reload
   if (pickedKite === "v3") q.delete("kite"); else q.set("kite", pickedKite);
   q.set("menu", into);
-  veilEl.classList.add("on");                          // dark first, then the reload
+  veilEl.classList.remove("load"); veilEl.classList.add("on");   // dark first, then the reload
   setTimeout(() => { location.search = q.toString(); }, motionOff ? 0 : VEIL + 60);   // (fully dark first)
 }
 function selectMode(m) {

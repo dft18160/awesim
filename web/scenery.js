@@ -594,7 +594,7 @@ export function buildScenery({ scene, renderer, camera }) {
     birds,
     shadowOf,
     setQuality(q) { high = q === "high"; if (high && !grass.children.length) plantGrass(); },
-    ready: Promise.all(waiting),
+    images: waiting, ready: Promise.all(waiting),
     sunDir,
     beforeRender(dt, wind) {
       if (dt > 0) for (const m of moving) m(dt, wind);
