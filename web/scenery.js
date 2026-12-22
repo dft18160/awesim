@@ -126,9 +126,13 @@ function siteTexture(toField, sunDir, aniso) {
 export function buildScenery({ scene, renderer, camera }) {
   const rnd = randomFrom(5), aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
   const world = new THREE.Group(); scene.add(world);
-  const loader = new THREE.TextureLoader(), waiting = [];
+  const waiting = [];
+  // a picture unpacked outside the page's own thread, so the page doesn't freeze on it (an old browser: the plain way).
+  // It comes upside down, as the graphics card wants it: turning a bitmap over while handing it to the card isn't possible
+  const picture = (url) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none" }).loadAsync(url)
+    .then((b) => { const t = new THREE.Texture(b); t.flipY = false; t.needsUpdate = true; return t; }).catch(() => new THREE.TextureLoader().loadAsync(url));
   // a texture that is still loading; use(texture) puts it in place
-  const load = (name, use) => waiting.push(loader.loadAsync(asset(name)).then((t) => { use(t); renderer.initTexture(t); }));
+  const load = (name, use) => waiting.push(picture(asset(name)).then((t) => { use(t); renderer.initTexture(t); }));
   const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
   // things on their own layer, so the drum view leaves them out
   const add = (o) => { o.traverse((c) => c.layers.set(SCENERY_LAYER)); world.add(o); return o; };

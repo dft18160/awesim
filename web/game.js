@@ -113,8 +113,29 @@ function setQuality(q) {
   quality = q; scenery.setQuality(q);
   try { localStorage.setItem(QUALITY_KEY, q); } catch (e) { /* storage off */ }
 }
-let sceneryIn = false;                                 // its images are in (or it took too long: play on plain colours meanwhile)
-Promise.race([scenery.ready, new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error("scenery:", e)).then(() => { sceneryIn = true; });
+// Everything the game will show is prepared once, before the first frame, under the veil. Shaders (the small programs that
+// draw each material) are made by the browser's own threads if they are all asked for together and not used before they are
+// done; asked for one by one, as things first show, each freezes the page. The sky lights every material and so is in every
+// shader: the images come first, or all of them would be made twice.
+let sceneryIn = false, ready = false;                  // its images are in (or took too long: play on plain colours); all is prepared
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function prepare() {
+  await Promise.race([scenery.ready, pause(20000)]).catch((e) => console.error("scenery:", e));
+  sceneryIn = true;
+  try {
+    renderer.compile(scene, camera);
+    await pause(0); buildCards(); cards.r.compile(cards.sc, cards.cam);
+    const programs = [...renderer.info.programs, ...cards.r.info.programs], t0 = performance.now();
+    while (performance.now() - t0 < 20000 && !programs.every((p) => p.isReady())) await pause(20);
+    // one picture with everything in it: hands the shapes and the last images to the graphics card
+    const hidden = [], culled = [];
+    scene.traverse((o) => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    renderer.shadowMap.needsUpdate = true;
+    try { renderer.render(scene, camera); } finally { for (const o of hidden) o.visible = false; for (const o of culled) o.frustumCulled = true; }
+    await pause(0); warmCards();
+  } catch (e) { console.error("prepare:", e); }        // (then things are prepared as they first show)
+  ready = true;
+}
 const litMat = (o) => new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, ...o });
 
 // the word mark in one flat colour, from the page's own drawing: a canvas for textures, filled as soon as the drawing is decoded
@@ -1206,6 +1227,11 @@ function buildCards() {
   }
   cards = { r, sc, cam, models };
 }
+function warmCards() {                                 // each kite drawn once, before the page is seen
+  const { r, sc, cam, models } = cards;
+  r.setSize(240, 160, false); cam.position.set(8, 0, 4); cam.lookAt(0, 0, 0);
+  for (const k in models) { for (const j in models) models[j].holder.visible = j === k; r.render(sc, cam); }
+}
 function drawKiteCards(dt) {
   if (!cards) buildCards();
   const { r, sc, cam, models } = cards;
@@ -1261,8 +1287,8 @@ function showMenuSettings() {
 // the veil over a kite change's reload (06 step 121, index.html #veil): dark before the reload, lifted once the new page has drawn
 const veilEl = document.getElementById("veil"), VEIL = 350;   // [ms] its fade, as the CSS
 function liftVeil(then = null, n = 0) {
-  // eight frames after the scene's first: the first ones are slow (shaders compiled), and would stutter the fade
-  const up = sceneDrawn && sceneryIn;                  // (the scenery's images too)
+  // eight frames after the scene's first: the first ones are slow, and would stutter the fade
+  const up = sceneDrawn;                               // (not before all is prepared)
   if (!up || n < 8) { requestAnimationFrame(() => liftVeil(then, up ? n + 1 : 0)); return; }
   veilEl.classList.remove("now"); void veilEl.offsetWidth; veilEl.classList.remove("on");
   if (then) then();
@@ -2067,6 +2093,7 @@ function renderInset() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!ready) { last = now; return; }
   updateSceneFade(now); showLanding();
   if (sideMoving) sizeView();                           // the sidebar slides: the view follows it
   const elapsed = Math.min((now - last) / 1000, 0.1); last = now;
@@ -3364,3 +3391,4 @@ function updateHud(o) {
 }
 
 requestAnimationFrame(frame);
+prepare();
