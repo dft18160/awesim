@@ -8,6 +8,7 @@ import { applyView, flyIn, pilotView, chaseView, sideView, topView, orbitView } 
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
+import { buildRover } from "awesim/rover";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -384,6 +385,21 @@ function updatePlane(o) {
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 // the aileron as the aircraft gives it: in degrees, or normalised (MegAWES, +-1)
 scenery.shadowOf(PLANE ? plane : kite);
+// the launch rover (rover.js, issue 21): holds the soft kite before a ground launch, so in free flight only
+const rover = PLANE ? null : buildRover({ kiteModel, logo: await logoCanvas("#ffffff") });
+let roverNew = false;                                  // a flight has just been set up: the rover isn't placed yet
+if (rover) scene.add(rover.group);
+function updateRover(o) {
+  if (!rover) return;
+  if (roverNew) {
+    const first = !rover.built;
+    roverNew = false;
+    if (!inMenu && o.launching) rover.place(); else rover.group.visible = false;
+    if (first && rover.built) { outOfDrumView(rover.group); scenery.shadowOf(rover.group); }
+  }
+  if (!o.launching) rover.group.visible = false;
+  rover.update();
+}
 
 // ---------------- simulation ----------------
 // kite model: the rigid-body 6-DOF kite by default (needs KITE_DATA.coeffs6dof);
@@ -1297,7 +1313,7 @@ function startOpts(wind, m = mode) {
 function startSim(wind, m = mode) {             // m: the pilot (the menu's camera loop flies the autopilot)
   sim.cmd.vWinch = 0;
   sim.reset(startOpts(wind, m));
-  ghostPhase = null;
+  ghostPhase = null; roverNew = true;
   // the autopilot flies the ghost's cycle at this wind
   autopilot = m === "auto" && GHOSTS.length ? new globalThis.KiteAutopilot.V3Autopilot(sim, GHOSTS[ghostWindIndex(wind)]) : null;
 }
@@ -1909,6 +1925,8 @@ function frame(now) {
   kite.position.copy(p);
   if (PLANE) { plane.position.copy(p); plane.quaternion.set(o.q[1], o.q[2], o.q[3], o.q[0]); updatePlane(o); }
   else kiteModel.setShape(sim.up, sim.us);
+
+  updateRover(o);
 
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;
