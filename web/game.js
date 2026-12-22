@@ -979,7 +979,7 @@ function setLayer(n) {
   infoLayer = n;
   layoutView();                                        // layer 2 opens the sidebar
 }
-const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, refValid: 0, refOpen: 0, refT0: null, breakWhat: "", breakDetail: "",
+const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, breakWhat: "", breakDetail: "",
   cycles: [], strikeLog: [], zMax: 0 };
 const results = document.getElementById("results"), pauseEl = document.getElementById("pause"), leaveEl = document.getElementById("leave");
 // the pause and stop cards' buttons: no focus (Space and Enter would press them), the same as their keys
@@ -1029,7 +1029,7 @@ function postEvent(side, m, seconds) {
 }
 function hideResults() { setShown(results, false); }
 function resetRun() {
-  Object.assign(run, { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, refValid: 0, refOpen: 0, refT0: null, breakWhat: "", breakDetail: "",
+  Object.assign(run, { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, breakWhat: "", breakDetail: "",
   cycles: [], strikeLog: [], zMax: 0 });
   hideResults();
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // a new run starts with no bars
@@ -1068,16 +1068,11 @@ function updateRun(o, dtSim) {
     run.cycles.push({ power: c.power, valid: c.valid, why: c.why, E: c.energy, eOut: c.reelInCost < 1 ? c.energy / (1 - c.reelInCost) : 0 });
     // the rest (energy, time, stroke, reel-in cost) is in the sidebar's Cycle tab
     const Po = optPower();
-    if (c.valid) run.refValid += run.refOpen;          // the optimum's reference counts with the cycle (or drops out)
     if (c.valid)
       postCentre(cycleMsg(run.cycles.length, [["Last", ...powerIn(c.power)], ["Best", ...powerIn(cy.bestPower)],
         ...(Po ? [["Optimum", (100 * c.power / Po).toFixed(0), "%"]] : [])]));
     else postCentre(notCountedMsg(c.why));
   }
-  // the optimum's reference energy for the open cycle: it grows at the optimum's
-  // own reel-out or reel-in power, by the cycle's phase (see optPhasePower)
-  if (cy.open && cy.tStart !== run.refT0) { run.refOpen = 0; run.refT0 = cy.tStart; }   // a new cycle opened
-  if (cy.open) run.refOpen += optPhasePower(cy.phase) * dtSim;
   run.zMax = Math.max(run.zMax, o.height);
   if (run.strikes >= STRIKES_MAX) endRun("strikeout");
   else if (o.crashed && o.landing) endRun(o.breakCause === "max length" ? "ranout" : "broke");
@@ -1101,15 +1096,19 @@ function causeWords(r) {
     : r.includes("reversed") ? "Canopy load reversed" : r.includes("front collapse") ? "Front collapse" : r;
 }
 const signedTxt = (x, d = 0) => (x < 0 ? "−" : "") + Math.abs(x).toFixed(d);
-// the run's optimum %: counted energy over the optimum's reference energy for the same cycles (as the strip)
 // the run's net energy [J], as the strip shows it: the counted cycles plus the open one (06 consistency W2)
 function netEnergy(o) { const cy = o.cycle; return cy.energyValid + (cy.open ? o.energy - cy.eStart : 0); }
-function runOptPct() { return !PLANE && run.refValid > 0 ? 100 * sim.cycle.energyValid / run.refValid : null; }
+// the run's score: the mean power of its counted cycles, % of the optimum's cycle power at the set wind (issue 13; the strip,
+// the stop cards and Run complete all show this one). null for the aircraft, without an optimum at this wind, or before the first counted cycle
+function runOptPct() {
+  const cy = sim.cycle, Po = optPower();
+  return !PLANE && Po && cy.validTime > 0 ? 100 * (cy.energyValid / cy.validTime) / Po : null;
+}
 // the run so far: net energy (as the strip), cycles counted, optimum (or, short, energy and cycles)
 function runColumn(short = false) {
   const cy = sim.cycle, pct = runOptPct();
   return fcol("Run", [fld("Net energy", ...energyIn(netEnergy(sim.out) / 3600, signedTxt)), fld("Cycles counted", cy.count),
-    !short && pct !== null && fld("Optimum", pct.toFixed(0), "%")]);
+    !short && pct !== null && fld("Optimum", signed(pct, 0), "%")]);
 }
 // endRun(kind): "strikeout", "broke", "ranout", "crash" or "time"
 function endRun(kind) {
@@ -1153,24 +1152,25 @@ function endRun(kind) {
 }
 // Run complete: the score against the best run here and the optimum; the power of each cycle
 function runComplete() {
-  const cy = sim.cycle, score = cy.energyValid / 3600, meanP = cy.validTime > 0 ? cy.energyValid / cy.validTime : 0;
+  const cy = sim.cycle, meanP = cy.validTime > 0 ? cy.energyValid / cy.validTime : 0;   // the best run is by mean power, as the Optimum %
   const pct = runOptPct(), Po = optPower();
   // the best run at this kite, pilot, wind and run length (the V3's keys as before, the aircraft's with their name)
-  const key = `awesim-best-${mode}-${sim.cmd.windRef}-${runLength}${PLANE ? `-${KITE}` : ""}`;
+  // ("best2": the runs saved under "best" were scored by energy, with an Optimum % that could be too high)
+  const key = `awesim-best2-${mode}-${sim.cmd.windRef}-${runLength}${PLANE ? `-${KITE}` : ""}`;
   let best = null;
   try { best = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { best = null; }
-  const record = score > 0 && (best === null || score > best.score);
+  const record = meanP > 0 && (best === null || meanP > best.meanP);
   const bestPct = Math.max(best?.bestPct ?? -Infinity, pct ?? -Infinity);
-  const saved = record ? { score, cycles: cy.count, bestPower: cy.bestPower, pct, bestPct, date: new Date().toISOString() }
+  const saved = record ? { meanP, cycles: cy.count, bestPower: cy.bestPower, pct, bestPct, date: new Date().toISOString() }
     : best ? { ...best, bestPct } : null;
   if (saved) { try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) { /* storage off */ } }
   // pumping efficiency of the counted cycles: their net energy over their reel-out energy
   const counted = run.cycles.filter((c) => c.valid), eOut = counted.reduce((a, c) => a + c.eOut, 0);
   const etaP = eOut > 0 ? 100 * counted.reduce((a, c) => a + c.E, 0) / eOut : null;   // (counted cycles gain, so it is above 0)
   // (06 step 67) three columns of label and box, row for row, then the plot across the card. "New best" beside the box it marks
-  const bestRun = saved ? energyIn(saved.score, signedTxt) : ["–", "Wh"];
+  const bestRun = saved ? powerIn(saved.meanP, signedTxt) : ["–", "kW"];
   const cols = [
-    fcol("This run", [fld("Energy", ...energyIn(score, signedTxt)), fld("Mean power", ...powerIn(meanP, signedTxt)), pct !== null && fld("Optimum", pct.toFixed(0), "%")]),
+    fcol("This run", [fld("Mean power", ...powerIn(meanP, signedTxt)), pct !== null && fld("Optimum", signed(pct, 0), "%"), fld("Energy", ...energyIn(cy.energyValid / 3600, signedTxt))]),
     fcol("Cycles", [fld("Counted", counted.length), fld("Best cycle", ...powerIn(cy.bestPower, signedTxt)), fld("Pumping efficiency", etaP !== null ? etaP.toFixed(0) : "–", "%")]),
     fcol("Reference", [record ? `<span class="lab">Best run</span><span class="fvw">${fvBox(...bestRun)}<span class="newtag">New best</span></span>`
                               : fld("Best run", ...bestRun),
@@ -1212,19 +1212,6 @@ function cyclesTime(cy) { return cy.validTime || 0; }
 const WIND_HREF = DATA.wind ? DATA.wind.height_ref : 10;
 function optPower() { return sim.optimum ? sim.optimum.power(sim.cmd.windRef) : null; }
 function pctOpt(P) { const Po = optPower(); return Po ? ` (${(100 * P / Po).toFixed(0)} % of optimum)` : ""; }
-// The optimum's power in one phase [W]: reel-out tension x speed, or reel-in
-// tension x speed (negative), at the wind. Both scaled by one factor so that
-// over the optimum's own cycle (its reel-out, then reel-in durations) the mean
-// is its cycle power (the phase means and the table's power differ by ~6 %).
-// 0 when there is no optimum at this wind.
-function optPhasePower(phase) {
-  const O = sim.optimum, w = sim.cmd.windRef, P = optPower();
-  if (!O || !P) return 0;
-  const Pout = O.at("reel_out_tension", w) * O.at("reel_out_speed", w), Pin = O.at("reel_in_tension", w) * O.at("reel_in_speed", w);
-  const tOut = O.at("reel_out_duration", w), tIn = O.at("reel_in_duration", w);
-  const scale = P * (tOut + tIn) / (Pout * tOut + Pin * tIn);
-  return scale * (phase === "out" ? Pout : Pin);
-}
 function fmtTime(sec) { sec = Math.max(0, Math.ceil(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; }
 
 // ---------------- entry screen ----------------
@@ -2528,20 +2515,15 @@ function updateStrip(o) {
   updateTension(o);
   updateLength(o);
   updateStrikes();
-  // Live, every frame: the counted cycles plus the open one so far (a cycle that
-  // ends not counted drops out again). Optimum: that energy over the optimum's
-  // reference energy, which grows at the optimum's own phase powers over the same
-  // cycles (updateRun), so it does not spike in reel-out.
-  const cy = o.cycle, E = netEnergy(o);   // [J]
-  const ref = run.refValid + (cy.open ? run.refOpen : 0), Po = optPower();
+  // Net energy: live, the counted cycles plus the open one so far (a cycle that ends not counted drops out again).
+  // Optimum: the run's score (runOptPct), so "–" before the first counted cycle and a new number only when a cycle counts
+  // (a live mean power would say nothing: about 200 % in the first reel-out).
+  const pct = runOptPct();
   roOpt.show(!PLANE);                                    // the aircraft have no optimum
-  // "–" before the first cycle, without an optimum at this wind, or while the
-  // reference is still small (under 5 s of the optimum's mean power; an early
-  // reel-in can take it near zero)
-  roOpt.set(Po && ref > 5 * Po ? signed(100 * E / ref, 0) : "–");
+  roOpt.set(pct !== null ? signed(pct, 0) : "–");
   const timed = runLength > 0;                           // free flight: no clock; the energy shows (06 step 98), as the Optimum does
   roTime.show(timed);
-  roEnergy.set(...energyIn(E / 3600));
+  roEnergy.set(...energyIn(netEnergy(o) / 3600));
   if (timed) roTime.set(fmtTime(runLength - o.t));
 }
 // a number with a real minus sign and no "−0"
