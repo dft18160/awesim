@@ -1,7 +1,8 @@
 // The flight log (issue 19): the flights that ended, kept in this browser (localStorage), newest first.
 //
 //   flights()          the saved flights
-//   addFlight(f)       puts one on top; the oldest go once there are more than KEEP
+//   addFlight(f, makeRoom)   puts one on top; the oldest go once there are more than KEEP. makeRoom(): called when the
+//                      storage is full, before any line goes; true if it freed something
 //   clearFlights()     removes them all
 //   flightDate(ms)     "Today 16:42", "Yesterday 21:08", "19 Dec 18:14"
 //   a flight: { at [ms], kite, pilot, wind [m/s], result, time [s], optimum [%] or null, energy [J], power [W], best [W], cycles, highest [m], force [N] }
@@ -15,10 +16,10 @@ export function flights() {
     return log?.v === VERSION && Array.isArray(log.flights) ? log.flights : [];
   } catch (e) { return []; }                           // storage off, or not ours
 }
-export function addFlight(f) {
+export function addFlight(f, makeRoom = () => false) {
   const list = [f, ...flights()].slice(0, KEEP);       // read again each time: another tab may have added one
-  // storage full: the oldest half goes, until it fits
-  for (let n = list.length; n >= 1; n = Math.floor(n / 2)) {
+  // storage full: other things first, then the oldest half goes, until it fits
+  for (let n = list.length; n >= 1; n = makeRoom() ? n : Math.floor(n / 2)) {
     try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, flights: list.slice(0, n) })); unsaved = null; return; } catch (e) { /* full, or off */ }
   }
   unsaved = list;

@@ -11,6 +11,7 @@ import { buildKcuCam } from "awesim/kcucam";
 import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
 import { flights, addFlight, clearFlights, flightDate } from "awesim/flightlog";
+import { buildRecorder, saveRecording, dropOldest, clearRecordings } from "awesim/recorder";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -949,6 +950,7 @@ function endRun(kind) {
 <div class="cact">${cardKey("R", again)}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
   fillLogos();
   setShown(results, true);
+  flown = recordingNow(title);
   logFlight(title, kind === "time");
 }
 // ---- the flight log (issue 19; flightlog.js): every run that ends, with its stop card's title and numbers, and a run left
@@ -959,9 +961,13 @@ function logFlight(result, complete = false) {
   run.logged = true;
   const cy = sim.cycle, round = (x, d = 0) => x === null ? null : +x.toFixed(d);
   // (the energy as the card shows it: Run complete has the counted cycles, the others everything flown)
-  addFlight({ at: Date.now(), kite: KITE, pilot: mode, wind: sim.cmd.windRef, result, time: round(sim.t, 1), optimum: round(runOptPct(), 1), energy: round(complete ? cy.energyValid : netEnergy(sim.out)),
-    power: round(cy.validTime > 0 ? cy.energyValid / cy.validTime : 0), best: round(cy.bestPower), cycles: cy.count, highest: round(run.zMax), force: round(run.peakT) });
+  const at = Date.now();
+  addFlight({ at, kite: KITE, pilot: mode, wind: sim.cmd.windRef, result, time: round(sim.t, 1), optimum: round(runOptPct(), 1), energy: round(complete ? cy.energyValid : netEnergy(sim.out)),
+    power: round(cy.validTime > 0 ? cy.energyValid / cy.validTime : 0), best: round(cy.bestPower), cycles: cy.count, highest: round(run.zMax), force: round(run.peakT) }, dropOldest);
+  const rec = flown ?? recordingNow(result);
+  if (rec) saveRecording(at, { ...rec, at });
 }
+const recordingNow = (result) => recorder.finish(sim, { at: Date.now(), pilot: mode, run: runLength, wind: sim.cmd.windRef, result, strikes: run.strikeLog.map((s) => ({ ...s })), breakWhat: run.breakWhat });
 const logLeft = () => { if (!run.over && !inMenu && sim.t > LOG_LEFT) logFlight("Stopped"); };
 window.addEventListener("pagehide", logLeft);
 // Run complete: the score against the best run here and the optimum; the power of each cycle
@@ -1374,10 +1380,13 @@ function startSim(wind, m = mode) {             // m: the pilot (the menu's came
   sim.cmd.vWinch = 0;
   sim.reset(startOpts(wind, m));
   ghostPhase = null; roverNew = true;
+  recorder.start(); flown = null;
   // the autopilot flies the ghost's cycle at this wind
   autopilot = m === "auto" && GHOSTS.length ? new globalThis.KiteAutopilot.V3Autopilot(sim, GHOSTS[ghostWindIndex(wind)]) : null;
 }
 let autopilot = null;
+const recorder = buildRecorder({ kite: KITE, lengthMax: DATA.tether.length_max, forceMax: DATA.tether.force_max });   // every flight, to replay and to plot (recorder.js)
+let flown = null;                                      // the recording of the flight that ended
 function startGame(m, wind, fromMenu) {
   sceneFade();                                         // the menu's flight fades into the run
   mode = m; tour = null;
@@ -1631,7 +1640,7 @@ function askClear(ask) {
 }
 clearEl.addEventListener("click", (e) => {
   const c = e.target.closest("[data-clear]")?.dataset.clear;
-  if (c === "yes") { clearFlights(); logged = []; selectFlight(0); }
+  if (c === "yes") { clearFlights(); clearRecordings(); logged = []; selectFlight(0); }
   else if (c) askClear(c === "ask");
 });
 menu.querySelector(".llist").addEventListener("click", (e) => { const r = e.target.closest(".lrow"); if (r) selectFlight([...r.parentElement.children].indexOf(r)); });
@@ -2110,6 +2119,7 @@ function frame(now) {
       // while ←/→ are held, only its steering is replaced by the pilot's
       if (autopilot) { autopilot.update(); if (apOverride && !inMenu) sim.cmd.us = apSteer; }
       sim.step(DT); acc -= DT; stepped += DT;
+      if (!inMenu) recorder.step(sim);
     }
   }
   if (inMenu && menuFly && (sim.out.crashed || sim.broken !== null)) { sceneFade(); startMenuFlight(); }   // the menu's flight starts again
