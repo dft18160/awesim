@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildScenery } from "awesim/scenery";
+import { buildStation } from "awesim/station";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -110,158 +111,22 @@ let sceneryIn = false;                                 // its images are in (or 
 Promise.race([scenery.ready, new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error("scenery:", e)).then(() => { sceneryIn = true; });
 const litMat = (o) => new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, ...o });
 
-// ground station, after Kitepower's GS2: base frame and tarp housing, open on the kite side (+x).
-// One group, so it can swivel. Sizes are estimates.
-const GS_LEN = 6.0, GS_WID = 2.6, BASE_H = 0.3;              // base frame [m]: along the drum axis (y), across (x), height
-const HOUSE_LEN = 4.6, HOUSE_WID = 2.4, HOUSE_H = 2.2;       // tarp housing [m]
-const HOUSE_WALL_H = 1.4, HOUSE_CHAMF = 0.9, HOUSE_OPEN = 2.6;   // kite-side wall height, slope depth, window length [m]
-const TETHER_COLOR = 0x33383d;                                // flying tether, drum piece and wound turns
-const TARP_COLOR = 0x1f4fbf, TARP_EDGE = 0x0d2458;           // tarp blue
-const TARP_OPACITY = 0.3;                                    // lower = drum easier to see
-const DRUM_R = 0.5, DRUM_LEN = 1.8;                          // drum [m]
-const groundStation = new THREE.Group(); scene.add(groundStation);
-const gsBase = new THREE.Mesh(new THREE.BoxGeometry(GS_WID, GS_LEN, BASE_H), litMat({ color: 0x234a9a }));
-gsBase.position.z = BASE_H / 2; groundStation.add(gsBase);
-const tarpMat = litMat({ color: TARP_COLOR, transparent: true, opacity: TARP_OPACITY, side: THREE.DoubleSide, depthWrite: false });
-const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
-{
-  const z0 = BASE_H, T = 0.04, L2 = HOUSE_LEN / 2, O2 = HOUSE_OPEN / 2;
-  // cross-section (x, z): full-height upwind wall, sloped kite side
-  const xs = [[-HOUSE_WID / 2, 0], [HOUSE_WID / 2, 0], [HOUSE_WID / 2, HOUSE_WALL_H], [HOUSE_WID / 2 - HOUSE_CHAMF, HOUSE_H], [-HOUSE_WID / 2, HOUSE_H]];
-  const P = (c, y) => new THREE.Vector3(c[0], y, z0 + c[1]);
-  const edge = (a, b) => groundStation.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), tarpEdgeMat));
-  const strip = (a, b, y0, y1) => {                          // tarp panel between two corners
-    const w = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, T), tarpMat);
-    m.position.set((a[0] + b[0]) / 2, (y0 + y1) / 2, z0 + (a[1] + b[1]) / 2);
-    m.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
-    groundStation.add(m);
-  };
-  const endShape = new THREE.Shape(xs.map(([x, z]) => new THREE.Vector2(x, z)));
-  for (const y of [-L2, L2]) {                               // end panels
-    const e = new THREE.Mesh(new THREE.ShapeGeometry(endShape), tarpMat);
-    e.rotation.x = Math.PI / 2; e.position.set(0, y, z0); groundStation.add(e);
-    xs.forEach((c, i) => edge(P(c, y), P(xs[(i + 1) % xs.length], y)));
-  }
-  strip(xs[4], xs[0], -L2, L2);                              // upwind wall
-  strip(xs[3], xs[4], -L2, L2);                              // roof
-  for (const [y0, y1] of [[-L2, -O2], [O2, L2]]) { strip(xs[1], xs[2], y0, y1); strip(xs[2], xs[3], y0, y1); }   // kite side, beside the window
-  for (const i of [0, 2, 3, 4]) edge(P(xs[i], -L2), P(xs[i], L2));
-  for (const y of [-O2, O2]) { edge(P(xs[1], y), P(xs[2], y)); edge(P(xs[2], y), P(xs[3], y)); }
-}
-const DRUM_Z = BASE_H + 1.0, DRUM_X = 0.1;                 // drum axis height and offset toward the kite [m]
-const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), litMat({ color: 0xc8ccd0 }));
-drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // axis along y (crosswind)
-// wound tether: one layer, turns side by side from the -y flange.
-// width = turns * d, with turns = L_drum / (2 pi r_turn)
-const TETHER_RESERVE = 25;   // [m] always left on the drum (visual only)
-const BAND_T = 0.02;         // [m] drawn thickness (thicker than d so it shows)
-// texture of one turn (dark edges, light middle), repeated once per turn
-const turnTex = (() => {
-  const c = document.createElement("canvas"); c.width = 4; c.height = 16;
-  const g = c.getContext("2d"), grad = g.createLinearGradient(0, 0, 0, 16);
-  grad.addColorStop(0, "#1a1d20"); grad.addColorStop(0.5, "#4c535b"); grad.addColorStop(1, "#1a1d20");   // shades of TETHER_COLOR
-  g.fillStyle = grad; g.fillRect(0, 0, 4, 16);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return t;
-})();
-const wound = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), litMat({ map: turnTex }));
-wound.scale.set(DRUM_R + BAND_T, 0.001, DRUM_R + BAND_T); drum.add(wound);
-// spin marks on each flange (one orange), children of the drum so they turn with it
-for (const side of [-1, 1]) {
-  for (let i = 0; i < 4; i++) {
-    const angle = i * Math.PI / 2, r = DRUM_R - 0.01;   // bar centre radius
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.06), litMat({ color: i === 0 ? 0xff6a1a : 0xf0f0f0 }));
-    m.position.set(r * Math.cos(angle), side * (DRUM_LEN / 2 + 0.03), r * Math.sin(angle)); m.rotation.y = -angle; drum.add(m);
-  }
-}
-function woundBand(L) {
-  const d = DATA.tether.diameter, rTurn = DRUM_R + d / 2;          // tether centre-line radius
-  const onDrum = Math.max(DATA.tether.length_max + TETHER_RESERVE - L, 0);
-  const width = Math.min(onDrum / (2 * Math.PI * rTurn) * d, DRUM_LEN);   // clamped to the drum length
-  return { rTurn, width, edgeY: -DRUM_LEN / 2 + width };           // edgeY: band edge, drum-local
-}
-function updateDrum(o, dt) {
-  const b = woundBand(o.L);
-  wound.visible = b.width > 0.005;
-  wound.scale.y = Math.max(b.width, 0.001); wound.position.y = -DRUM_LEN / 2 + b.width / 2;
-  turnTex.repeat.set(1, b.width / DATA.tether.diameter);   // one texture repeat per turn
-  runner.position.y = b.edgeY;
-  const dp = drumPiece.geometry.attributes.position;
-  dp.setXYZ(0, DRUM_X, b.edgeY, DRUM_Z - b.rTurn);                 // off the drum's underside
-  dp.setXYZ(1, SHEAVE_X, b.edgeY, SHEAVE_Z - SHEAVE_R);            // under the sheave
-  dp.setXYZ(2, SHEAVE_X + SHEAVE_R, b.edgeY, SHEAVE_Z);            // round its far side
-  dp.setXYZ(3, GUIDE_X, b.edgeY, GUIDE_Z);                         // through the guide rollers
-  drumPiece.geometry.attributes.position.needsUpdate = true;
-  drum.rotation.y -= o.vWinch / b.rTurn * dt;   // rim speed = tether speed; the tether leaves from the bottom
+// the word mark in one flat colour, from the page's own drawing: a canvas for textures, filled as soon as the drawing is decoded
+function logoCanvas(color) {
+  const c = document.createElement("canvas"), svg = document.getElementById("logo-src").content.firstElementChild.cloneNode(true), img = new Image();
+  c.width = 1160; c.height = 392; svg.setAttribute("width", c.width); svg.setAttribute("height", c.height);
+  img.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  const ready = img.decode().then(() => {
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height);
+    if (color) { g.globalCompositeOperation = "source-in"; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height); }
+  });
+  return ready.then(() => c);
 }
 
-// level-wind runner: carriage on a beam, sheave under the drum, two guide rollers; follows the band edge.
-// Tether: drum -> under the sheave -> guide rollers -> kite. Drawn only: the physics anchor stays at the origin.
-const RUNNER_X = DRUM_X + DRUM_R + 0.18, RAIL_Z = BASE_H + 0.32;  // [m] beam
-const SHEAVE_R = 0.2, SHEAVE_X = RUNNER_X, SHEAVE_Z = DRUM_Z - DRUM_R + 0.02;   // [m] sheave
-const GUIDE_X = RUNNER_X + 0.24, GUIDE_Z = SHEAVE_Z + 0.2;       // [m] guide rollers
-const runner = new THREE.Group(); groundStation.add(runner);
-{
-  const blue = litMat({ color: 0x2f5fd0 }), dark = litMat({ color: 0x1b3c8c });
-  const black = litMat({ color: 0x151515 }), rubber = litMat({ color: 0x2a2a2a });
-  const steel = litMat({ color: 0xb8bec4 }), white = litMat({ color: 0xeeeeee });
-  const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-  const bar = (parent, x0, z0, x1, z1, w, t, mat) => {             // plate between two x-z points
-    const m = add(parent, new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), t, w), mat, (x0 + x1) / 2, 0, (z0 + z1) / 2);
-    m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); return m;
-  };
-  // beam with end brackets
-  add(groundStation, new THREE.BoxGeometry(0.14, DRUM_LEN + 0.3, 0.14), blue, RUNNER_X, 0, RAIL_Z);
-  for (const s of [-1, 1]) add(groundStation, new THREE.BoxGeometry(0.2, 0.06, RAIL_Z - BASE_H + 0.07), dark, RUNNER_X, s * (DRUM_LEN / 2 + 0.12), (RAIL_Z + BASE_H) / 2 + 0.035);
-  // carriage with slide pads
-  add(runner, new THREE.BoxGeometry(0.24, 0.3, 0.22), blue, 0, 0, RAIL_Z);
-  for (const s of [-1, 1]) add(runner, new THREE.BoxGeometry(0.25, 0.04, 0.23), dark, 0, s * 0.15, RAIL_Z);
-  // forked arm up to the sheave axle
-  const sx = SHEAVE_X - RUNNER_X;
-  for (const s of [-1, 1]) {
-    const plate = bar(runner, 0, RAIL_Z + 0.08, sx, SHEAVE_Z, 0.07, 0.015, blue); plate.position.y = s * 0.05;
-  }
-  // sheave with rim, hub and guard
-  add(runner, new THREE.CylinderGeometry(SHEAVE_R, SHEAVE_R, 0.06, 32), black, sx, 0, SHEAVE_Z);
-  const rim = add(runner, new THREE.TorusGeometry(SHEAVE_R - 0.01, 0.018, 8, 32), rubber, sx, 0, SHEAVE_Z); rim.rotation.x = Math.PI / 2;
-  add(runner, new THREE.CylinderGeometry(0.045, 0.045, 0.14, 16), steel, sx, 0, SHEAVE_Z);
-  const guard = add(runner, new THREE.CylinderGeometry(SHEAVE_R + 0.02, SHEAVE_R + 0.02, 0.012, 24, 1, false, 0, Math.PI / 2), blue, sx, -0.045, SHEAVE_Z);
-  guard.rotation.y = Math.PI / 4;
-  // bracket with guide rollers and sensor box
-  const gx = GUIDE_X - RUNNER_X;
-  for (const s of [-1, 1]) { const p = bar(runner, sx, SHEAVE_Z, gx, GUIDE_Z, 0.04, 0.012, blue); p.position.y = s * 0.05; }
-  for (const dz of [-0.033, 0.033]) add(runner, new THREE.CylinderGeometry(0.028, 0.028, 0.085, 16), rubber, gx, 0, GUIDE_Z + dz);
-  add(runner, new THREE.BoxGeometry(0.06, 0.07, 0.05), white, gx - 0.08, 0.08, GUIDE_Z + 0.05);   // sensor box
-  const enc = add(runner, new THREE.CylinderGeometry(0.035, 0.035, 0.12, 12), steel, sx, -0.11, SHEAVE_Z);   // encoder on the axle
-  runner.position.x = RUNNER_X;
-}
-const drumPiece = new THREE.Line(new THREE.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: TETHER_COLOR }));
-drumPiece.frustumCulled = false; groundStation.add(drumPiece);
-// guide-roller point in world coordinates: where the drawn tether starts
-function tetherExit(L) {
-  const v = groundStation.localToWorld(new THREE.Vector3(GUIDE_X, woundBand(L).edgeY, GUIDE_Z));
-  return [v.x, v.y, v.z];
-}
-
-// drive train: per drum end a flange, bearing pedestal, gearbox and motor
-{
-  const blue = litMat({ color: 0x2f5fd0 }), dark = litMat({ color: 0x1b3c8c });
-  const box = (sx, sy, sz, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
-  const cyl = (r, len, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
-  const MOTOR_R = 0.28, MOTOR_LEN = 0.7, MOTOR_Z = BASE_H + 0.75, GAP = 0.65;   // motor [m]; GAP: flange to motor
-  const yOut = DRUM_LEN / 2 + GAP + MOTOR_LEN;            // drum centre to the outer end of a motor
-  box(0.9, 2 * yOut, 0.25, DRUM_X - 0.1, 0, BASE_H + 0.125, dark);                // subframe under the drive train
-  for (const s of [-1, 1]) {
-    const yEnd = s * DRUM_LEN / 2, yMotor = yEnd + s * (GAP + MOTOR_LEN / 2);
-    cyl(DRUM_R + 0.12, 0.05, DRUM_X, yEnd, DRUM_Z, blue);                         // flange
-    box(0.5, 0.2, DRUM_Z - BASE_H - 0.25, DRUM_X, yEnd + s * 0.15, (DRUM_Z + BASE_H + 0.25) / 2, blue);   // bearing pedestal
-    box(0.5, 0.4, 0.6, DRUM_X, yEnd + s * 0.45, DRUM_Z - 0.1, blue);              // gearbox
-    cyl(MOTOR_R, MOTOR_LEN, DRUM_X - 0.1, yMotor, MOTOR_Z, blue);                 // motor
-    box(0.6, MOTOR_LEN * 0.8, MOTOR_Z - MOTOR_R - BASE_H - 0.25, DRUM_X - 0.1, yMotor, (MOTOR_Z - MOTOR_R + BASE_H + 0.25) / 2, dark);   // motor stand
-  }
-}
+// ground station (station.js, issue 17): the simulation only knows the origin; the rest is drawn
+const TETHER_COLOR = 0x33383d;                                // flying tether
+const station = buildStation({ scene, renderer, tether: DATA.tether, logo: await logoCanvas("#ffffff") });
+const groundStation = station.group;
 
 // windsock ahead-left of the pilot, in the default view: points downwind (+x).
 // Like a real one it inflates stripe by stripe, after the aviation standard:
@@ -382,8 +247,8 @@ function updateWindsock(dt) {
   pos.needsUpdate = true; nor.needsUpdate = true;
 }
 
-// the sun's soft shadows: the station (its see-through tarp throws none) and the windsock
-for (const g of [groundStation, windsock, sockPole]) g.traverse((m) => { if (m.isMesh) { m.castShadow = m.material !== tarpMat; m.receiveShadow = m.material !== tarpMat; } });
+// the sun's soft shadows on the windsock (the station sets its own)
+for (const g of [windsock, sockPole]) g.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
 
 // wind window guide on the tether-length sphere: elevation / azimuth lines,
 // the downwind meridian (az 0) and the window edge (az +-90) highlighted, labels
@@ -1999,7 +1864,7 @@ const INSET_W = 224, INSET_H = 119, INSET_M = 10;                    // [CSS px]
 const INSET_FRAME = 4, INSET_TAB = 32;                               // [CSS px] frame (3 padding + 1 line), tab height
 const INSET_BIG = 0.6;                                               // enlarged: this share of the window
 const INSET_VIEWS = [                                                // ground-station frame [m]
-  { name: "drum view 1", pos: new THREE.Vector3(2.6, -2.0, 1.6), at: new THREE.Vector3(DRUM_X + 0.2, -0.1, DRUM_Z - 0.25), fov: 38 },
+  { name: "drum view 1", pos: new THREE.Vector3(2.6, -2.0, 1.6), at: station.drum.clone().add(new THREE.Vector3(0.2, -0.1, -0.25)), fov: 38 },
   { name: "drum view 2", pos: new THREE.Vector3(-0.95, 0.35, 1.75), at: new THREE.Vector3(3, -0.6, 2.6), fov: 70 },
 ];
 const DRUM_VIEW_2 = false;
@@ -2158,13 +2023,13 @@ function frame(now) {
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;
   const drumNodes = j === null ? sim.nodes : sim.nodes.slice(0, j + 1);
-  drawTether(tether, drumNodes, tetherExit(o.L));   // drawn from the guide rollers, not the origin
+  drawTether(tether, drumNodes, station.exit(o.L).toArray());   // drawn from the guide rollers, not the origin
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
   const live = inMenu || !paused;                       // the wind keeps moving behind the menus
   updateWindsock(live ? elapsed : 0);
-  updateDrum(o, stepped);
+  station.update(o, stepped);
 
   // trail
   const tr = trailGeom.attributes.position.array;

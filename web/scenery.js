@@ -13,6 +13,7 @@
 // without a new image. Where things stand is in scenery/layout.js.
 import * as THREE from "three";
 import { LAYOUT } from "awesim/layout";
+import { SKID_HALF } from "awesim/station";
 
 export const SCENERY_LAYER = 1;                        // everything but the ground and the sky: the drum view's camera doesn't draw it
 const LAND = 4096;                                     // [m] the land image's side
@@ -112,7 +113,7 @@ function siteTexture(toField, sunDir, aniso) {
     } else { const m = 1 + 0.16 * patch + 0.10 * (noise(9 * u, 9 * v) - 0.5) + 0.26 * grain; col = [139 * m, 131 * m, 115 * m]; }
     if (inHangarShade(u, v)) { col[0] *= 0.64; col[1] *= 0.69; col[2] *= 0.76; }     // as the land's image paints it
     // contact shadows: close to the foot of things the sky's light doesn't reach
-    const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, 1.3, 3), gap(u - hu, v - hv, H.w / 2, H.l / 2)), dark = 0.55 * Math.exp(-d / 0.22);
+    const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, ...SKID_HALF), gap(u - hu, v - hv, H.w / 2, H.l / 2)), dark = 0.55 * Math.exp(-d / 0.22);
     const full = a + (1 - a) * dark;
     for (let q = 0; q < 3; q++) out[o + q] = full > 0 ? Math.min(255, col[q] * (a / full) * (1 - dark)) : col[q];
     out[o + 3] = 255 * full;

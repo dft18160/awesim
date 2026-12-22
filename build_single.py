@@ -45,6 +45,7 @@ def main() -> None:
                  f'    "three": "{data_url(THREE / "three.module.js")}",\n'
                  f'    "three/addons/controls/OrbitControls.js": "{data_url(THREE / "OrbitControls.js")}",\n'
                  f'    "awesim/scenery": "{data_url(WEB / "scenery.js")}",\n'
+                 f'    "awesim/station": "{data_url(WEB / "station.js")}",\n'
                  f'    "awesim/layout": "{data_url(WEB / "scenery" / "layout.js")}"\n'
                  '} }\n</script>')
     # the images the scenery loads (asset("...") in scenery.js; a larger land image for recording stays out)
