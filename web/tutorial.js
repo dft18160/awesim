@@ -130,14 +130,14 @@ function again(s, m) {
 }
 
 export const LESSONS = [
-  { title: "Take off", text: "The winch pulls the kite up. No keys needed yet.", picture: takeOff, step: climb,
+  { title: "Take off", text: "The winch pulls the kite up.", picture: takeOff, step: climb,
     flight: "The winch pulls the kite up. No keys needed yet. Watch Elevation on the left." },
-  { title: "Steer", text: "[←] [→] Fly figure eights across the wind. The faster the kite flies, the harder it pulls.", picture: steer, step: eights,
+  { title: "Steer", text: "[←] [→] Fly figure eights across the wind.", picture: steer, step: eights,
     flight: "Press [←] and [→] to fly figure eights across the wind. Watch Tether force on the right: it rises as the kite speeds up." },
-  { title: "Reel out", text: "The kite pulls the tether off the drum, and the drum drives the generator.", picture: reelOut, step: out,
+  { title: "Reel out", text: "The kite's pull drives the generator.", picture: reelOut, step: out,
     flight: "Keep flying figure eights. The kite pulls the tether off the drum, and the drum drives the generator." },
-  { title: "Reel in", text: "Hold [Space] to pull the kite back. This uses part of the generated energy.", picture: reelIn, step: back,
+  { title: "Reel in", text: "Hold [Space] to pull the kite back.", picture: reelIn, step: back,
     flight: "Hold [Space] to pull the kite back, and keep steering. This uses part of the generated energy." },
-  { title: "Repeat", text: "One reel-out and one reel-in make a cycle. Aim to generate more energy than is consumed.", picture: repeat, step: again,
+  { title: "Repeat", text: "1 reel-out + 1 reel-in = 1 cycle", picture: repeat, step: again,
     flight: "Release [Space] to reel out, then hold it to reel in again. That is one full cycle. Aim to generate more energy than is consumed." },
 ];
