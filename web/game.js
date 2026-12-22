@@ -6,6 +6,7 @@ import { buildStation, buildMast, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
 import { applyView, flyIn, pilotView, chaseView, sideView, topView, orbitView } from "awesim/views";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
+import { buildWindow } from "awesim/wind";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -258,55 +259,7 @@ function updateWindsock(dt) {
 // the sun's soft shadows on the windsock (the station sets its own)
 for (const g of [windsock, sockPole]) g.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
 
-// wind window guide on the tether-length sphere: elevation / azimuth lines,
-// the downwind meridian (az 0) and the window edge (az +-90) highlighted, labels
 const DEG = Math.PI / 180;
-const sphereDir = (el, az) => new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el));
-function guideLines(pairs, color, opacity) {
-  const pts = [];
-  for (const [a, b] of pairs) pts.push(a, b);
-  const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
-    new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
-  scene.add(l); return l;
-}
-const windowGuide = (() => {
-  const thin = [], main = [], edge = [];
-  for (let el = 15; el <= 75; el += 15) for (let az = -90; az < 90; az += 3)
-    thin.push([sphereDir(el * DEG, az * DEG), sphereDir(el * DEG, (az + 3) * DEG)]);
-  for (let az = -75; az <= 75; az += 15) for (let el = 0; el < 90; el += 3)
-    (az === 0 ? main : thin).push([sphereDir(el * DEG, az * DEG), sphereDir((el + 3) * DEG, az * DEG)]);
-  for (const az of [-90, 90]) for (let el = 0; el < 90; el += 3)
-    edge.push([sphereDir(el * DEG, az * DEG), sphereDir((el + 3) * DEG, az * DEG)]);
-  for (let az = -90; az < 90; az += 3) edge.push([sphereDir(0, az * DEG), sphereDir(0, (az + 3) * DEG)]);
-  return [guideLines(thin, 0xffffff, 0.35), guideLines(main, 0xfff27a, 0.8), guideLines(edge, 0xff8a5c, 0.7)];
-})();
-
-function makeLabel(text, color = "#ffffff") {
-  const c = document.createElement("canvas"); c.width = 256; c.height = 64;
-  const g = c.getContext("2d");
-  g.font = "bold 34px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.lineWidth = 6; g.strokeStyle = "rgba(0,0,0,0.6)"; g.strokeText(text, 128, 32);
-  g.fillStyle = color; g.fillText(text, 128, 32);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, sizeAttenuation: false }));
-  scene.add(s); return s;
-}
-const labels = [];
-for (let el = 15; el <= 75; el += 15) labels.push({ dir: sphereDir(el * DEG, 0), s: makeLabel(`el ${el}°`, "#fff27a"), size: 0.07 });
-for (let az = -75; az <= 75; az += 15) if (az !== 0)
-  labels.push({ dir: sphereDir(4 * DEG, az * DEG), s: makeLabel(`az ${az}°`), size: 0.07 });
-labels.push({ dir: sphereDir(4 * DEG, 0), s: makeLabel("az 0° downwind", "#fff27a"), size: 0.1 });
-labels.push({ dir: sphereDir(20 * DEG, 90 * DEG), s: makeLabel("window edge", "#ff8a5c"), size: 0.09 });
-labels.push({ dir: sphereDir(20 * DEG, -90 * DEG), s: makeLabel("window edge", "#ff8a5c"), size: 0.09 });
-// the guides are for flying: hidden behind the menus
-function showGuide(on) {
-  for (const l of windowGuide) l.visible = on;
-  for (const { s } of labels) s.visible = on;
-}
-function updateGuide(L) {
-  for (const l of windowGuide) l.scale.setScalar(L);
-  for (const { dir, s, size } of labels) { s.position.copy(dir).multiplyScalar(L * 1.02); s.scale.set(size * 0.6 * 4, size * 0.6, 1); }
-}
-
 // wind streaks: short lines all through the wind window, carried downwind at
 // the local wind speed; one leaving the volume downwind re-enters upwind, so the
 // air is seen moving everywhere and never with the kite
@@ -364,6 +317,8 @@ function drawTether(line, nodes, start) {   // start: optional point to draw fro
 
 // the path flown; like all guides in the sky it is left out of the drum view (the scenery's layer)
 const outOfDrumView = (group) => { group.traverse((m) => m.layers.set(SCENERY_LAYER)); scene.add(group); };
+const windWindow = await buildWindow();                  // the grid near the kite (wind.js)
+outOfDrumView(windWindow.group);
 const trail = buildTrail();
 outOfDrumView(trail.group);
 
@@ -1374,7 +1329,7 @@ function startGame(m, wind, fromMenu) {
   startSim(wind);
   trail.clear(); paused = false; leaveAsk = false; inMenu = false;
   firstFrame = true; glide.T = 0; if (fromMenu) freeLook = false;   // the flight camera starts fresh after the menu's
-  showGuide(true);
+  windWindow.group.visible = true;
   resetRun();
   setShown(menu, false);
   document.body.classList.remove("in-menu");
@@ -1546,7 +1501,7 @@ function showMenu(page = null, keep = false) {
   helpKeys.innerHTML = HELP[mode];
   if (!keep) pickKite(FLIGHT_STD.kite, true); else if (pickedKite !== KITE) pickKite(KITE); else showMenuSettings();
   hideResults();
-  startMenuFlight(); resetMenuCam(); showGuide(false);
+  startMenuFlight(); resetMenuCam(); windWindow.group.visible = false;   // the window is for flying
   document.body.classList.add("in-menu");
   if (viewBuilt) layoutView();                      // the whole window for the scene (no sidebar)
   setShown(menu, true, wait);                       // (shown at once, so the rail can be measured; it fades in after the wait)
@@ -1679,7 +1634,9 @@ const SKY_IN = 1.2;                                    // [s] the lines in the s
 let skyK = 1;
 function showSky(dt) {
   const k = !inMenu && flying() ? 0 : Math.min(1, skyK + dt / SKY_IN);
-  if (k !== skyK) optimum.fade(THREE.MathUtils.smoothstep(skyK = k, 0, 1));
+  if (k === skyK) return;
+  skyK = k;
+  for (const lines of [optimum, windWindow]) lines.fade(THREE.MathUtils.smoothstep(k, 0, 1));
 }
 function showLanding() {
   const b = document.body.classList, on = !inMenu && flying();
@@ -1972,7 +1929,7 @@ function frame(now) {
   const drumNodes = j === null ? sim.nodes : sim.nodes.slice(0, j + 1);
   drawTether(tether, drumNodes, station.exit(o.L).toArray());   // drawn from the guide rollers, not the origin
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
-  if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
+  if (j === null) windWindow.setLength(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
   const live = inMenu || !paused || flyT0 !== null;                       // the wind keeps moving behind the menus
   updateWindsock(live ? elapsed : 0);
@@ -2005,6 +1962,7 @@ function frame(now) {
   updateHud(o);
   updatePhaseRing(o, paused || inMenu || run.over ? 0 : elapsed);
   updateMessages(o, paused || inMenu || run.over ? 0 : elapsed);
+  if (windWindow.group.visible) windWindow.update(p, camera, canvas3d.clientWidth, canvas3d.clientHeight);
   scenery.beforeRender(live ? elapsed : 0, sim.cmd.windRef);
   renderer.render(scene, camera); sceneDrawn = true;
   renderInset();
