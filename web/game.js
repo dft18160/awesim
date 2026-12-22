@@ -1491,7 +1491,7 @@ function menuKey(e) {
   if (veilEl.classList.contains("on")) return;          // going dark for a reload: no more keys
   const k = e.key.toLowerCase();
   if (readyOpen()) { readyKey(k); return; }
-  if (k === "enter") { if (menuPage) fly(); else openPage("setup"); return; }   // the title: Enter opens Flight setup (no Fly there)
+  if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage !== "credits") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
   if (k === "escape") { if (menuPage) openPage(null); return; }
   if (MENU_KEYS[k]) { openPage(MENU_KEYS[k]); return; }
   if (menuPage !== "setup") return;
@@ -1530,6 +1530,23 @@ menu.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", ()
   else if (g === "more") return;                        // Read more: no target yet (Background is a placeholder)
   else openPage(menuPage === g ? null : g);
 }));
+// ---- Credits: its two views; the references are drawn from the one list (references.js) ----
+function referenceText(r) {
+  const at = r.doi ? [`https://doi.org/${r.doi}`, `doi:${r.doi}`] : r.url ? [r.url, r.url.replace("https://", "")] : null;
+  const title = r.type === "software" && r.url ? `<i>${r.title}</i>` : r.title;
+  const where = [r.journal && `<i>${r.journal}</i>${r.volume ? ` ${r.volume}` : ""}`, r.publisher, r.pages, r.year].filter(Boolean).join(", ");
+  return [r.authors, title, where].filter(Boolean).map((t) => `${t}. `).join("") + (at ? `<a href="${at[0]}" target="_blank" rel="noopener">${at[1]}</a>` : "");
+}
+{
+  const page = menu.querySelector('[data-page="credits"]'), list = page.querySelector(".crefs"), tabs = page.querySelectorAll("[data-credits]");
+  const rows = (refs) => refs.map((r) => `<div><span class="k">${r.usedFor || ""}</span><span>${referenceText(r)}</span></div>`).join("");
+  const more = REFERENCES.filter((r) => !r.usedFor).sort((a, b) => a.authors.localeCompare(b.authors));
+  list.innerHTML = rows(REFERENCES.filter((r) => r.usedFor)) + (more.length ? `<div class="sec">Further reading</div>${rows(more)}` : "");
+  tabs.forEach((b) => b.addEventListener("click", () => {
+    page.classList.toggle("refs", b.dataset.credits === "refs"); list.scrollTop = 0;
+    tabs.forEach((t) => t.classList.toggle("on", t === b));
+  }));
+}
 menu.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => selectMode(b.dataset.mode)));
 menu.querySelectorAll("[data-run]").forEach((b) => b.addEventListener("click", () => selectRun(+b.dataset.run)));
 menu.querySelectorAll("[data-ghost]").forEach((b) => b.addEventListener("click", () => selectGhost(b.dataset.ghost === "1")));
