@@ -979,7 +979,7 @@ function setLayer(n) {
   infoLayer = n;
   layoutView();                                        // layer 2 opens the sidebar
 }
-const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, breakWhat: "", breakDetail: "",
+const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, lastCycleEnd: null, breakWhat: "", breakDetail: "",
   cycles: [], strikeLog: [], zMax: 0 };
 const results = document.getElementById("results"), pauseEl = document.getElementById("pause"), leaveEl = document.getElementById("leave");
 // the pause and stop cards' buttons: no focus (Space and Enter would press them), the same as their keys
@@ -1014,6 +1014,7 @@ const cardMsg = (key, head, items) => ({ kind: "result", key, html: `<span class
   items.map(([lab, num, unit]) => `<span><span class="cl">${lab}</span><span class="cv"><b>${num}</b><span class="u2">${unit}</span></span></span>`).join("") + `</span>` });
 const cycleMsg = (n, items) => cardMsg("cyc", `Cycle ${n} complete`, items);
 const notCountedMsg = (why) => ({ kind: "result", key: "cyc", html: `<span class="ct">${ICON_NC}<span>Cycle not counted</span></span><span class="cr">${why}</span>` });
+const timeUpMsg = () => ({ kind: "result", key: "timeup", html: `<span class="ct">Time is up</span><span class="cr">finish this cycle</span>` });
 const CENTRE_TIME = 7;                                 // [s] a cycle result shows (was 4: gone before a glance came back to it; 06 step 100)
 const centreEl = document.getElementById("centre");
 let centreEv = null;
@@ -1029,7 +1030,7 @@ function postEvent(side, m, seconds) {
 }
 function hideResults() { setShown(results, false); }
 function resetRun() {
-  Object.assign(run, { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, breakWhat: "", breakDetail: "",
+  Object.assign(run, { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, lastCycleEnd: null, breakWhat: "", breakDetail: "",
   cycles: [], strikeLog: [], zMax: 0 });
   hideResults();
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // a new run starts with no bars
@@ -1077,8 +1078,18 @@ function updateRun(o, dtSim) {
   if (run.strikes >= STRIKES_MAX) endRun("strikeout");
   else if (o.crashed && o.landing) endRun(o.breakCause === "max length" ? "ranout" : "broke");
   else if (o.crashed) endRun("crash");
-  else if (runLength > 0 && o.t >= runLength && o.broken === null) endRun("time");   // after a break: until the kite is down
+  else if (runLength > 0 && o.t >= runLength && o.broken === null) {   // after a break: until the kite is down
+    // 0:00 in the middle of a cycle: it may be finished (issue 13), within a limit. The run ends when it closes, counted or
+    // not (the next one then opens after 0:00), or at the limit, and then it does not count.
+    if (!(cy.open && cy.tStart < runLength)) endRun("time");
+    else if (run.lastCycleEnd === null) { run.lastCycleEnd = runLength + lastCycleLimit(); postCentre(timeUpMsg()); }
+    else if (o.t >= run.lastCycleEnd) endRun("time");
+  }
 }
+// [s] the time to finish the cycle open at 0:00: 1.5 x the optimum's cycle at the set wind (102 s at 8 m/s; the autopilot
+// needs 51 to 84 s), LAST_CYCLE_PLANE for the aircraft, which have no optimum
+const LAST_CYCLE_K = 1.5, LAST_CYCLE_PLANE = 120;
+const lastCycleLimit = () => sim.optimum ? LAST_CYCLE_K * sim.optimum.at("cycle_time", sim.cmd.windRef) : LAST_CYCLE_PLANE;
 // ---- the stop cards (06 menus; _dev/references/06-B/menus, M-06 to M-11): one template for every way a run ends ----
 // A heading row (a red square or the strike blocks, the title, the logo), columns of label-and-field rows,
 // then [R] (ink; Enter too), Flight setup [S], Main menu [Esc] below a line. Run complete adds the power of
@@ -2430,7 +2441,7 @@ function readout(label, unit, width, right) {
   el.innerHTML = `<span class="lab">${label}</span><span class="f" style="min-width:${width}px"><span class="in"><b></b>` +
                  (unit ? `<span class="u">${unit}</span>` : "") + `</span></span>`;
   stripEl.insertBefore(el, right ? null : stripEl.querySelector(".gap"));
-  const num = el.querySelector("b"), unitEl = el.querySelector(".u");
+  const num = el.querySelector("b"), unitEl = el.querySelector(".u"), labEl = el.querySelector(".lab");
   let shown = null;
   return {
     el,
@@ -2438,6 +2449,7 @@ function readout(label, unit, width, right) {
       if (text !== shown) { num.textContent = text; shown = text; }
       if (u && unitEl && unitEl.textContent !== u) unitEl.textContent = u;
     },
+    label(text) { if (labEl.textContent !== text) labEl.textContent = text; },
     show(on) { el.style.display = on ? "" : "none"; },
   };
 }
@@ -2524,7 +2536,8 @@ function updateStrip(o) {
   const timed = runLength > 0;                           // free flight: no clock; the energy shows (06 step 98), as the Optimum does
   roTime.show(timed);
   roEnergy.set(...energyIn(netEnergy(o) / 3600));
-  if (timed) roTime.set(fmtTime(runLength - o.t));
+  // past 0:00 with a cycle to finish: the time left for that (updateRun)
+  if (timed) { roTime.label(run.lastCycleEnd !== null ? "Last cycle" : "Time left"); roTime.set(fmtTime((run.lastCycleEnd ?? runLength) - o.t)); }
 }
 // a number with a real minus sign and no "−0"
 function signed(x, digits) { const s = Math.abs(x).toFixed(digits); return (x < 0 && +s !== 0 ? "−" : "") + s; }

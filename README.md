@@ -20,8 +20,9 @@ From a clone, `play.bat` serves `web/` locally and opens it (Python 3).
 **Modes**
 
 - **Chase the optimum**: a 5-minute scored run. You start in flight beside AWETrim's
-  optimal pumping cycle at the set wind (the ghost, `G`). Score: the net energy of
-  complete pumping cycles; each cycle shows its power as a % of the optimum.
+  optimal pumping cycle at the set wind (the ghost, `G`). Score: the mean power of
+  the complete pumping cycles as a % of the optimum's; the cycle in progress at 0:00 may
+  still be finished.
 - **Free flight**: launch from the ground and fly as long as you like, no score.
 
 **Modes**: the winch is automatic in both (the optimal cycle's force–speed line on the
