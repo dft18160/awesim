@@ -40,3 +40,14 @@ export function pilotView() {
     return { pos: STAND.clone(), at: new THREE.Vector3(Math.cos(e) * Math.cos(turned), Math.cos(e) * Math.sin(turned), Math.sin(e)).multiplyScalar(100).add(STAND), fov };
   };
 }
+
+// The fly-in before a run: from high behind the station down into the view the run is flown in, facing downwind all the way.
+// flyIn(u, end): u = 0 at the start .. 1 at the landing, where it is exactly end, the view to land in
+const FLY_FROM = [[-350, -70, 250], [-200, -25, 118], [-80, 6, 34]].map((p) => new THREE.Vector3(...p));   // [m]
+const FLY_AT = new THREE.Vector3(150, 10, 0), FLY_FOV = 52;   // looking at the field under the kite first
+export function flyIn(u, end) {
+  const k = 1 - Math.pow(1 - clamp(u, 0, 1), 2.6);     // the share of the way: fast at first, slowing down to land
+  const path = new THREE.CatmullRomCurve3([...FLY_FROM, end.pos], false, "centripetal");
+  const at = FLY_AT.clone().lerp(end.at, THREE.MathUtils.smootherstep(k, 0.35, 1));
+  return { pos: path.getPointAt(k), at, fov: FLY_FOV + (end.fov - FLY_FOV) * k };
+}

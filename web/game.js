@@ -4,7 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildScenery, SCENERY_LAYER } from "awesim/scenery";
 import { buildStation, buildMast, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
-import { applyView, pilotView } from "awesim/views";
+import { applyView, flyIn, pilotView } from "awesim/views";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
@@ -500,8 +500,12 @@ window.addEventListener("keydown", (e) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Tab"].includes(e.key)) e.preventDefault();
   keys.add(e.key.toLowerCase());
   if (inMenu) { menuKey(e); return; }
-  // the countdown: Esc back where it came from (the resume countdown: the pause card), nothing else
-  if (counting()) { if (e.key === "Escape") { if (countResume) stopCount(); else { stopCount(); showMenu(countFrom, true); } } return; }
+  // the countdown: Esc back where it came from (the resume countdown: the pause card); in the fly-in any other key skips to the landing
+  if (counting()) {
+    if (e.key === "Escape") { if (countResume) stopCount(); else { stopCount(); showMenu(countFrom, true); } }
+    else if (flying() && !e.repeat) skipFlyIn();
+    return;
+  }
   // Esc mid-run (06 step 107): paused, "Leave this run?"; Esc again leaves, P resumes, nothing else
   if (leaveAsk) { if (e.key === "Escape") showMenu(); else if (e.key.toLowerCase() === "p") resume(); return; }
   if (e.key === "Escape" && !paused && !run.over) { paused = true; leaveAsk = true; return; }
@@ -697,6 +701,7 @@ function setShown(el, on, wait = 0) {                 // wait [ms]: open only af
     };
     if (wait && !motionOff) el._ovT = setTimeout(go, wait); else go();
   } else {
+    clearTimeout(el._ovT);                             // (closed again before it opened)
     el.dataset.ov = "out"; el.classList.remove("ov-in");
     el._ovT = setTimeout(() => { el.style.display = "none"; el.dataset.ov = "off"; }, motionOff ? 0 : OV_OUT);
   }
@@ -1237,13 +1242,12 @@ function liftVeil(then = null, n = 0) {
   veilEl.classList.remove("now"); void veilEl.offsetWidth; veilEl.classList.remove("on");
   if (then) then();
 }
-// next: "count" (the 3, 2, 1) or "go" (the run at once, the Ready card's time ran out)
-function reloadPicked(next) {
+function reloadPicked() {
   const q = new URLSearchParams(location.search);
   ["model", "rigid", "mode", "warm", "run"].forEach((p) => q.delete(p));
   q.set("flight", flightParam());                       // the form, over the reload
   if (pickedKite === "v3") q.delete("kite"); else q.set("kite", pickedKite);
-  q.set("menu", next);
+  q.set("menu", "count");
   veilEl.classList.add("on");                          // dark first, then the reload
   setTimeout(() => { location.search = q.toString(); }, motionOff ? 0 : VEIL + 60);   // (fully dark first)
 }
@@ -1581,7 +1585,7 @@ function readyCount(left) {
 function readyTick() {
   if (!readyOpen()) return;
   const left = READY_AUTO - (performance.now() - readyT0) / 1000;
-  if (left <= 0) { if (pickedKite !== KITE) { readyT0 = null; reloadPicked("go"); } else leaveReady(() => startGame(mode, menuWind, true)); return; }   // time: the run starts at once
+  if (left <= 0) { readyKey("enter"); return; }        // time: as Fly
   readyCount(left <= READY_SHOW ? left : null);
   requestAnimationFrame(readyTick);
 }
@@ -1603,7 +1607,7 @@ function closeReady() {                                // the card leaves, then 
 function readyKey(k) {
   // another kite: the veil fades over the card itself (one motion), no card fade first: that would hand back to the menu,
   // whose window grew back in under the veil (Dario 20 Dec)
-  if (k === "enter") { if (pickedKite !== KITE) { readyT0 = null; reloadPicked("count"); } else leaveReady(() => startCount(COUNT, readyFrom)); }   // always the full countdown, however little was left (Dario)
+  if (k === "enter") { if (pickedKite !== KITE) { readyT0 = null; reloadPicked(); } else leaveReady(() => { startCount(readyFrom); startFlyIn(); }); }
   else if (k === "s") { openPage("setup", true, true); closeReady(); }   // Flight setup set at full size while hidden, then it fades in as the card fades out (step 63)
   else if (k === "escape") closeReady();
 }
@@ -1612,14 +1616,26 @@ readyEl.querySelectorAll("[data-ready]").forEach((b) => b.addEventListener("clic
 // The countdown: the run is set up and held (paused, no pause card) while a big 3, 2, 1
 // counts over the scene, with the kite and the run under it; Esc goes back to the menu.
 let countFrom = null, countResume = false;               // the menu page Esc in the countdown returns to; a resume's countdown
-// show = false: the run set up and held, the number shown later (countShow; under the veil, step 121)
-function startCount(sec, from = null, show = true) {
+// The run set up and held; the number comes with startFlyIn (under the veil: once it lifts, step 121)
+function startCount(from = null) {
   countFrom = from; countResume = false;
   startGame(mode, menuWind, true);
   paused = true;
   if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up (as showMenu)
-  if (show) countShow(sec);                            // the number alone: the Ready card has shown the run (06 step 107)
 }
+// The fly-in (issue 15): the camera comes down from high behind the station into the Pilot view (views.js flyIn), rests there
+// a moment, and the 3, 2, 1 runs out over the last seconds of it. The run is held, the wind and the land keep moving.
+// Reduced motion: only the 3, 2, 1.
+const FLY_IN = 5, FLY_REST = 1.5;                      // [s]
+let flyT0 = null;                                      // [ms] performance.now(): it started; null: none, or the count is over
+const flying = () => flyT0 !== null && performance.now() - flyT0 < FLY_IN * 1000;
+function startFlyIn(wait = 0) {
+  if (motionOff) { flyT0 = null; countShow(COUNT); return; }
+  camMode = 0; orbit.enabled = false;
+  flyT0 = performance.now() + wait;
+  countShow(COUNT, wait + (FLY_IN + FLY_REST - COUNT) * 1000);
+}
+function skipFlyIn() { sceneFade(); stopCount(); countShow(COUNT); }
 // resuming a paused run (06 step 107): once the card has closed, the 3, 2, 1 over the held run, then it goes on
 // (Esc: back to the pause card)
 function resume() {
@@ -1646,7 +1662,7 @@ function countTick() {
   }
   requestAnimationFrame(countTick);
 }
-function stopCount() { countEnd = null; setShown(countEl, false); }
+function stopCount() { countEnd = flyT0 = null; setShown(countEl, false); }
 
 // debug URL options ?mode=easy|hard &warm=SECONDS skip the entry screen
 if (params.has("run")) selectRun(+params.get("run"));   // 0: free flight
@@ -1658,15 +1674,14 @@ if (params.has("warm")) { const n = +params.get("warm") * 240; for (let i = 0; i
   if (brk !== null && sim.t >= Math.abs(brk)) breakLine(brk >= 0);
   sim.step(1 / 240);
 } }
-// ?menu=setup: open on Flight setup; ?menu=ready: the Ready card over Flight setup; ?menu=count / go: the countdown or the
-// run at once (Fly on the Ready card with another kite reloads into them). The option then leaves the address.
+// ?menu=setup: open on Flight setup; ?menu=ready: the Ready card over Flight setup; ?menu=count: the fly-in and the run
+// (Fly on the Ready card with another kite reloads into it). The option then leaves the address.
 const startPage = ["setup", "ready"].includes(params.get("menu")) ? "setup" : null;
 if (params.has("menu") || params.has("flight")) { const q = new URLSearchParams(location.search); q.delete("menu"); q.delete("flight"); history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}`); }
 const menuParam = params.get("menu");
-if (menuParam === "count") { startCount(COUNT, "setup", false); liftVeil(() => countShow(COUNT, motionOff ? 0 : VEIL)); }   // Fly on the Ready card with another kite:
+if (menuParam === "count") { startCount("setup"); flyT0 = Infinity; liftVeil(() => startFlyIn()); }   // Fly on the Ready card with another kite:
 else {                                                 // its page, the count once the veil has lifted
-  if (menuParam === "go") startGame(mode, menuWind, true);
-  else if (inMenu) { showMenu(startPage, menuParam === "ready" || params.has("run")); if (menuParam === "ready") showReady(); }
+  if (inMenu) { showMenu(startPage, menuParam === "ready" || params.has("run")); if (menuParam === "ready") showReady(); }
   liftVeil();                                          // every page opens from dark (06 step 122)
 }
 
@@ -1904,7 +1919,7 @@ function frame(now) {
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) updateGuide(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
-  const live = inMenu || !paused;                       // the wind keeps moving behind the menus
+  const live = inMenu || !paused || flyT0 !== null;                       // the wind keeps moving behind the menus
   updateWindsock(live ? elapsed : 0);
   station.update(o, stepped);
 
@@ -1917,7 +1932,10 @@ function frame(now) {
   clearColumn(!inMenu && mode === "pilot" && rowsOn(), elapsed, firstFrame);
   const seen = { t: o.t, wing: kiteCentre, free: freeSide() };   // what the views need (views.js)
   if (inMenu) menuCamera(elapsed, o, p, kiteCentre);
-  else if (mode === "pilot") applyView(camera, viewPilot(seen, elapsed, firstFrame));
+  else if (mode === "pilot") {
+    const view = viewPilot(seen, elapsed, firstFrame);
+    applyView(camera, flying() ? flyIn((performance.now() - flyT0) / (FLY_IN * 1000), view) : view);
+  }
   else if (mode === "pilot wide") {
     camera.position.set(-14, -6, 1.8);          // beside the ground station, upwind
     camLook.copy(firstFrame ? kiteCentre : camLook.lerp(kiteCentre, 0.25));
@@ -3100,7 +3118,7 @@ function updateHud(o) {
   updateLayer2(o);
   updateSide(o);
   // paused: the pause card (the crash and the end of a run have their stop cards)
-  const showPause = paused && !inMenu && !run.over && !counting();   // (the countdown holds the run without the card)
+  const showPause = paused && !inMenu && !run.over && !counting() && flyT0 === null;   // (the countdown holds the run without the card)
   const wait = ovBusy(countEl) ? OV_OUT + OV_GAP : 0;  // Esc in the resume countdown: the card once the count has faded
   setShown(pauseEl, showPause && !leaveAsk, wait); setShown(leaveEl, showPause && leaveAsk, wait);   // Esc: "Leave this run?" instead
 }
