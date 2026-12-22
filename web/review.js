@@ -8,7 +8,7 @@
 //   review.step(d), .range(d)         the next plot; the next cycle
 //   review.closeList()                true if the drop-down was open
 //   review.open                       set by show(); game.js clears it
-import { C3, plotFrame, niceStep, ticksOf, subscr, hl, vl, lineLab, dotAt, axText, optNum, ptsOf, minus, plotPower, DASHED, DOTTED } from "awesim/plots";
+import { C3, plotFrame, niceStep, ticksOf, subscr, hl, vl, lineLab, dotAt, axText, optNum, ptsOf, minus, plotPower, boldRoom, DASHED, DOTTED } from "awesim/plots";
 import { statusWord } from "awesim/flightlog";
 
 const EDGE = { L: 62, R: 66, T: 20, B: 44 };           // [px] round the plot area (the right one holds the lines' names and the optimum's number)
@@ -56,7 +56,7 @@ export function buildReview(el, kit) {
   const TIME = {
     power: { v: val("power"), scale: plotPower, zero: true, fields: [f.time, f.phase, f.power, f.force, f.cycle],
       optimum: (a, b) => steps(a, b).map(([t0, t1, w]) => { const P = kit.optimum(w); return P && [[t0, P], [t1, P]]; }).filter(Boolean) },
-    energy: { v: (i) => rec.value(i, "energy") / 3600, scale: (...v) => Math.max(...v.map(Math.abs)) >= 999.5 ? [1000, "kWh"] : [1, "Wh"], zero: true, fields: [f.time, f.energy, f.score, f.counted],
+    energy: { v: (i) => rec.value(i, "energy") / 3600, scale: (...v) => Math.max(...v.map(Math.abs)) >= 999.5 ? [1000, "kWh"] : [1, "Wh"], zero: true, fields: [f.time, f.phase, f.energy, f.score, f.counted],
       // the optimum's: its mean power, from the start of the first cycle in view
       optimum: (a, b) => {
         const c = rec.cycles[cycle ?? 0]; if (!c) return [];
@@ -94,6 +94,7 @@ export function buildReview(el, kit) {
     return fr;
   }
   const chosen = () => cycle === null ? null : rec.cycles[cycle];
+  const which = () => ["Cycle", chosen()?.n ?? "All"];   // the first field of each: always there, so the next ones stay put
   const range = (c) => samples(Math.max(c.t0, rec.t0), c.t1 ?? rec.t1), parts = () => rec.cycles.length ? rec.cycles.map(range) : [samples(rec.t0, rec.t1)];
   const law = () => kit.law(settings(span()[1]));
   const OTHER = {
@@ -113,10 +114,10 @@ export function buildReview(el, kit) {
       return svgOf(fr, "", g, labs + (Po ? optNum(fr.R + 6, Y(Po / d) + 4, Po / d) : ""));
     }, fields() {
       const c = chosen(), Po = kit.optimum(settings(rec.t1)[1]), best = flown.filter((k) => k.valid).sort((a, b) => b.power - a.power)[0], dash = ["–", ""];
-      if (c) return c.t1 === undefined ? [["Cycle", c.n], ["Mean power", ...dash], ["Counted", "not finished"]]
-        : [["Cycle", c.n], ["Mean power", ...powerIn(c.power)], ...(Po ? [["Optimum", signed(100 * c.power / Po, 0), "%"]] : []), ["Energy", ...energyIn(c.energy / 3600)], ["Time", c.time.toFixed(0), "s"], ["Counted", c.valid ? "yes" : `no: ${kit.whyWords(c.why)}`]];
+      if (c) return c.t1 === undefined ? [which(), ["Mean power", ...dash], ["Optimum", "–", "%"], ["Counted", "not finished"]]
+        : [which(), ["Mean power", ...powerIn(c.power)], ["Optimum", Po ? signed(100 * c.power / Po, 0) : "–", "%"], ["Energy", ...energyIn(c.energy / 3600)], ["Time", c.time.toFixed(0), "s"], ["Counted", c.valid ? "yes" : `no: ${kit.whyWords(c.why)}`]];
       const cs = flown.filter((k) => k.valid), time = cs.reduce((a, k) => a + k.time, 0);
-      return [["Mean power", ...(time ? powerIn(cs.reduce((a, k) => a + k.energy, 0) / time) : dash)], ["Optimum", score(rec.t1), "%"], ["Best cycle", ...(best ? powerIn(best.power) : dash)], ["Cycles counted", cs.length]];
+      return [which(), ["Mean power", ...(time ? powerIn(cs.reduce((a, k) => a + k.energy, 0) / time) : dash)], ["Optimum", score(rec.t1), "%"], ["Best cycle", ...(best ? powerIn(best.power) : dash)], ["Cycles counted", cs.length]];
     } },
     winch: { optimum: true, draw(W, H) {
       const l = law(), Fmax = kit.forceMax, [d, unit] = force(Fmax), lo = kit.speedMin, hi = kit.speedTop, st = niceStep(1.1 * Fmax / d, 5), top = Math.ceil(1.1 * Fmax / d / st) * st;
@@ -133,8 +134,8 @@ export function buildReview(el, kit) {
         (l.inMode !== "speed" && see(fr.L, Y(l.forceIn / d)) ? lineLab(fr.L + 6, Y(l.forceIn / d) + 15, "reel-in level", "start", C3.tick) : "");
       return svgOf(fr, "", g, labs);
     }, key: () => [["reel-out curve", C3.limit], ...cycleKey()], fields() {
-      const [o, n] = outIn(samples(...span()).filter(flying)), c = chosen(), kN = (is) => { const m = mean(is, (i) => rec.value(i, "Tground")); return m === null ? ["–", ""] : forceIn(m); };
-      return [...(c ? [["Cycle", c.n]] : []), ["Mean reel-out speed", num(mean(o, val("vWinch")), 1), "m/s"], ["Mean reel-out force", ...kN(o)], ["Mean reel-in speed", num(mean(n, val("vWinch")), 1), "m/s"], ["Mean reel-in force", ...kN(n)]];
+      const [o, n] = outIn(samples(...span()).filter(flying)), kN = (is) => { const m = mean(is, (i) => rec.value(i, "Tground")); return m === null ? ["–", ""] : forceIn(m); };
+      return [which(), ["Mean reel-out speed", num(mean(o, val("vWinch")), 1), "m/s"], ["Mean reel-out force", ...kN(o)], ["Mean reel-in speed", num(mean(n, val("vWinch")), 1), "m/s"], ["Mean reel-in force", ...kN(n)]];
     } },
     path: { optimum: true, draw(W, H) {
       const c = chosen(), best = kit.path(settings(span()[1])[1]), at = (is) => is.map(where), line = (is) => at(some(is, 3000));
@@ -155,8 +156,8 @@ export function buildReview(el, kit) {
       if (c) { const p = where(range(c)[0]), x = X(p[0]), y = Y(p[1]); if (x > fr.L && x < fr.R && y > fr.T && y < fr.B) labs += ring(x, y, C3.ink) + lineLab(x + 9, y + 4, "start"); }
       return svgOf(fr, "", g, labs);
     }, key: () => [...cycleKey(), ["reel-in", C3.ink, "d"]], fields() {
-      const c = chosen(), [a, b] = span(), [o] = outIn(samples(a, b).filter(flying)), ps = o.map(where), az = ps.map((p) => p[0]);
-      return [...(c ? [["Cycle", c.n]] : []), ["Figure eights", eights(o).toFixed(1)], ["Mean elevation, reel-out", ps.length ? (ps.reduce((s, p) => s + p[1], 0) / ps.length).toFixed(0) : "–", "°"],
+      const [a, b] = span(), [o] = outIn(samples(a, b).filter(flying)), ps = o.map(where), az = ps.map((p) => p[0]);
+      return [which(), ["Figure eights", eights(o).toFixed(1)], ["Mean elevation, reel-out", ps.length ? (ps.reduce((s, p) => s + p[1], 0) / ps.length).toFixed(0) : "–", "°"],
         ["Azimuth, reel-out", az.length ? `${signed(Math.min(...az), 0)} to ${signed(Math.max(...az), 0)}` : "–", "°"], ["Time", (b - a).toFixed(0), "s"]];
     } },
     polar: { draw(W, H) {
@@ -175,7 +176,7 @@ export function buildReview(el, kit) {
     }, key: () => [["reel-out", C3.ink, "o"], ["reel-in", C3.grey, "o"], ...(kit.stall === null ? [] : [["past the stall", C3.red, "o"]]), ["kite model", C3.limit]], fields() {
       const is = samples(...span()).filter((i) => flying(i) && rec.flag(i, "alphaValid")), [o, n] = outIn(is), near = is.filter((i) => kit.stall !== null && rec.value(i, "alpha") > kit.stall - 1), cl = mean(o, val("CL")), cd = mean(o, val("CD"));
       const CL = `C<sub>L</sub>`, time = near.reduce((s, i) => s + (i ? rec.times[i] - rec.times[i - 1] : 0), 0);
-      return [[`Mean ${CL}, reel-out`, num(cl, 2)], ["Mean L/D, reel-out", cd > 0 ? (cl / cd).toFixed(1) : "–"], [`Mean ${CL}, reel-in`, num(mean(n, val("CL")), 2)], ["Mean angle of attack, reel-out", num(mean(o, val("alpha")), 1), "°"], ...(kit.stall === null ? [] : [["Time within 1° of the stall or past it", time.toFixed(0), "s"]])];
+      return [which(), [`Mean ${CL}, reel-out`, num(cl, 2)], ["Mean L/D, reel-out", cd > 0 ? (cl / cd).toFixed(1) : "–"], [`Mean ${CL}, reel-in`, num(mean(n, val("CL")), 2)], ["Mean angle of attack, reel-out", num(mean(o, val("alpha")), 1), "°"], ...(kit.stall === null ? [] : [["Time within 1° of the stall or past it", time.toFixed(0), "s"]])];
     } },
     wind: { optimum: false, draw(W, H) {
       const w = settings(span()[1])[1], is = samples(...span()).filter((i) => !rec.flag(i, "launching") && !rec.flag(i, "crashed")), [o, n] = outIn(is), xy = (i) => [rec.value(i, "vw"), rec.value(i, "height")], z = kit.zone(w);
@@ -188,7 +189,7 @@ export function buildReview(el, kit) {
       return svgOf(fr, "", g, labs);
     }, key: () => [["reel-out", C3.ink, "o"], ["reel-in", C3.grey, "o"], ["wind profile", C3.limit]], fields() {
       const is = samples(...span()).filter((i) => !rec.flag(i, "launching") && !rec.flag(i, "crashed")), z = kit.zone(settings(span()[1])[1]), h = val("height"), m = mean(is, val("vw")), a = mean(is, h);
-      return [["Mean wind at kite", num(m, 1), "m/s"], ["Mean altitude", num(a, 0), "m"], ["Highest altitude", is.length ? is.reduce((s, i) => Math.max(s, h(i)), 0).toFixed(0) : "–", "m"], ...(z && is.length ? [["Time in the optimum zone", (100 * is.filter((i) => h(i) >= z.min && h(i) <= z.max).length / is.length).toFixed(0), "%"]] : [])];
+      return [which(), ["Mean wind at kite", num(m, 1), "m/s"], ["Mean altitude", num(a, 0), "m"], ["Highest altitude", is.length ? is.reduce((s, i) => Math.max(s, h(i)), 0).toFixed(0) : "–", "m"], ...(z && is.length ? [["Time in the optimum zone", (100 * is.filter((i) => h(i) >= z.min && h(i) <= z.max).length / is.length).toFixed(0), "%"]] : [])];
     } },
   };
   const cycleKey = () => { const c = chosen(); return c && rec.cycles.length > 1 ? [[`cycle ${c.n}`, C3.ink], ["other cycles", C3.grey]] : [[c ? `cycle ${c.n}` : rec.cycles.length > 1 ? "all cycles" : "flown", C3.ink]]; };
@@ -264,19 +265,36 @@ export function buildReview(el, kit) {
 
   // ---- the window ----
   const $ = (s) => el.querySelector(s);
-  const boxes = (rows) => rows.map(([lab, v, u = ""]) => `<span><span class="lab">${lab}</span>${fvBox(v, u, lab === "Optimum" ? " opt" : "")}</span>`).join("");
+  const WORDS = ["Phase", "Counted"];                  // words start at the left of their box, numbers end at its right
+  const boxes = (rows, wide = null) => rows.map(([lab, v, u = ""]) => `<span><span class="lab">${lab}</span>${fvBox(v, u, (lab === "Optimum" ? " opt" : "") + (WORDS.includes(lab) ? " wd" : ""))
+    .replace("<span", wide ? `<span style="width:${wide[lab]}px"` : "$&")}</span>`).join("");
+  // Each box under a plot is as wide as the longest text it gets in this flight (at any time, for any cycle), so nothing moves
+  // or resizes while the mouse goes along the plot or another cycle is picked. { label: px }, once per plot and flight
+  let widths = {};
+  function widthsOf(k) {
+    if (widths[k]) return widths[k];
+    const texts = {}, add = ([lab, v, u = ""]) => { (texts[lab] ??= new Map()).set(`${v}|${u}`.replace(/\d/g, "0"), [lab, v, u]); };   // (the digits are all as wide)
+    if (TIME[k]) for (const g of TIME[k].fields) for (let i = 0; i < rec.count; i++) add(g(i));
+    else { const was = cycle; for (cycle of [null, ...rec.cycles.keys()]) OTHER[k].fields().forEach(add); cycle = was; }
+    if (texts.Phase) for (const w of ["Launch", "Reel-out", "Reel-in"]) add(["Phase", w]);   // (as wide in every flight)
+    const box = document.createElement("div"); box.className = "rvnum"; box.style.cssText = "position:absolute;visibility:hidden"; $(".rvw").append(box);
+    const out = {};
+    for (const [lab, m] of Object.entries(texts)) { box.innerHTML = boxes([...m.values()]); out[lab] = Math.max(64, ...[...box.querySelectorAll(".fv")].map((e) => Math.ceil(parseFloat(getComputedStyle(e).width)))); }
+    box.remove();
+    return widths[k] = out;
+  }
   function show(r, i) {
     // the cycles in the recording (the very start of one at the end isn't worth a button), each with its number
     flown = r.cycles.map((c, k) => ({ ...c, n: k + 1 }));
     rec = { ...r, cycles: flown.filter((c) => (c.t1 ?? r.t1) - Math.max(c.t0, r.t0) > 1) };
-    info = i; api.open = true; zoom = null;
+    info = i; api.open = true; zoom = null; widths = {};
     [plot, cursor] = opening();
     const c = cycleAt(cursor); cycle = plot === "power" || c < 0 ? null : c;   // after a crash, a break or the last strike: its own cycle
     const n = rec.cycles.length, w = rec.changes.at(-1)[1];
     el.innerHTML = `<div class="win rvw"><div class="shead"><h2>Flight review</h2><span data-logo></span></div>
 <div class="rvtop"><button class="rvsel"><span></span><svg width="13" height="9"><polygon points="0,0 13,0 6.5,9" fill="currentColor"/></svg></button>
 <div class="rvlist">${PLOTS.map(([head, ...ps]) => `<div>${head}</div>${ps.map(([k, name]) => `<button data-plot="${k}">${name}</button>`).join("")}`).join("")}</div>
-<div class="rvrng"><button data-cycle="">Whole flight</button>${n > MANY ? "<span>Cycle</span>" : ""}${rec.cycles.map((c, k) => `<button data-cycle="${k}">${n > MANY ? "" : "Cycle "}${c.n}</button>`).join("")}<button class="rvall">Zoom out</button></div><div class="rvkey"></div></div>
+<div class="rvrng"><button data-cycle="">${boldRoom("Whole flight")}</button>${n > MANY ? "<span>Cycle</span>" : ""}${rec.cycles.map((c, k) => `<button data-cycle="${k}">${boldRoom(`${n > MANY ? "" : "Cycle "}${c.n}`)}</button>`).join("")}<button class="rvall">Zoom out</button></div><div class="rvkey"></div></div>
 <div class="rvplot"></div><div class="rvnum"></div>
 <div class="rvfoot"><button class="mb" data-rv="esc">${info.back} ${keycap("Esc")}</button><button class="mb on" data-rv="${info.next[0]}">${info.next[1]} ${keycap(info.next[2])}</button>
 <div class="rvfacts">${boxes([["Status", statusWord(rec.result)], ["Kite", info.kite], ["Pilot", info.pilot], ["Wind", `${w} m/s`], ["Run", rec.run > 0 ? fmtTime(rec.run) : "Free flight"]])}${rec.strikes?.length ? `<span><span class="lab">Strikes</span>${kit.strikeBlocks(rec.strikes.length)}</span>` : ""}</div></div></div>`;
@@ -291,14 +309,14 @@ export function buildReview(el, kit) {
     const p = TIME[plot], o = OTHER[plot], best = p ? p.optimum?.(...span()).length : o.optimum && kit.optimum(settings(rec.t1)[1]);
     box.innerHTML = p ? drawTime(p, W, H) : o.draw(W, H);
     $(".rvkey").innerHTML = (o?.key?.() ?? []).map(([t, col, how = ""]) => `<span><i class="${how}" style="color:${col}"></i>${t}</span>`).join("") + (best ? '<span class="opt"><i class="d"></i>Optimum</span>' : "");
-    if (p) read(cursor); else $(".rvnum").innerHTML = boxes(o.fields());
+    if (p) read(cursor); else $(".rvnum").innerHTML = boxes(o.fields(), widthsOf(plot));
   }
   function read(t) {                                   // the values at t: the line and the dot, and the fields
     if (!last?.time) return;
     cursor = t;
     const { fr, a, b } = last, i = nearest(Math.max(a, Math.min(b, t))), x = fr.X(rec.times[i]);
     $(".rvcur").innerHTML = x < fr.L - 0.5 || x > fr.R + 0.5 ? "" : vl(x, fr.T, fr.B, C3.ink, ` stroke-width="1"`) + dotAt(x, last.y(i));
-    $(".rvnum").innerHTML = boxes(TIME[plot].fields.map((g) => g(i)));
+    $(".rvnum").innerHTML = boxes(TIME[plot].fields.map((g) => g(i)), widthsOf(plot));
   }
   const nearest = (t) => { const i = rec.find(t); return i + 1 < rec.count && rec.times[i + 1] - t < t - rec.times[i] ? i + 1 : i; };
   function pick(k) { if (!TIME[k] || !TIME[plot]) zoom = null; plot = k; draw(); }   // (the same stretch of time in the next plot over time)

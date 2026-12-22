@@ -10,7 +10,7 @@ import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
 import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
-import { C3, PW, ptsOf, axText, minus, niceStep, subscr, hl, vl, DOTTED, DASHED, lineLab, dotAt, plotFrame, ticksOf, optNum, plotPower } from "awesim/plots";
+import { C3, PW, ptsOf, axText, minus, niceStep, subscr, hl, vl, DOTTED, DASHED, lineLab, dotAt, plotFrame, ticksOf, optNum, plotPower, boldRoom } from "awesim/plots";
 import { buildReview } from "awesim/review";
 import { flights, addFlight, clearFlights, flightDate, statusWord } from "awesim/flightlog";
 import { buildRecorder, saveRecording, recording, recorded, dropOldest, clearRecordings, openRecording } from "awesim/recorder";
@@ -2045,9 +2045,10 @@ function startReplay(r, from) {                        // r: a recording; from: 
   mode = play.pilot; runLength = play.run; paused = inMenu = freeLook = false; camMode = 0; infoLayer = 3; insetView = -1; insetK = 0; insetBig = false; setKcu(false); kcuMini = false; setHelpOpen(false);
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // no message of the flight before
   if (rover) { if (replay.rover) { placeRover(); rover.release(1); } else rover.group.visible = false; }
-  hideResults(); setShown(menu, false); document.body.classList.remove("in-menu"); windWindow.group.visible = true;
+  hideResults(); setShown(menu, false); document.body.classList.remove("in-menu"); windWindow.group.visible = true; rec.axes = {};
   helpKeys.innerHTML = HELP.replay; setTab(SIDE_TABS[0]);
-  whoEl.innerHTML = [`<b>${KITE_CARD[play.kite][0]}</b>`, PILOT_TEXT[play.pilot], `${play.wind} m/s`, flightDate(play.at), statusWord(play.result)].map((t) => `<span>${t}</span>`).join("");
+  whoEl.innerHTML = [["Kite", KITE_CARD[play.kite][0]], ["Pilot", PILOT_TEXT[play.pilot]], ["Wind", `${play.wind} m/s`], ["Date", flightDate(play.at)], ["Status", statusWord(play.result)]]
+    .map(([lab, v]) => `<span><span class="lab">${lab}</span>${v}</span>`).join("");
   replayBar.open(play);
   glide.T = 0; seekReplay(play.t0); layoutView();
 }
@@ -2178,6 +2179,7 @@ let insetK = 0, insetKt = 0;                                         // the view
 const INSET_SLIDE = 200;                                             // [ms]
 const insetTabH = () => Math.round((GS_H + 4) * insetScale());        // the bar and a 4 px gap above the picture's frame
 const gsBarBottom = () => INSET_M + Math.round(GS_H * insetScale());
+const WHO_TOP = 14, WHO_H = 48;                                       // [CSS px] the replay's description at the top left (index.html #rwho)
 // [CSS px] the drum view's bottom edge (white frame and grey ring included)
 const insetBottom = () => INSET_M + insetTabH() + INSET_FRAME + Math.round(INSET_H * insetScale()) + 3 + 1;
 document.body.insertBefore(insetFrame, document.getElementById("results"));   // under the end-of-run dimming, like the rest
@@ -2927,7 +2929,8 @@ function renderKcu() {                                 // drawn in the canvas, w
 // Minimal: the drum view's mirror image, as wide, sliding down from under the kite's head
 function kcuUnderHead() {
   const s = insetScale(), w = Math.round(INSET_W * s), h = Math.round(w / KCU_ASPECT), left = INSET_M + INSET_FRAME;
-  const top = INSET_M + insetTabH() + INSET_FRAME - Math.round((1 - kcuK) * (1 - kcuK) * (h + INSET_FRAME + 4)), under = gsBarBottom();
+  const more = replay ? WHO_TOP + WHO_H - INSET_M - Math.round(GS_H * s) : 0, under = gsBarBottom() + more;   // a replay: under the flight's description, higher than the head
+  const top = INSET_M + insetTabH() + more + INSET_FRAME - Math.round((1 - kcuK) * (1 - kcuK) * (h + INSET_FRAME + 4));
   const clip = Math.max(0, under + 1 - (top - 3)), cut = Math.max(0, under + INSET_FRAME - top);   // [px] of the frame, of the picture still under the head
   Object.assign(kcuFrame.style, { left: `${left - 3}px`, top: `${top - 3}px`, width: `${w}px`, height: `${h}px`, boxShadow: "0 0 0 1px var(--b-field-line)",
                                   clipPath: clip ? `inset(${clip}px -40px -40px -40px)` : "" });
@@ -3149,12 +3152,12 @@ function dockStack(k, on) {
 // (time in the cycle, reel speed, tension at the ground, tether length, power) and
 // the previous cycle's; at a cycle's end its numbers, and a bar if it counted.
 const REC_DT = 0.1, REC_MAX = 3000;                    // [s], samples (free flight with no cycles: the last 5 min)
-const rec = { ref: null, cur: [], prev: [], curIsCycle: false, tStart: null, t0: 0, sampleT: -Infinity, lastT: -Infinity, closed: 0, last: null, bars: [] };
+const rec = { ref: null, cur: [], prev: [], curIsCycle: false, tStart: null, t0: 0, sampleT: -Infinity, lastT: -Infinity, closed: 0, last: null, bars: [], axes: {} };
 function recordCycle(o) {
   const cy = o.cycle;
   if (!cy) return;
   if (cy !== rec.ref || o.t < rec.lastT)               // a new flight
-    Object.assign(rec, { ref: cy, cur: [], prev: [], curIsCycle: false, tStart: null, t0: o.t, sampleT: -Infinity, closed: cy.closed, last: null, bars: [] });
+    Object.assign(rec, { ref: cy, cur: [], prev: [], curIsCycle: false, tStart: null, t0: o.t, sampleT: -Infinity, closed: cy.closed, last: null, bars: [], axes: replay ? rec.axes : {} });   // (a jump in a replay keeps the axes)
   rec.lastT = o.t;
   if (cy.closed > rec.closed) {                        // a cycle ended
     rec.closed = cy.closed;
@@ -3176,14 +3179,14 @@ function recordCycle(o) {
 // markup helpers
 const numBox = (k, unit) => `<span class="nb"><span class="in"><b data-k="${k}"></b>${unit ? `<span class="u">${unit}</span>` : ""}</span></span>`;
 const pair = (l1, k1, u1, l2, k2, u2, cls = "") => `<div class="pair${cls ? ` ${cls}` : ""}"><span class="lab">${l1}</span>${numBox(k1, u1)}${l2 ? `<span class="lab">${l2}</span>${numBox(k2, u2)}` : ""}</div>`;
-const segs = (key, opts) => `<span class="sg" data-seg="${key}">${opts.map(([v, t]) => `<button class="so" data-act="${key}" data-v="${v}">${t}</button>`).join("")}</span>`;
+const segs = (key, opts) => `<span class="sg" data-seg="${key}">${opts.map(([v, t]) => `<button class="so" data-act="${key}" data-v="${v}">${boldRoom(t)}</button>`).join("")}</span>`;
 // a stepper: − and + for a number, triangles left and right for a choice of words (words = true)
 const TRI = (d) => `<svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><polygon points="${d < 0 ? "7,0 7,10 0,5" : "1,0 1,10 8,5"}" fill="currentColor"/></svg>`;
 const stepper = (key, words = false) => `<span class="stp${words ? " words" : ""}" data-stp="${key}"><button data-act="${key}" data-v="-1">${words ? TRI(-1) : "−"}</button>` +
   `<span data-k="${key}"></span><button data-act="${key}" data-v="1">${words ? TRI(1) : "+"}</button></span>`;
 const srow = (label, keysList, ctrl) => `<div class="srow"><span>${label}</span>${keysList.map(keycap).join("")}${ctrl}</div>`;
 const swatch = (c) => `<span class="sw" style="background:${c}"></span>`;
-const toggles = (key) => `<span class="sg"><button class="so on" data-act="${key}" data-v="last">${swatch(C3.grey)}Last</button><button class="so on" data-act="${key}" data-v="cur">${swatch(C3.ink)}Current</button></span>`;
+const toggles = (key) => `<span class="sg"><button class="so on" data-act="${key}" data-v="last">${swatch(C3.grey)}${boldRoom("Last")}</button><button class="so on" data-act="${key}" data-v="cur">${swatch(C3.ink)}${boldRoom("Current")}</button></span>`;
 const plotBox = (k, style = "") => `<div class="plot" data-p="${k}"${style ? ` style="${style}"` : ""}></div>`;
 const secOf = (t) => sideEl.querySelector(`section[data-tab="${t}"]`);
 // the optimum's key at the right of a plot's header (not clickable; hidden with no optimum, showOptKeys)
@@ -3195,7 +3198,7 @@ secOf("winch").innerHTML = `<h3>Winch curve</h3>
     ${srow("Reel-out curve", ["W", "S"], stepper("out"))}
     ${PLANE ? "" : srow("Reel-in", ["V"], segs("inmode", [["force", "Force"], ["speed", "Speed"]]))}
     ${srow("Reel-in level", ["W", "S"], stepper("in"))}</div>`;
-secOf("kite").innerHTML = `<div class="ttl"><h3>Polar</h3>${PLANE ? "" : `<span class="sg" data-seg="phase"><span class="so" data-v="out">Reel-out</span><span class="so" data-v="in">Reel-in</span></span>`}</div>${plotBox("polar")}
+secOf("kite").innerHTML = `<div class="ttl"><h3>Polar</h3>${PLANE ? "" : `<span class="sg" data-seg="phase"><span class="so" data-v="out">${boldRoom("Reel-out")}</span><span class="so" data-v="in">${boldRoom("Reel-in")}</span></span>`}</div>${plotBox("polar")}
   ${pair("α", "alpha", "°", "L/D", "ld", "")}${pair("C<sub>L</sub>", "cl", "", "C<sub>D</sub>", "cd", "")}
   <h3>Attitude</h3>
   <div class="bpair"><span class="lab">Sideslip β</span><span class="bx" data-bar="beta"></span>${numBox("beta", "°")}</div>
@@ -3414,12 +3417,26 @@ sideClose.addEventListener("click", () => { setLayer(1); keyNote("1", `Info: ${L
 // Cycle tab, Power (06 visual identity step 37): power over the cycle's time (last grey, this one ink with a
 // dot), the optimum's mean power dashed magenta, its number at the line's end in the right margin; the
 // "- - Optimum" key sits at the right of the toggle row
+// A plot's axis holds still through the phases and cycles of a flight: it starts wide enough for a whole cycle where there is
+// something to tell that (from), and after that it only grows, when a value would leave it. Another wind starts it again
+function heldAxis(k, lo, hi, from) {
+  const w = sim.cmd.windRef, a = rec.axes[k]?.w === w ? rec.axes[k] : (rec.axes[k] = { w, lo: from?.[0] ?? lo, hi: from?.[1] ?? hi });
+  a.lo = Math.min(a.lo, lo); a.hi = Math.max(a.hi, hi);
+  return [a.lo, a.hi];
+}
+// what a cycle at the optimum spans at this wind: [reel-in's power, reel-out's, with their peaks] [W], and its time [s].
+// The aircraft have none: a sixth of the winch's most, either way (what they reach in a normal flight)
+function optSpan() {
+  const at = (k) => sim.optimum.at(k, sim.cmd.windRef), most = DATA.tether.force_max * DATA.winch.speed_max / 6;
+  return !sim.optimum ? { P: [-most, most], t: 0 } : { P: [2 * at("reel_in_tension") * at("reel_in_speed"), PEAK * at("reel_out_tension") * at("reel_out_speed")], t: at("cycle_time") };
+}
+const PEAK = 1.5;                                      // [-] a figure eight's highest power over the reel-out's mean
 function drawPower(o) {
-  const Popt = optPower();
+  const Popt = optPower(), opt = optSpan();
   const tEnd = (s) => s.length ? s[s.length - 1][0] : 0;
-  const tHi = Math.max(60, Math.ceil(Math.max(tEnd(rec.cur), tEnd(rec.prev)) / 20) * 20);
+  const tHi = Math.ceil(heldAxis("time", 0, Math.max(60, tEnd(rec.cur), tEnd(rec.prev)), opt && [0, Math.max(60, 1.1 * opt.t)])[1] / 20) * 20;
   const ps = rec.cur.concat(rec.prev).map((p) => p[4]);
-  let hi = Math.max(Popt ? 1.3 * Popt : 0, 1000, ...ps), lo = Math.min(0, ...ps);
+  let [lo, hi] = heldAxis("power", Math.min(0, ...ps), Math.max(Popt ? 1.3 * Popt : 0, 1000, ...ps), opt?.P);
   const step = niceStep(hi - lo, 4); hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
   const [pd, pu] = plotPower(hi, lo);
   const f = plotFrame({ H: 182 + growH(0.55), L: 46, R: 48, T: 12, B: 36, x: [0, tHi], y: [lo, hi], xTicks: ticksOf(0, tHi, tHi > 120 ? 40 : 20), yTicks: ticksOf(lo, hi, step),
@@ -3449,13 +3466,13 @@ function drawBars(o) {
   const best = Math.max(...rec.bars, -Infinity);
   if (!bars.length && now === null) {                  // nothing to draw yet: say so, not an empty 0–1 kW axis (06 step 66)
     showOptKeys(!!Popt);
-    plot("bars", `<svg width="${PW}" height="148">${axText(PW / 2, 74, "No full cycle yet")}</svg>`);
+    plot("bars", `<svg width="${PW}" height="${148 + growH(0.45)}">${axText(PW / 2, 74, "No full cycle yet")}</svg>`);
     return;
   }
-  let hi = Math.max(Popt ? 1.2 * Popt : 0, 1000, ...bars, now ?? 0), lo = Math.min(0, now ?? 0);
+  let [lo, hi] = heldAxis("bars", Math.min(0, now ?? 0), Math.max(Popt ? 1.2 * Popt : 0, 1000, ...bars, now ?? 0));
   const step = niceStep(hi - lo, 2); hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;   // 0, 10, 20 kW
   const [pd, pu] = plotPower(hi, lo);
-  const n = Math.max(bars.length + (now !== null ? 1 : 0), 5);
+  const n = BARS_MAX + 1;                              // room for them all and "now", so a bar stays where it was drawn
   const f = plotFrame({ H: 148 + growH(0.45), L: 46, R: 48, T: 20, B: 36, x: [0, n], y: [lo, hi], xTicks: [], yTicks: ticksOf(lo, hi, step), xGrid: false,
                         yFmt: (p) => minus(+(p / pd).toFixed(1)), xTitle: "Cycle", yTitle: `Power (${pu})` });
   const { Y } = f, slot = (f.R - f.L) / n, bw = slot * 0.62, Xc = (i) => f.L + slot * (i + 0.5);

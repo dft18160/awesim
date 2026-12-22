@@ -6,6 +6,8 @@ export const C3 = { ink: "#1a1d21", mag: "#c0399a", trail: "#2f6fb5", red: "#d63
 export const PW = 350;                                        // [px] every plot as wide as the text column
 export const ptsOf = (pts, X, Y) => pts.map(([a, b]) => `${X(a).toFixed(1)},${Y(b).toFixed(1)}`).join(" ");
 export const axText = (x, y, s, anchor = "middle", style = "") => `<text class="ax" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" text-anchor="${anchor}"${style ? ` style="${style}"` : ""}>${s}</text>`;
+// a word that turns semi-bold when it is chosen: it always takes the bold word's room, so its neighbours stay put (index.html .bt)
+export const boldRoom = (s) => `<span class="bt" data-t="${s}">${s}</span>`;
 export const minus = (s) => String(s).replace(/^-/, "−");
 export function niceStep(range, n) { const r = range / n, e = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map((k) => k * e).find((k) => k >= r); }
 export const subscr = (c, i) => `${c}<tspan baseline-shift="sub" font-size="9">${i}</tspan>`;

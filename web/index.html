@@ -47,9 +47,14 @@
      numbers. --foot: the height at the page's bottom that is taken. After 3 s without the mouse or a key (.idle) only the tags stay */
   #rbar { position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); box-sizing: border-box; display: none; align-items: stretch; background: var(--b-strip);
           border-top: 1px solid var(--b-strip-line); color: var(--b-ink); font: 500 15px var(--font-b); white-space: nowrap; user-select: none; transition: opacity .3s; }
-  #rwho { position: absolute; left: 10px; top: 10px; display: none; align-items: center; gap: 12px; height: 36px; box-sizing: border-box; padding: 0 11px 1px; background: var(--b-hud);
-          border: 1px solid rgba(154,161,170,0.9); border-radius: 2px; font: 500 15px var(--font-b); color: var(--b-ink); pointer-events: none; transition: opacity .3s; }
-  #rwho b { font: 600 17px var(--font-b); }
+  #rwho { position: absolute; left: 10px; top: 14px; display: none; align-items: stretch; height: 48px; box-sizing: border-box; background: var(--b-hud);   /* level with the tags at the top centre, and as high; game.js WHO_TOP, WHO_H */
+          border: 1px solid rgba(154,161,170,0.9); border-radius: 2px; color: var(--b-ink); pointer-events: none; transition: opacity .3s; white-space: nowrap; }
+  /* a small heading over each value, a line between them, as the bottom bar's fields */
+  #rwho > span { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 10px 1px; border-left: 1px solid var(--b-strip-line); font: 600 16px/1.1 var(--font-b); } #rwho > span:first-child { border-left: 0; }
+  #rwho .lab { font: 500 13px/1.1 var(--font-b); color: var(--b-label); }
+  @media (max-width: 1100px) { #rwho > span { padding: 0 7px 1px; } }   /* clear of the Replay tag */
+  @media (max-width: 990px) { #rwho > span:nth-child(4) { display: none; } }   /* (then without the date) */
+  .bt { display: inline-grid; } .bt::after { content: attr(data-t); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }   /* plots.js boldRoom */
   body.replay #rbar, body.replay:not(.num) #rwho { display: flex; } body.replay.num #rbar { bottom: var(--strip-h); } body.replay.num { --foot: calc(2 * var(--strip-h)); }
   body.replay:not(.num) :is(#strip, #l2kite, #l2gs, .wstack), body.replay:not(.num):not(.drum) :is(.inset-frame:not(.kcuf), .gsbar), body.replay #keys-float button { display: none !important; }
   body.replay.idle { cursor: none; } body.replay.idle :is(#rbar, #rwho) { opacity: 0; }
@@ -203,6 +208,7 @@
   #centre .ap .apd .r { fill: none; stroke: var(--b-ink); stroke-width: 1.5; }
   #centre .ap .apd .f { fill: var(--b-engaged); animation: ap-blink 2s ease-in-out infinite; }
   #centre .pw { font: 600 20px var(--font-b); line-height: 1.1; }
+  #centre [data-key="phase"] .pw { display: inline-grid; } #centre [data-key="phase"] .pw::after { content: "Reel-out"; height: 0; overflow: hidden; visibility: hidden; }   /* the tag as wide in every phase */
   #centre .pr { display: flex; align-items: center; gap: 8px; }   /* the ring and the phase word */
   #centre .pr svg { flex: none; }
   /* result cards (the cycle at the centre, the wind at the left): a title, then label-over-box columns, see-through (06 step 66) */
@@ -520,7 +526,7 @@
   .rvkey span { display: inline-flex; align-items: center; gap: 6px; } .rvkey i { width: 16px; border-top: 2px solid currentColor; } .rvkey i.d { border-top-style: dashed; } .rvkey i.o { width: 7px; height: 7px; border: 0; border-radius: 50%; background: currentColor; } .rvkey .opt { font-weight: 600; color: var(--b-optimum); }
   .rvplot { flex: 1 1 0; min-height: 0; margin-top: 8px; background: #fff; border: 1px solid var(--b-line-2); overflow: hidden; cursor: crosshair; } .rvplot svg { display: block; width: 100%; height: 100%; user-select: none; }
   #review .rvb { font: 600 13px var(--font-b); fill: #fff; } .rvnum sub { font-size: 0.7em; line-height: 0; } .rvrng .rvall { margin-left: 8px; }
-  .rvnum { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; min-height: 34px; margin-top: 10px; } .rvnum > span { display: inline-flex; align-items: center; gap: 9px; } .rvnum .fv { min-width: 64px; }
+  .rvnum { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; min-height: 34px; margin-top: 10px; } .rvnum > span { display: inline-flex; align-items: center; gap: 9px; } .rvnum .fv.wd { justify-content: flex-start; }
   .rvfoot { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--b-line-2); } .rvfoot .mb { width: 220px; }
   .rvfacts { display: flex; gap: 16px; margin-left: auto; } .rvfacts > span { display: grid; gap: 3px; } .rvfacts .lab { font-size: 14px; } .rvfacts .fv { min-width: 0; height: 32px; font-size: 18px; justify-content: flex-start; } .rvfacts .pips { height: 32px; align-items: center; }
   #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* every scene cut's cross-fade (game.js sceneFade) */
@@ -625,7 +631,7 @@
   #side .ttl [data-seg="phase"] .so::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--b-field-line); }
   #side .ttl [data-seg="phase"] .so.on { font-weight: 600; }
   #side .ttl [data-seg="phase"] .so.on::before { background: var(--b-ink); border-color: var(--b-ink); }
-  #side .nb b[data-k="phaseW"] { font-size: 17px; }   /* "Reel-out" fits the 76 px box */
+  #side .nb:has([data-k="phaseW"]) { justify-content: flex-start; } #side .nb b[data-k="phaseW"] { font-size: 17px; }   /* "Reel-out" fits the 76 px box */
   /* number boxes (as the rows'): label, then a white box with the number right-aligned */
   #side .pair.l1 { grid-template-columns: 1.4fr 76px 0.6fr 76px; }   /* a long first label (Tether length) on one line */
   #side .pair { display: grid; grid-template-columns: 1fr 76px 1fr 76px; gap: calc(5px + var(--sg, 0px) / 2) 12px; align-items: center; margin-top: calc(5px + var(--sg, 0px) / 2); }
@@ -811,7 +817,7 @@
   <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
 </div></div>
 <div id="side">
-  <div class="tabs"><button data-tab="winch">Winch</button><button data-tab="kite">Kite</button><button data-tab="cycle">Cycle</button><button data-tab="wind">Wind</button><button data-tab="view">View</button><span class="kc"><span>Tab</span></span><button class="ib sx" tabindex="-1" title="close (L or 1)">✕</button></div>
+  <div class="tabs"><button data-tab="winch"><span class="bt" data-t="Winch">Winch</span></button><button data-tab="kite"><span class="bt" data-t="Kite">Kite</span></button><button data-tab="cycle"><span class="bt" data-t="Cycle">Cycle</span></button><button data-tab="wind"><span class="bt" data-t="Wind">Wind</span></button><button data-tab="view"><span class="bt" data-t="View">View</span></button><span class="kc"><span>Tab</span></span><button class="ib sx" tabindex="-1" title="close (L or 1)">✕</button></div>
   <section data-tab="winch"><h3>Winch</h3></section>
   <section data-tab="kite"><h3>Aerodynamics</h3></section>
   <section data-tab="cycle"><h3>Power</h3></section>
