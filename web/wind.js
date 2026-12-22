@@ -112,3 +112,72 @@ export async function buildWindow() {
     },
   };
 }
+
+// ---------------- the streamers ----------------
+// Each is a stretch of a slightly wavy path through the air, moving along it at the wind's speed where it is: longer means
+// faster. Only its front moves on the processor; the shader lays the points behind it.
+const POINTS = 14;                                     // along one streamer
+const AIR = { n: 240, lo: [-60, -260, 4], size: [620, 520, 300], seconds: 2.6, width: 2.8, alpha: 0.70, close: 12 };   // through the whole window: x downwind, y across, z up [m]
+const ROUND = { n: 400, reach: 72, seconds: 1.5, width: 2.4, alpha: 0.80, close: 6 };   // round the kite, gone at reach [m] (about 170 in sight)
+const SWAP = 0.9;                                      // [s] from one set to the other
+const wrap = (v, lo, size) => lo + ((v - lo) % size + size) % size;
+function streamerSet({ n, seconds, width, alpha, close, reach = 0 }, scale) {
+  const g = new THREE.InstancedBufferGeometry(), along = [], index = [];
+  for (let i = 0; i < POINTS; i++) for (const s of [-1, 1]) along.push(i / (POINTS - 1), s, 0);
+  for (let v = 0; v < 2 * (POINTS - 1); v += 2) index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+  g.setAttribute("position", new THREE.Float32BufferAttribute(along, 3)); g.setIndex(index); g.instanceCount = n;
+  g.setAttribute("side", new THREE.Float32BufferAttribute(along.filter((_, i) => i % 3 === 1), 1));
+  const front = new THREE.InstancedBufferAttribute(new Float32Array(4 * n), 4).setUsage(THREE.DynamicDrawUsage);   // x, y, z, length
+  const kind = new THREE.InstancedBufferAttribute(new Float32Array(4 * n), 4), end = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < n; i++) kind.setXYZW(i, 2 * Math.PI * Math.random(), 2 * Math.PI * Math.random(), 0.8 + 0.5 * Math.random(), 0.6 + 0.4 * Math.random());   // two waves, length, brightness
+  g.setAttribute("front", front); g.setAttribute("kind", kind); g.setAttribute("end", end);
+  const u = { edge: { value: 0.22 }, kite: { value: new THREE.Vector3() }, set: { value: new THREE.Vector4(width, alpha, close * scale, reach * scale) }, shown: { value: 0 } };
+  const mesh = lineMesh(g, `
+    uniform vec3 kite; uniform vec4 set; uniform float shown;
+    attribute vec4 front, kind; attribute float end;
+    vec3 at(float s) {
+      float x = front.x - front.w * (1.0 - s);
+      return vec3(x, front.y + 1.1 * sin(x / 19.0 + kind.x) + 0.5 * sin(x / 7.7 + kind.y), max(0.4, front.z + 0.8 * sin(x / 23.0 + kind.y)));
+    }
+    void main() {
+      float s = position.x, d = 1.0 / ${(POINTS - 1).toFixed(1)}; vec3 p = at(s);
+      float a = shown * set.y * kind.w * end * pow(s, 1.4) * smoothstep(set.z, 2.5 * set.z, distance(p, cameraPosition));
+      if (set.w > 0.0) a *= 1.0 - smoothstep(0.35 * set.w, set.w, distance(p, kite));
+      corner(p, at(max(s - d, 0.0)), at(min(s + d, 1.0)), set.x * (0.35 + 0.65 * s), a);
+    }`, u, 2.6);
+  mesh.visible = false;
+  return { mesh, u, front, kind, end, n, seconds };
+}
+// speed(z) [m/s]; airScale, kiteScale: how much larger than for the V3 the window and the kite are
+export function buildStreamers({ airScale = 1, kiteScale = 1 } = {}) {
+  const group = new THREE.Group(), air = streamerSet(AIR, airScale), round = streamerSet(ROUND, kiteScale);
+  group.add(air.mesh, round.mesh);
+  const lo = AIR.lo.map((v) => v * airScale), size = AIR.size.map((v) => v * airScale), reach = ROUND.reach * kiteScale;
+  for (let i = 0; i < air.n; i++) air.front.setXYZ(i, ...lo.map((v, c) => v + Math.random() * size[c]));
+  for (let i = 0; i < round.n; i++) round.front.setXYZ(i, ...[0, 1, 2].map(() => Math.random() * 1000 * kiteScale));   // wrapped round the kite below
+  let near = null, sky = 1;                            // near: 0 all through the air, 1 round the kite
+  return {
+    group,
+    fade(k) { sky = k; },                               // 0 not there .. 1 as always
+    // dt [s] the air moves on, real [s] since the last frame, atKite: which set
+    update(dt, real, speed, kite, atKite) {
+      near = near === null ? +atKite : THREE.MathUtils.clamp(near + (atKite ? 1 : -1) * real / SWAP, 0, 1);
+      for (const [s, shown] of [[air, sky * (1 - near)], [round, sky * near]]) {
+        s.mesh.visible = shown > 0; s.u.shown.value = shown; s.u.kite.value.copy(kite);
+        if (!s.mesh.visible) continue;
+        const f = s.front.array;
+        // the box the round ones live in: a little longer downwind, for a front past the reach whose tail is still in it
+        const spare = s === round ? speed(kite.z + reach) * s.seconds * 1.3 * kiteScale : 0;
+        for (let i = 0; i < s.n; i++) {
+          const j = 4 * i;
+          if (s === round) { f[j + 1] = wrap(f[j + 1], kite.y - reach, 2 * reach); f[j + 2] = wrap(f[j + 2], kite.z - reach, 2 * reach); }
+          const u = speed(f[j + 2]);
+          f[j] += u * dt; f[j + 3] = u * s.seconds * s.kind.array[j + 2] * (s === round ? kiteScale : airScale);
+          if (s === round) { f[j] = wrap(f[j], kite.x - reach, 2 * reach + spare); s.end.array[i] = f[j + 2] > 2 ? 1 : 0; }
+          else { f[j] = wrap(f[j], lo[0], size[0]); const k = (f[j] - lo[0]) / size[0]; s.end.array[i] = Math.min(1, 8 * k, 8 * (1 - k)); }   // in and out over the first and last eighth
+        }
+        s.front.needsUpdate = s.end.needsUpdate = true;
+      }
+    },
+  };
+}

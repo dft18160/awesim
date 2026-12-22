@@ -6,7 +6,7 @@ import { buildStation, buildMast, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
 import { applyView, flyIn, pilotView, chaseView, sideView, topView, orbitView } from "awesim/views";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
-import { buildWindow } from "awesim/wind";
+import { buildWindow, buildStreamers } from "awesim/wind";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -260,28 +260,6 @@ function updateWindsock(dt) {
 for (const g of [windsock, sockPole]) g.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
 
 const DEG = Math.PI / 180;
-// wind streaks: short lines all through the wind window, carried downwind at
-// the local wind speed; one leaving the volume downwind re-enters upwind, so the
-// air is seen moving everywhere and never with the kite
-const STREAK_N = 1500;
-const STREAK_LO = [-80, -450, 2], STREAK_SIZE = [600, 900, 450];   // [m] the volume: x downwind, y across, z up
-const streakGeom = new THREE.BufferGeometry();
-streakGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6 * STREAK_N), 3));
-const streakPos = Array.from({ length: STREAK_N }, () => [0, 1, 2].map((c) => STREAK_LO[c] + Math.random() * STREAK_SIZE[c]));
-const streaks = new THREE.LineSegments(streakGeom, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false }));
-streaks.frustumCulled = false; scene.add(streaks);
-function updateStreaks(dt) {
-  const a = streakGeom.attributes.position.array;
-  for (let i = 0; i < STREAK_N; i++) {
-    const p = streakPos[i];
-    const u = globalThis.KitePhysics.windSpeed(sim.cmd.windRef, p[2]);
-    p[0] = STREAK_LO[0] + ((p[0] + u * dt - STREAK_LO[0]) % STREAK_SIZE[0] + STREAK_SIZE[0]) % STREAK_SIZE[0];
-    const len = Math.min(0.6 * u, 8);
-    a.set([p[0], p[1], p[2], p[0] + len, p[1], p[2]], 6 * i);
-  }
-  streakGeom.attributes.position.needsUpdate = true;
-}
-
 // ---------------- kite model (kite.js: deformed shapes from the ROM identification sweep) ----------------
 // DATA.shapes: the coupled VSM + wireframe states on a (u_p, u_s) grid, every
 // node in the kite frame (KCU at the origin, z along the bridle resultant,
@@ -438,6 +416,11 @@ const CAM_MODES = ["pilot", "chase", "side", "top", "orbit"];
 let firstFrame = true, zbCentre = [0, 0, 1];
 // the camera's distances scale with the aircraft (MegAWES: ~5x the V3's span)
 const VIEW = PLANE ? Math.max(1, PLANE.b / 8.3) : 1;
+// the wind's streamers (wind.js): the air they fill grows with the tether, the ones round the kite with its span
+const V3_TETHER = 415;                                 // [m] what their sizes were chosen for
+const streamers = buildStreamers({ airScale: Math.max(1, DATA.tether.length_max / V3_TETHER), kiteScale: VIEW });
+outOfDrumView(streamers.group);
+const windAt = (z) => globalThis.KitePhysics.windSpeed(sim.cmd.windRef, z);
 const views = { pilot: pilotView(), chase: chaseView(VIEW), side: sideView(), top: topView(), orbit: orbitView() };   // the cameras (views.js)
 const seenBox = new THREE.Box3();
 // Free look: dragging in the picture turns the camera round the kite (in the Orbit view round the whole system), scrolling
@@ -1636,7 +1619,7 @@ function showSky(dt) {
   const k = !inMenu && flying() ? 0 : Math.min(1, skyK + dt / SKY_IN);
   if (k === skyK) return;
   skyK = k;
-  for (const lines of [optimum, windWindow]) lines.fade(THREE.MathUtils.smoothstep(k, 0, 1));
+  for (const lines of [optimum, windWindow, streamers]) lines.fade(THREE.MathUtils.smoothstep(k, 0, 1));
 }
 function showLanding() {
   const b = document.body.classList, on = !inMenu && flying();
@@ -1958,7 +1941,7 @@ function frame(now) {
   }
   firstFrame = false;
 
-  updateStreaks(live ? elapsed : 0);
+  streamers.update(live ? elapsed : 0, elapsed, windAt, p, !inMenu && mode === "chase");
   updateHud(o);
   updatePhaseRing(o, paused || inMenu || run.over ? 0 : elapsed);
   updateMessages(o, paused || inMenu || run.over ? 0 : elapsed);
