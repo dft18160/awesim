@@ -3479,7 +3479,8 @@ function updateSide(o) {
     put("alpha", signed(o.alphaWingDeg ?? o.alphaDeg, 1)); put("ld", cd > 0 ? (cl / cd).toFixed(1) : "–");
     put("cl", signed(cl, 2)); put("cd", cd.toFixed(3));
     put("beta", signedFix(o.betaDeg, 0)); put("roll", signedFix(o.rollDeg, 0)); put("turn", signedFix(o.turnRate / DEG, 0));
-    put("vkite", o.vTau.toFixed(1)); put("va", o.va.toFixed(1)); putU("tground", forceIn(o.Tground));   // as the row (06 consistency W11) put("sag", tetherSag().toFixed(1));
+    put("vkite", o.vTau.toFixed(1)); put("va", o.va.toFixed(1)); putU("tground", forceIn(o.Tground));   // as the row (06 consistency W11)
+    put("sag", tetherSag().toFixed(1));
     put("kcu", `×${sim.cmd.rateScale.toFixed(2)}`);
   } else if (sideTab === "cycle") {
     drawPower(o); putCycleTable(o); drawBars(o);
