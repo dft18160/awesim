@@ -5,7 +5,7 @@ import * as THREE from "three";
 const D = Math.PI / 180;
 const direction = (el, az) => new THREE.Vector3(Math.cos(el * D) * Math.cos(az * D), Math.cos(el * D) * Math.sin(az * D), Math.sin(el * D));
 
-// Both are lines with a white core and a soft dark edge, so they read on clouds and on grass. Their width is in pixels: the
+// Both are lines with a white core (the KCU camera's outline, kcucam.js, uses them too, in its own colour) and a soft dark edge, so they read on clouds and on grass. Their width is in pixels: the
 // shader puts two corners at every point, one on each side of the line. (Colours are the screen's own, not converted.)
 const LINE_VERTEX = `
   uniform vec2 res;
@@ -21,17 +21,17 @@ const LINE_VERTEX = `
     c.xy += vec2(-d.y, d.x) * side * 2.0 * vHalf / res * c.w; gl_Position = c;
   }`;
 const LINE_FRAGMENT = `
-  uniform float edge;
+  uniform float edge; uniform vec3 core;
   varying float vSide, vAlpha, vCore, vHalf;
   void main() {
-    float s = abs(vSide) * vHalf, core = clamp(vCore + 0.5 - s, 0.0, 1.0) * min(1.0, 2.0 * vCore), rim = (1.0 - smoothstep(0.6 * vCore, vHalf, s)) * edge;
-    float a = max(core, rim) * vAlpha;
+    float s = abs(vSide) * vHalf, line = clamp(vCore + 0.5 - s, 0.0, 1.0) * min(1.0, 2.0 * vCore), rim = (1.0 - smoothstep(0.6 * vCore, vHalf, s)) * edge;
+    float a = max(line, rim) * vAlpha;
     if (a < 0.004) discard;
-    gl_FragColor = vec4(mix(vec3(0.05, 0.09, 0.16), vec3(1.0), core / max(max(core, rim), 1e-3)), a);
+    gl_FragColor = vec4(mix(vec3(0.05, 0.09, 0.16), core, line / max(max(line, rim), 1e-3)), a);
   }`;
-function lineMesh(geometry, vertexShader, uniforms, order) {
+export function lineMesh(geometry, vertexShader, uniforms, order, color = [1, 1, 1]) {
   const res = new THREE.Vector2(1, 1), view = new THREE.Vector4();
-  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: LINE_VERTEX + vertexShader, fragmentShader: LINE_FRAGMENT, uniforms: { res: { value: res }, ...uniforms } });
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: LINE_VERTEX + vertexShader, fragmentShader: LINE_FRAGMENT, uniforms: { res: { value: res }, core: { value: new THREE.Vector3(...color) }, ...uniforms } });
   const mesh = new THREE.Mesh(geometry, m);
   mesh.frustumCulled = false; mesh.renderOrder = order;
   mesh.onBeforeRender = (renderer) => { renderer.getViewport(view); res.set(view.z, view.w); m.uniformsNeedUpdate = true; };
