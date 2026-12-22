@@ -1,7 +1,7 @@
 // The scenery (issue 12): a Dutch polder round the station, on a soft, hazy day. Rendering only, no physics.
 // World frame as in game.js: x downwind, y left, z up, the station at the origin.
 //
-//   const scenery = buildScenery({ scene, renderer, camera, logo });
+//   const scenery = buildScenery({ scene, renderer, camera, logo, logoDark });   logo, logoDark: canvases with the word mark, white and dark
 //   scenery.ready                   resolves when the images are in (until then plain colours)
 //   scenery.beforeRender(dt, wind)  once a frame, before the main view: what moves (dt = 0 stands still, wind in m/s),
 //                                   the sun's shadow map, the grass only from close by
@@ -128,7 +128,7 @@ function siteTexture(toField, sunDir, aniso) {
 }
 
 // logo: a canvas with the dark word mark
-export function buildScenery({ scene, renderer, camera, logo }) {
+export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   const rnd = randomFrom(5), aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
   const world = new THREE.Group(); scene.add(world);
   const waiting = [];
@@ -509,7 +509,7 @@ export function buildScenery({ scene, renderer, camera, logo }) {
     hall.position.set(hx, hy, 0); hall.rotation.z = ang; add(hall);
 
     // the battery, and the cable from the station's plug (station.js) to it, with a loop of spare length
-    const { group, socket } = buildBattery({ logo, aniso }), { x: bx, y: by, turn } = BATTERY;
+    const { group, socket } = buildBattery({ logo: logoDark, aniso }), { x: bx, y: by, turn } = BATTERY;
     group.position.set(bx, by, 0); group.rotation.z = turn; add(group); group.updateMatrixWorld(true);
     const p = group.localToWorld(socket), ahead = (d, z) => [p.x + d * Math.sin(turn), p.y - d * Math.cos(turn), z], g = 0.022;    // d [m] out of its front
     const way = [[-1.73, -2.25, 0.38], [-1.86, -2.25, 0.3], [-1.98, -2.2, 0.05], [-2.5, -1.75, g], [-3.1, -0.6, g], [-3.5, 0.9, g], [-4.6, 2.2, g], [-6.2, 2.6, g]];
