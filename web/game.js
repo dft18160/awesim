@@ -9,6 +9,7 @@ import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
 import { buildRover } from "awesim/rover";
+import { LESSONS } from "awesim/tutorial";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -1455,6 +1456,7 @@ function sizeTitle() {
 function openPage(p, now = false, keep = false) {
   const from = menuPage;
   menuPage = p;
+  if (p === "tutorial") { selectLesson(0); picT0 += MENU_GROW; drawLesson(picT0); playing = !motionOff; }   // (the picture starts once the page is there)
   if (!keep && (p === "setup") !== (from === "setup")) pickKite(FLIGHT_STD.kite, true);   // a pick not flown is dropped
   // the rail has no Fly (06 step 84): Flight setup is the main button, ink on the title too
   menu.querySelectorAll("#m-rail [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === (p || "setup")));
@@ -1494,6 +1496,7 @@ function menuKey(e) {
   if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage !== "credits") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
   if (k === "escape") { if (menuPage) openPage(null); return; }
   if (MENU_KEYS[k]) { openPage(MENU_KEYS[k]); return; }
+  if (menuPage === "tutorial" && (k === "arrowup" || k === "arrowdown")) { selectLesson(lesson + (k === "arrowup" ? -1 : 1)); return; }
   if (menuPage !== "setup") return;
   switch (k) {
     case "k": pickKite(KITE_ORDER[(KITE_ORDER.indexOf(pickedKite) + 1) % KITE_ORDER.length]); break;
@@ -1530,6 +1533,34 @@ menu.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", ()
   else if (g === "more") return;                        // Read more: no target yet (Background is a placeholder)
   else openPage(menuPage === g ? null : g);
 }));
+// ---- Tutorial: the five lessons, and a picture of the selected one (tutorial.js) ----
+// The page opens on the first and plays through them, each for one run of its picture; choosing one stops that.
+let lesson = 0, picT0 = 0, playing = false;            // the selected one; when its picture started [ms]
+function selectLesson(i, byHand = true) {
+  if (byHand) playing = false;
+  lesson = Math.max(0, Math.min(LESSONS.length - 1, i));
+  const page = menu.querySelector('[data-page="tutorial"]');
+  page.querySelectorAll(".tstep").forEach((s, k) => s.classList.toggle("on", k === lesson));
+  page.querySelector('[data-lesson="-1"]').disabled = lesson === 0; page.querySelector('[data-lesson="1"]').disabled = lesson === LESSONS.length - 1;
+  page.querySelector(".tpic").innerHTML = LESSONS[lesson].picture.back + "<g></g>";
+  picT0 = performance.now(); drawLesson(picT0);
+}
+function drawLesson(now) {                             // the picture's moving part: called every frame while the page is open
+  if (playing && now - picT0 >= 1000 * LESSONS[lesson].picture.time) {
+    if (lesson < LESSONS.length - 1) { selectLesson(lesson + 1, false); return; }
+    playing = false;
+  }
+  const p = LESSONS[lesson].picture;
+  menu.querySelector(".tbar").style.transform = `scaleX(${playing ? Math.min(1, Math.max(0, now - picT0) / 1000 / p.time) : 0})`;
+  menu.querySelector(".tpic > g:last-child").innerHTML = p.move(motionOff ? p.rest : Math.max(0, now - picT0) / 1000);
+}
+{
+  const steps = menu.querySelector(".tsteps");
+  steps.innerHTML = LESSONS.map((l, i) => `<div class="tstep"><span class="n">${i + 1}</span><div>${l.title}<div class="lab">${l.text.replace(/\[(.+?)\]/g, (_, k) => keycap(k))}</div></div></div>`).join("");
+  steps.querySelectorAll(".tstep").forEach((s, i) => s.addEventListener("click", () => selectLesson(i)));
+  menu.querySelectorAll("[data-lesson]").forEach((b) => b.addEventListener("click", () => selectLesson(lesson + +b.dataset.lesson)));
+  selectLesson(lesson);
+}
 // ---- Credits: its two views; the references are drawn from the one list (references.js) ----
 function referenceText(r) {
   const at = r.doi ? [`https://doi.org/${r.doi}`, `doi:${r.doi}`] : r.url ? [r.url, r.url.replace("https://", "")] : null;
@@ -1567,6 +1598,7 @@ const readyOpen = () => readyT0 !== null, counting = () => countEnd !== null;
 const runText = () => runLength > 0 ? ["Timed", runLength % 60 ? `${runLength} s` : `${runLength / 60} min`] : ["Free flight", ""];
 const PILOT_TEXT = { easy: "Easy", hard: "Hard", auto: "Autopilot" };
 function fly() {
+  if (menuPage === "tutorial") { pickKite(FLIGHT_STD.kite, true); selectRun(0); selectGhost(false); }   // the flight the lessons describe: from the ground, free, no ghost
   showReady();                                         // the scene keeps its kite until Fly on the Ready card (Dario 20 Dec)
 }
 let readyFrom = null;                                   // the page the card was opened from (Esc in the countdown goes back there)
@@ -1929,6 +1961,7 @@ function frame(now) {
   }
   if (inMenu && menuFly && (sim.out.crashed || sim.broken !== null)) { sceneFade(); startMenuFlight(); }   // the menu's flight starts again
   updateRun(sim.out, stepped);
+  if (inMenu && menuPage === "tutorial" && !motionOff) drawLesson(performance.now());
   const o = sim.out;
   if (!o.er) { renderer.render(scene, camera); sceneDrawn = true; return; }
   const p = V(sim.pos);

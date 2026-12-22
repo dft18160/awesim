@@ -382,6 +382,14 @@
   .tstep.on { background: #fff; border-color: var(--b-field-line); }
   .tstep .n { flex: none; min-width: 12px; color: var(--b-label); font: 600 17px var(--font-b); font-variant-numeric: tabular-nums; }
   .tstep .lab { font: 500 15px var(--font-b); color: var(--b-label); }
+  .tsteps .tstep { margin-bottom: 0; padding: 6px 12px; cursor: pointer; }
+  /* the selected lesson's picture (tutorial.js) */
+  .tpic { display: block; width: 100%; height: 191px; margin: 0 0 10px; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); }
+  /* how long until the next lesson, while the page plays by itself (game.js drawLesson): along the picture's bottom edge */
+  .tbar { position: relative; height: 3px; margin: -13px 0 10px; background: var(--b-ink); transform: scaleX(0); transform-origin: left; }
+  .tpic text { font: 500 13px var(--font-b); fill: var(--b-label); }
+  .win [data-page="tutorial"] .sub { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; } .win [data-page="tutorial"] .sub span { flex: 1; }
+  [data-lesson].mopt { height: 26px; min-width: 74px; padding: 0 10px; } .mopt:disabled { background: none; border-color: var(--b-line-2); color: var(--b-label); cursor: default; }
   .bg-cols { display: flex; gap: 20px; }
   .bg-cols p { margin: 0 0 10px; font: 500 17px/1.4 var(--font-b); }
   .bg-ph { flex: none; width: 260px; height: 220px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--b-field-line);
@@ -628,8 +636,8 @@
     <div data-logo></div>
     <button class="mb" data-go="setup">Flight setup <span class="kc"><span>S</span></span></button>
     <div class="mpair">
-      <button class="mb" data-go="tutorial">Tutorial <span class="kc"><span>T</span></span></button>
-      <button class="mb" data-go="background">Background <span class="kc"><span>B</span></span></button>
+      <button class="mb" data-go="tutorial">Tutorial</button>
+      <button class="mb" data-go="background">Background</button>
       <button class="mb" data-go="credits">Credits</button>
     </div>
     <div class="wfoot"><span data-tud title="TU Delft"></span><span>v1.4.0</span></div>
@@ -637,14 +645,14 @@
   <div id="m-page">
     <section id="m-setup" data-page="setup">
       <h2>Flight setup</h2>
-      <div class="sec">Kite <span class="kc"><span>K</span></span></div>
+      <div class="sec">Kite</div>
       <div id="m-kites"></div>
       <div class="two">
-        <div><div class="sec">Run <span class="kc"><span>R</span></span></div>
+        <div><div class="sec">Run</div>
           <div class="mopts"><button class="mopt" data-run="300">Timed</button><button class="mopt" data-run="0">Free flight</button></div></div>
-        <div><div class="sec">Pilot <span class="kc"><span>D</span></span></div>
+        <div><div class="sec">Pilot</div>
           <div class="mopts"><button class="mopt" data-mode="easy">Easy</button><button class="mopt" data-mode="hard">Hard</button><button class="mopt" data-mode="auto">Autopilot</button></div></div>
-        <div id="m-ghost-box"><div class="sec">Ghost <span class="kc"><span>G</span></span></div>
+        <div id="m-ghost-box"><div class="sec">Ghost</div>
           <div class="mopts"><button class="mopt" data-ghost="1">On</button><button class="mopt" data-ghost="0">Off</button></div></div>
       </div>
       <div class="two wrow">
@@ -656,12 +664,10 @@
     </section>
     <section data-page="tutorial">
       <h2>Tutorial</h2>
-      <div class="sub">Five short steps. Placeholder text.</div>
-      <div class="tstep"><span class="n">1</span><div>Launch<div class="lab">The kite starts at the edge of the wind window.</div></div></div>
-      <div class="tstep on"><span class="n">2</span><div>Fly figure eights<div class="lab">Steer with the arrow keys to cross the wind.</div></div></div>
-      <div class="tstep"><span class="n">3</span><div>Reel out<div class="lab">Pull hard while the tether pays out: this makes the power.</div></div></div>
-      <div class="tstep"><span class="n">4</span><div>Reel in<div class="lab">Depower and bring the kite back with little force.</div></div></div>
-      <div class="tstep"><span class="n">5</span><div>Repeat<div class="lab">Each pumping cycle should give net energy.</div></div></div>
+      <div class="sub"><span>Five short lessons for a first flight.</span><button class="mopt" data-lesson="-1">Previous</button><button class="mopt" data-lesson="1">Next</button></div>
+      <svg class="tpic" viewBox="0 0 540 196"></svg>
+      <div class="tbar"></div>
+      <div class="tsteps"></div>
       <div class="wact"><button class="mb on" data-go="fly">Try it <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="background">
@@ -756,6 +762,7 @@
     "awesim/wind": "./wind.js",
     "awesim/kcucam": "./kcucam.js",
     "awesim/rover": "./rover.js",
+    "awesim/tutorial": "./tutorial.js",
     "awesim/layout": "./scenery/layout.js"
 } }
 </script>
