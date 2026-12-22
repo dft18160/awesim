@@ -95,8 +95,6 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, pageW() / pageH(), 0.5, 9000);
 camera.position.set(-20, 0, 2);
-const orbit = new OrbitControls(camera, renderer.domElement);
-orbit.enabled = false;
 
 // the land, the sky and the light (scenery.js). Every material here is a MeshStandardMaterial, so the sky photo lights it too
 const scenery = buildScenery({ scene, renderer, camera });
@@ -482,18 +480,54 @@ let paused = false, leaveAsk = false, camMode = 0;       // leaveAsk: Esc mid-ru
 let mode = "easy", inMenu = true;
 let viewBuilt = false;                                 // layoutView needs the sidebar and the drum inset, built further down
 const CAM_MODES = ["pilot", "chase", "side", "top", "orbit"];
-let firstFrame = true, orbitInit = false, zbCentre = [0, 0, 1];
+let firstFrame = true, zbCentre = [0, 0, 1];
 // the camera's distances scale with the aircraft (MegAWES: ~5x the V3's span)
 const VIEW = PLANE ? Math.max(1, PLANE.b / 8.3) : 1;
 const views = { pilot: pilotView(), chase: chaseView(VIEW), side: sideView(), top: topView(), orbit: orbitView() };   // the cameras (views.js)
 const seenBox = new THREE.Box3();
+// Free look: dragging in the picture turns the camera round the kite (in the Orbit view round the whole system), scrolling
+// zooms; C goes back to the views. OrbitControls moves a camera of its own, and the picture takes its place from there.
+const lookCam = new THREE.PerspectiveCamera(50, 1, 0.5, 9000), canvas3d = renderer.domElement;
+const orbit = new OrbitControls(lookCam, canvas3d);
+Object.assign(orbit, { enablePan: false, minDistance: 8 * VIEW, maxDistance: 1500, maxPolarAngle: 0.97 * Math.PI });
+let freeLook = false, press = null;                    // press: where the mouse went down, until it has moved far enough to be a drag
+const pivot = new THREE.Vector3();                     // what the free look turns round
+const canLook = () => !inMenu && !flying();
+function startLook() {
+  freeLook = true; press = null;
+  startGlide(0.4);
+  lookCam.position.copy(camera.position); lookCam.fov = camera.fov; orbit.target.copy(pivot);
+}
+canvas3d.addEventListener("pointerdown", (e) => { press = canLook() && !freeLook && e.button === 0 ? [e.clientX, e.clientY] : null; });
+window.addEventListener("pointermove", (e) => { if (press && Math.hypot(e.clientX - press[0], e.clientY - press[1]) > 4) startLook(); }, true);   // (before OrbitControls hears of it)
+window.addEventListener("pointerup", () => { press = null; });
+canvas3d.addEventListener("wheel", () => { if (canLook() && !freeLook) startLook(); }, { capture: true, passive: true });
+function lookView() {
+  if (freeLook === "off") { lookCam.position.copy(pivot).add(orbitOffset); orbit.target.copy(pivot); freeLook = true; }   // &off=
+  lookCam.position.add(pivot).sub(orbit.target); orbit.target.copy(pivot);
+  return { pos: lookCam.position.clone().setZ(Math.max(lookCam.position.z, 1)), at: pivot, fov: lookCam.fov };
+}
+// Changing view glides: the picture goes from where it was to where the new view is, in just under a second
+const GLIDE = 0.9;                                     // [s]
+const glide = { t: 1, T: 0, pos: new THREE.Vector3(), turn: new THREE.Quaternion(), fov: 50 };
+function startGlide(T = GLIDE) {
+  if (motionOff || inMenu) return;
+  Object.assign(glide, { t: 0, T, fov: camera.fov }); glide.pos.copy(camera.position); glide.turn.copy(camera.quaternion);
+}
+function glideOn(dt) {                                 // the camera stands in the new view: put it part of the way there
+  if (glide.t >= glide.T) return;
+  glide.t += dt;
+  const k = THREE.MathUtils.smootherstep(glide.t, 0, glide.T);
+  camera.position.lerpVectors(glide.pos, camera.position, k); camera.quaternion.slerp(glide.turn, 1 - k);
+  camera.fov = glide.fov + (camera.fov - glide.fov) * k; camera.updateProjectionMatrix();
+}
 const orbitOffset = new THREE.Vector3(-20, -20, 6).multiplyScalar(VIEW);
-// debug URL options: ?model=rom (reduced-order kite; 6dof is the default) &warm=SECONDS (pre-simulate) &cam=0..4 &off=x,y,z (orbit offset) &fov=DEG &us=STEERING
+// debug URL options: ?model=rom (reduced-order kite; 6dof is the default) &warm=SECONDS (pre-simulate) &cam=0..4 &off=x,y,z (free look, from there off the kite) &fov=DEG &us=STEERING
 // &brk=SECONDS (tether break during the warm-up)
 const params = new URLSearchParams(location.search);
 if (params.has("cam")) camMode = Math.min(+params.get("cam"), CAM_MODES.length - 1);
-if (params.has("off")) orbitOffset.fromArray(params.get("off").split(",").map(Number));
-if (params.has("fov")) { camera.fov = +params.get("fov"); camera.updateProjectionMatrix(); }
+if (params.has("off")) { orbitOffset.fromArray(params.get("off").split(",").map(Number)); freeLook = "off"; }   // the free look, from there
+const fovFixed = params.has("fov") ? +params.get("fov") : null;
 const holdSteer = params.has("us") ? +params.get("us") : null;
 const keys = new Set();
 
@@ -523,7 +557,7 @@ window.addEventListener("keydown", (e) => {
     case "-": case "_": changeWind(-1, "−"); break;
     case "tab": if (sideOn()) setTab(SIDE_TABS[(SIDE_TABS.indexOf(sideTab) + (e.shiftKey ? SIDE_TABS.length - 1 : 1)) % SIDE_TABS.length]); break;
     case "r": relaunch(); break;
-    case "c": setCam((camMode + 1) % CAM_MODES.length); break;
+    case "c": setCam(freeLook ? camMode : (camMode + 1) % CAM_MODES.length); break;   // out of the free look: back to the view it was
     case "k": sim.cmd.rateScale = sim.cmd.rateScale === 1 ? 3 : 1; break;
     case "v": pump.inMode = pump.inMode === "speed" ? "force" : "speed";
       keyNote("V", `Reel-in at constant ${pump.inMode === "speed" ? "speed" : "force"}`); break;
@@ -1339,7 +1373,7 @@ function startGame(m, wind, fromMenu) {
   sim.cmd.pump.autoSwitch = false;                   // the phase is the player's: Space held = reel-in
   startSim(wind);
   trail.clear(); paused = false; leaveAsk = false; inMenu = false;
-  firstFrame = true; orbitInit = false;               // the flight camera starts fresh after the menu's
+  firstFrame = true; glide.T = 0; if (fromMenu) freeLook = false;   // the flight camera starts fresh after the menu's
   showGuide(true);
   resetRun();
   setShown(menu, false);
@@ -1635,7 +1669,7 @@ let flyT0 = null;                                      // [ms] performance.now()
 const flying = () => flyT0 !== null && performance.now() - flyT0 < FLY_IN * 1000;
 function startFlyIn(wait = 0) {
   if (motionOff) { flyT0 = null; countShow(COUNT); return; }
-  camMode = 0; orbit.enabled = false;
+  camMode = 0; freeLook = false;
   flyT0 = performance.now() + wait;
   countShow(COUNT, wait + (FLY_IN + FLY_REST - COUNT) * 1000);
 }
@@ -1950,15 +1984,20 @@ function frame(now) {
   // camera
   const mode = CAM_MODES[camMode];
   const kiteCentre = p.clone().addScaledVector(V(zbCentre), PLANE ? 0 : 9);   // the wing, not the KCU (aircraft: the CoM)
-  clearColumn(!inMenu && mode === "pilot" && rowsOn(), elapsed, firstFrame);
+  clearColumn(!inMenu && mode === "pilot" && !freeLook && rowsOn(), elapsed, firstFrame && glide.t >= glide.T);
+  orbit.enabled = canLook();
   seenBox.min.set(-12, -10, 0); seenBox.max.set(20, 10, 10);    // the station and the windsock
   seenBox.expandByPoint(kiteCentre); trail.bounds(seenBox);
   if (optimum.group.visible) seenBox.union(optimum.box);
   const seen = { t: o.t, wing: kiteCentre, out: V(zbCentre), heading: V(o.heading), box: seenBox, free: freePicture() };   // what the views need (views.js)
   if (inMenu) menuCamera(elapsed, o, p, kiteCentre);
   else {
-    const view = views[mode](seen, elapsed, firstFrame);
+    let view = views[mode](seen, elapsed, firstFrame);
+    pivot.copy(mode === "orbit" ? view.at : kiteCentre);
+    if (freeLook) view = lookView();
+    if (fovFixed) view.fov = fovFixed;
     applyView(camera, flying() ? flyIn((performance.now() - flyT0) / (FLY_IN * 1000), view) : view);
+    glideOn(elapsed);
   }
   firstFrame = false;
 
@@ -2807,7 +2846,7 @@ function changeWind(dir, key) {
   if (runLength > 0) { keyNote(key, "Wind fixed in a timed run"); return; }
   sim.cmd.windRef = Math.min(Math.max(sim.cmd.windRef + dir, 2), 20);
 }
-function setCam(i) { camMode = i; orbit.enabled = CAM_MODES[camMode] === "orbit"; firstFrame = true; orbitInit = false; }
+function setCam(i) { startGlide(); camMode = i; freeLook = false; firstFrame = true; }
 sideEl.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });   // no focus, or Space would press it
 sideEl.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
@@ -3114,7 +3153,7 @@ function updateSide(o) {
     put("vw", o.vw.toFixed(1)); put("zk", o.height.toFixed(0)); put("wind", `${sim.cmd.windRef} m/s`);
     sideEl.querySelector('[data-stp="wind"]').classList.toggle("lock", runLength > 0);
   } else if (sideTab === "view") {
-    put("cam", CAM_TEXT[camMode]); put("drum", drumText(insetView)); put("layer", LAYER_TEXT[infoLayer]); put("ui", `${Math.round(UI * 100)} %`); setSeg("quality", quality);
+    put("cam", freeLook ? "Free" : CAM_TEXT[camMode]); put("drum", drumText(insetView)); put("layer", LAYER_TEXT[infoLayer]); put("ui", `${Math.round(UI * 100)} %`); setSeg("quality", quality);
   }
   fitSide();
 }
