@@ -418,6 +418,9 @@
   .llist .lrow.on { background: #fff; border-color: var(--b-field-line); border-radius: 2px; }
   .lsel .sec { margin: 12px 0 6px; } .lsel .sec::after { content: ""; flex: 1; height: 1px; background: var(--b-line-2); }
   .lnum { display: grid; grid-template-columns: repeat(3, auto 1fr); gap: 7px 10px; align-items: center; } .lnum .lab:is(:nth-child(6n + 3), :nth-child(6n + 5)) { padding-left: 8px; }
+  .win [data-page="log"] .sub { display: flex; justify-content: space-between; } .lclear { display: flex; gap: 12px; }
+  .lclear button { padding: 0; border: 0; background: none; font: inherit; color: var(--b-ink); text-decoration: underline 1px var(--b-field-line); text-underline-offset: 3px; cursor: pointer; }
+  .lclear button:hover { text-decoration-color: currentColor; } [data-page="log"].none .lclear { display: none; }
   .lnone { margin: 14px 0; font: 500 17px/1.4 var(--font-b); }
   [data-page="log"].none :is(.lhead, .llist, .lsel) { display: none; } [data-page="log"]:not(.none) .lnone { display: none; }
   /* Credits: people and licences, or the references (references.js), where only the list scrolls */
@@ -709,7 +712,7 @@
     </section>
     <section data-page="log">
       <h2>Flight log</h2>
-      <div class="sub">Your flights in this browser, newest first.</div>
+      <div class="sub">Your flights in this browser, newest first.<span class="lclear"></span></div>
       <div class="lrow lhead"><span>Date</span><span>Kite</span><span>Pilot</span><span>Wind</span><span>Result</span><span>Time</span><span>Optimum</span></div>
       <div class="llist"></div>
       <div class="lsel"><div class="sec">Selected flight</div><div class="lnum"></div></div>

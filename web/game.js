@@ -10,7 +10,7 @@ import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
 import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
-import { flights, addFlight, flightDate } from "awesim/flightlog";
+import { flights, addFlight, clearFlights, flightDate } from "awesim/flightlog";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -1587,7 +1587,7 @@ let logged = [], flight = 0;
 function selectFlight(i) {
   flight = Math.max(0, Math.min(logged.length - 1, i));
   const page = menu.querySelector('[data-page="log"]'), list = page.querySelector(".llist"), f = logged[flight];
-  page.classList.toggle("none", !f);
+  page.classList.toggle("none", !f); askClear(false);
   if (!f) return;
   const row = (l) => `<div class="lrow">${[flightDate(l.at), KITE_CARD[l.kite]?.[0] ?? l.kite, PILOT_TEXT[l.pilot], `${l.wind} m/s`, l.result, fmtTime(l.time), l.optimum === null ? "–" : `${signed(l.optimum, 0)} %`].map((t) => `<span>${t}</span>`).join("")}</div>`;
   list.innerHTML = logged.map(row).join("");
@@ -1595,6 +1595,16 @@ function selectFlight(i) {
   page.querySelector(".lnum").innerHTML = fld("Energy", ...energyIn(f.energy / 3600, signedTxt)) + fld("Mean power", ...(f.cycles ? powerIn(f.power, signedTxt) : ["–", "kW"])) + fld("Best cycle", ...(f.cycles ? powerIn(f.best, signedTxt) : ["–", "kW"])) +
     fld("Cycles", f.cycles) + fld("Highest", f.highest, "m") + fld("Peak force", ...forceIn(f.force));
 }
+// Clear log asks once: the button turns into the question, with Clear and Keep
+const clearEl = menu.querySelector(".lclear");
+function askClear(ask) {
+  clearEl.innerHTML = ask ? `Clear ${logged.length === 1 ? "this flight" : `all ${logged.length} flights`}?<button data-clear="yes">Clear</button><button data-clear="no">Keep</button>` : `<button data-clear="ask">Clear log</button>`;
+}
+clearEl.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-clear]")?.dataset.clear;
+  if (c === "yes") { clearFlights(); logged = []; selectFlight(0); }
+  else if (c) askClear(c === "ask");
+});
 menu.querySelector(".llist").addEventListener("click", (e) => { const r = e.target.closest(".lrow"); if (r) selectFlight([...r.parentElement.children].indexOf(r)); });
 // ---- Credits: its two views; the references are drawn from the one list (references.js) ----
 function referenceText(r) {

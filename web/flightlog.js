@@ -2,11 +2,14 @@
 //
 //   flights()          the saved flights
 //   addFlight(f)       puts one on top; the oldest go once there are more than KEEP
+//   clearFlights()     removes them all
 //   flightDate(ms)     "Today 16:42", "Yesterday 21:08", "19 Dec 18:14"
 //   a flight: { at [ms], kite, pilot, wind [m/s], result, time [s], optimum [%] or null, energy [J], power [W], best [W], cycles, highest [m], force [N] }
 const KEY = "awesim-log", VERSION = 1, KEEP = 100;
+let unsaved = null;                                    // the list when the browser won't store it: kept until the page closes
 
 export function flights() {
+  if (unsaved) return unsaved;
   try {
     const log = JSON.parse(localStorage.getItem(KEY));
     return log?.v === VERSION && Array.isArray(log.flights) ? log.flights : [];
@@ -14,7 +17,15 @@ export function flights() {
 }
 export function addFlight(f) {
   const list = [f, ...flights()].slice(0, KEEP);       // read again each time: another tab may have added one
-  try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, flights: list })); } catch (e) { /* storage off */ }
+  // storage full: the oldest half goes, until it fits
+  for (let n = list.length; n >= 1; n = Math.floor(n / 2)) {
+    try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, flights: list.slice(0, n) })); unsaved = null; return; } catch (e) { /* full, or off */ }
+  }
+  unsaved = list;
+}
+export function clearFlights() {
+  unsaved = null;
+  try { localStorage.removeItem(KEY); } catch (e) { /* storage off */ }
 }
 export function flightDate(ms, now = new Date()) {
   const d = new Date(ms), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
