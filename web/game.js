@@ -1,6 +1,7 @@
 // Rendering, input and HUD for the kite simulator. Physics lives in physics.js.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { buildScenery } from "awesim/scenery";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -88,25 +89,16 @@ renderer.setSize(pageW(), pageH());
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9cc4e4);
-scene.fog = new THREE.Fog(0x9cc4e4, 600, 2500);
-const camera = new THREE.PerspectiveCamera(50, pageW() / pageH(), 0.5, 5000);
+const camera = new THREE.PerspectiveCamera(50, pageW() / pageH(), 0.5, 9000);
 camera.position.set(-20, 0, 2);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enabled = false;
 
-scene.add(new THREE.HemisphereLight(0xeaf4ff, 0xb8c8a8, 1.3));
-const camLight = new THREE.DirectionalLight(0xffffff, 0.9);
-scene.add(camLight);
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(-300, -200, 500);
-scene.add(sun);
-
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ color: 0x6f9a52 }));
-scene.add(ground);
-const grid = new THREE.GridHelper(2000, 80, 0x557a40, 0x5f8848);
-grid.rotation.x = Math.PI / 2; grid.position.z = 0.05;
-scene.add(grid);
+// the land, the sky and the light (scenery.js). Every material here is a MeshStandardMaterial, so the sky photo lights it too
+const scenery = buildScenery({ scene, renderer, camera });
+let sceneryIn = false;                                 // its images are in (or it took too long: play on plain colours meanwhile)
+Promise.race([scenery.ready, new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error("scenery:", e)).then(() => { sceneryIn = true; });
+const litMat = (o) => new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, ...o });
 
 // ground station, after Kitepower's GS2: base frame and tarp housing, open on the kite side (+x).
 // One group, so it can swivel. Sizes are estimates.
@@ -118,9 +110,9 @@ const TARP_COLOR = 0x1f4fbf, TARP_EDGE = 0x0d2458;           // tarp blue
 const TARP_OPACITY = 0.3;                                    // lower = drum easier to see
 const DRUM_R = 0.5, DRUM_LEN = 1.8;                          // drum [m]
 const groundStation = new THREE.Group(); scene.add(groundStation);
-const gsBase = new THREE.Mesh(new THREE.BoxGeometry(GS_WID, GS_LEN, BASE_H), new THREE.MeshLambertMaterial({ color: 0x234a9a }));
+const gsBase = new THREE.Mesh(new THREE.BoxGeometry(GS_WID, GS_LEN, BASE_H), litMat({ color: 0x234a9a }));
 gsBase.position.z = BASE_H / 2; groundStation.add(gsBase);
-const tarpMat = new THREE.MeshLambertMaterial({ color: TARP_COLOR, transparent: true, opacity: TARP_OPACITY, side: THREE.DoubleSide, depthWrite: false });
+const tarpMat = litMat({ color: TARP_COLOR, transparent: true, opacity: TARP_OPACITY, side: THREE.DoubleSide, depthWrite: false });
 const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
 {
   const z0 = BASE_H, T = 0.04, L2 = HOUSE_LEN / 2, O2 = HOUSE_OPEN / 2;
@@ -148,7 +140,7 @@ const tarpEdgeMat = new THREE.LineBasicMaterial({ color: TARP_EDGE });
   for (const y of [-O2, O2]) { edge(P(xs[1], y), P(xs[2], y)); edge(P(xs[2], y), P(xs[3], y)); }
 }
 const DRUM_Z = BASE_H + 1.0, DRUM_X = 0.1;                 // drum axis height and offset toward the kite [m]
-const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
+const drum = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, DRUM_LEN, 32), litMat({ color: 0xc8ccd0 }));
 drum.position.set(DRUM_X, 0, DRUM_Z); groundStation.add(drum);   // axis along y (crosswind)
 // wound tether: one layer, turns side by side from the -y flange.
 // width = turns * d, with turns = L_drum / (2 pi r_turn)
@@ -164,13 +156,13 @@ const turnTex = (() => {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return t;
 })();
-const wound = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), new THREE.MeshLambertMaterial({ map: turnTex }));
+const wound = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), litMat({ map: turnTex }));
 wound.scale.set(DRUM_R + BAND_T, 0.001, DRUM_R + BAND_T); drum.add(wound);
 // spin marks on each flange (one orange), children of the drum so they turn with it
 for (const side of [-1, 1]) {
   for (let i = 0; i < 4; i++) {
     const angle = i * Math.PI / 2, r = DRUM_R - 0.01;   // bar centre radius
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.06), new THREE.MeshLambertMaterial({ color: i === 0 ? 0xff6a1a : 0xf0f0f0 }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.06), litMat({ color: i === 0 ? 0xff6a1a : 0xf0f0f0 }));
     m.position.set(r * Math.cos(angle), side * (DRUM_LEN / 2 + 0.03), r * Math.sin(angle)); m.rotation.y = -angle; drum.add(m);
   }
 }
@@ -202,9 +194,9 @@ const SHEAVE_R = 0.2, SHEAVE_X = RUNNER_X, SHEAVE_Z = DRUM_Z - DRUM_R + 0.02;   
 const GUIDE_X = RUNNER_X + 0.24, GUIDE_Z = SHEAVE_Z + 0.2;       // [m] guide rollers
 const runner = new THREE.Group(); groundStation.add(runner);
 {
-  const blue = new THREE.MeshLambertMaterial({ color: 0x2f5fd0 }), dark = new THREE.MeshLambertMaterial({ color: 0x1b3c8c });
-  const black = new THREE.MeshLambertMaterial({ color: 0x151515 }), rubber = new THREE.MeshLambertMaterial({ color: 0x2a2a2a });
-  const steel = new THREE.MeshLambertMaterial({ color: 0xb8bec4 }), white = new THREE.MeshLambertMaterial({ color: 0xeeeeee });
+  const blue = litMat({ color: 0x2f5fd0 }), dark = litMat({ color: 0x1b3c8c });
+  const black = litMat({ color: 0x151515 }), rubber = litMat({ color: 0x2a2a2a });
+  const steel = litMat({ color: 0xb8bec4 }), white = litMat({ color: 0xeeeeee });
   const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
   const bar = (parent, x0, z0, x1, z1, w, t, mat) => {             // plate between two x-z points
     const m = add(parent, new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), t, w), mat, (x0 + x1) / 2, 0, (z0 + z1) / 2);
@@ -245,7 +237,7 @@ function tetherExit(L) {
 
 // drive train: per drum end a flange, bearing pedestal, gearbox and motor
 {
-  const blue = new THREE.MeshLambertMaterial({ color: 0x2f5fd0 }), dark = new THREE.MeshLambertMaterial({ color: 0x1b3c8c });
+  const blue = litMat({ color: 0x2f5fd0 }), dark = litMat({ color: 0x1b3c8c });
   const box = (sx, sy, sz, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
   const cyl = (r, len, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), mat); m.position.set(x, y, z); groundStation.add(m); return m; };
   const MOTOR_R = 0.28, MOTOR_LEN = 0.7, MOTOR_Z = BASE_H + 0.75, GAP = 0.65;   // motor [m]; GAP: flange to motor
@@ -280,13 +272,13 @@ const SOCK_EASE = 0.5;                                      // [s] time constant
 const SOCK_HOOP_HANG = (() => { let lo = 0, hi = Math.PI / 2;
   for (let i = 0; i < 40; i++) { const p = (lo + hi) / 2; if (SOCK_LINE * Math.cos(p) - SOCK_R * Math.sin(p) > POLE_R + 0.005) lo = p; else hi = p; }
   return lo; })();
-const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(POLE_R, 0.08, SOCK_POLE, 8), new THREE.MeshLambertMaterial({ color: 0xb8bec4 }));
+const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(POLE_R, 0.08, SOCK_POLE, 8), litMat({ color: 0xb8bec4 }));
 sockPole.rotation.x = Math.PI / 2; sockPole.position.set(3, 6, SOCK_POLE / 2); scene.add(sockPole);
 const windsock = new THREE.Group();                         // the swivel at the pole top; world-aligned axes
 windsock.position.set(3, 6, SOCK_POLE); scene.add(windsock);
-const sockSwivel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 12), new THREE.MeshLambertMaterial({ color: 0x8a9098 }));
+const sockSwivel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 12), litMat({ color: 0x8a9098 }));
 sockSwivel.rotation.x = Math.PI / 2; windsock.add(sockSwivel);
-const sockHoop = new THREE.Mesh(new THREE.TorusGeometry(SOCK_R, 0.018, 8, 32), new THREE.MeshLambertMaterial({ color: 0xc8ccd0 }));
+const sockHoop = new THREE.Mesh(new THREE.TorusGeometry(SOCK_R, 0.018, 8, 32), litMat({ color: 0xc8ccd0 }));
 windsock.add(sockHoop);
 const sockStrings = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3)),
   new THREE.LineBasicMaterial({ color: 0x30363c }));
@@ -313,7 +305,7 @@ const sockGeom = new THREE.BufferGeometry();
   sockGeom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   sockGeom.setIndex(idx);
 }
-const sockFabric = new THREE.Mesh(sockGeom, new THREE.MeshLambertMaterial({ map: sockTex, side: THREE.DoubleSide }));
+const sockFabric = new THREE.Mesh(sockGeom, litMat({ map: sockTex, side: THREE.DoubleSide }));
 sockFabric.frustumCulled = false; windsock.add(sockFabric);
 const sockLift = new Array(SOCK_BANDS).fill(0);             // per band: 0 limp .. 1 lifted (eased)
 let sockTime = 0;                                           // [s] the flutter's clock
@@ -379,6 +371,9 @@ function updateWindsock(dt) {
   }
   pos.needsUpdate = true; nor.needsUpdate = true;
 }
+
+// the sun's soft shadows: the station (its see-through tarp throws none) and the windsock
+for (const g of [groundStation, windsock, sockPole]) g.traverse((m) => { if (m.isMesh) { m.castShadow = m.material !== tarpMat; m.receiveShadow = m.material !== tarpMat; } });
 
 // wind window guide on the tether-length sphere: elevation / azimuth lines,
 // the downwind meridian (az 0) and the window edge (az +-90) highlighted, labels
@@ -1484,7 +1479,8 @@ function showMenuSettings() {
 const veilEl = document.getElementById("veil"), VEIL = 350;   // [ms] its fade, as the CSS
 function liftVeil(then = null, n = 0) {
   // eight frames after the scene's first: the first ones are slow (shaders compiled), and would stutter the fade
-  if (!sceneDrawn || n < 8) { requestAnimationFrame(() => liftVeil(then, sceneDrawn ? n + 1 : 0)); return; }
+  const up = sceneDrawn && sceneryIn;                  // (the scenery's images too)
+  if (!up || n < 8) { requestAnimationFrame(() => liftVeil(then, up ? n + 1 : 0)); return; }
   veilEl.classList.remove("now"); void veilEl.offsetWidth; veilEl.classList.remove("on");
   if (then) then();
 }
@@ -1640,7 +1636,7 @@ function startMenuFlight() {
   trailCount = 0;
 }
 function resetMenuCam() { Object.assign(menuCam, { i: 0, t: 0, fresh: true }); }
-// p: the kite, kc: the wing's centre; the camera's look point is camLook (the flight cameras' light follows it)
+// p: the kite, kc: the wing's centre; the camera's look point is camLook
 function menuCamera(dt, o, p, kc) {
   menuCam.t += dt;
   if (menuCam.t >= MENU_SHOTS[menuCam.i]) {
@@ -2194,11 +2190,11 @@ function frame(now) {
   }
   firstFrame = false;
 
-  camLight.position.copy(camera.position); camLight.target.position.copy(camLook); camLight.target.updateMatrixWorld();
   updateStreaks(live ? elapsed : 0);
   updateHud(o);
   updatePhaseRing(o, paused || inMenu || run.over ? 0 : elapsed);
   updateMessages(o, paused || inMenu || run.over ? 0 : elapsed);
+  scenery.beforeRender();
   renderer.render(scene, camera); sceneDrawn = true;
   renderInset();
   if (inMenu && (menuPage === "setup" || readyOpen())) drawKiteCards(elapsed);   // the kite cards (and the Ready card's)   // the kite cards, on their own renderer

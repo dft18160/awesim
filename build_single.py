@@ -1,8 +1,8 @@
 """Build dist/awesim.html: the whole game in one file to share.
 
-Inlines the kite data, the physics, the game, three.js (vendor/, as data:
-URL modules in the import map) and the fonts (web/fonts/, as data: URLs), so the file runs by double-click from disk,
-offline, in any current browser, and can be hosted as a single static page.
+Inlines the kite data, the physics, the game, three.js (vendor/) and the scenery (web/scenery.js and its layout) as data:
+URL modules in the import map, the scenery's images (web/scenery/) and the fonts (web/fonts/) as data: URLs, so the file
+runs by double-click from disk, offline, in any current browser, and can be hosted as a single static page.
 
     python build_single.py
 """
@@ -21,8 +21,11 @@ def inline_js(path: Path) -> str:
     return path.read_text(encoding="utf-8").replace("</script", "<\\/script")
 
 
+MIME = {".js": "text/javascript", ".jpg": "image/jpeg", ".png": "image/png"}
+
+
 def data_url(path: Path) -> str:
-    return "data:text/javascript;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{MIME[path.suffix]};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
 def main() -> None:
@@ -40,14 +43,19 @@ def main() -> None:
     sub(r'<script src="autopilot.js"></script>', f"<script>\n{inline_js(WEB / 'autopilot.js')}\n</script>")
     importmap = ('<script type="importmap">\n{ "imports": {\n'
                  f'    "three": "{data_url(THREE / "three.module.js")}",\n'
-                 f'    "three/addons/controls/OrbitControls.js": "{data_url(THREE / "OrbitControls.js")}"\n'
+                 f'    "three/addons/controls/OrbitControls.js": "{data_url(THREE / "OrbitControls.js")}",\n'
+                 f'    "awesim/scenery": "{data_url(WEB / "scenery.js")}",\n'
+                 f'    "awesim/layout": "{data_url(WEB / "scenery" / "layout.js")}"\n'
                  '} }\n</script>')
-    sub(r'<script type="importmap">.*?</script>', importmap)
+    # the images the scenery loads (asset("...") in scenery.js; a larger land image for recording stays out)
+    names = re.findall(r'\bload\("([\w.]+)"', (WEB / "scenery.js").read_text(encoding="utf-8"))
+    assets = ",\n".join(f'"{n}": "{data_url(WEB / "scenery" / n)}"' for n in names)
+    sub(r'<script type="importmap">.*?</script>', f"<script>globalThis.AWESIM_ASSETS = {{\n{assets}\n}};</script>\n{importmap}")
     for f in sorted((WEB / "fonts").glob("*.woff2")):   # Barlow Semi Condensed (@font-face in index.html)
         font = "data:font/woff2;base64," + base64.b64encode(f.read_bytes()).decode("ascii")
         sub(re.escape(f'url("fonts/{f.name}")'), f'url("{font}")')
     sub(r'<script type="module" src="game.js"></script>', f'<script type="module">\n{inline_js(WEB / "game.js")}\n</script>')
-    html = html.replace("<head>", "<head>\n<!-- AWESim, single-file build (build_single.py). AWESim: MIT licence, (c) 2026 Oriol Cayon, Delft University of Technology (LICENSE). three.js r170: MIT licence, (c) three.js authors. Barlow Semi Condensed: SIL Open Font License 1.1, (c) The Barlow Project Authors (web/fonts/OFL.txt). -->", 1)
+    html = html.replace("<head>", "<head>\n<!-- AWESim, single-file build (build_single.py). AWESim: MIT licence, (c) 2026 Oriol Cayon, Delft University of Technology (LICENSE). three.js r170: MIT licence, (c) three.js authors. Barlow Semi Condensed: SIL Open Font License 1.1, (c) The Barlow Project Authors (web/fonts/OFL.txt). Sky photo: Poly Haven, kloofendal_48d_partly_cloudy_puresky, CC0. -->", 1)
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(html, encoding="utf-8")
