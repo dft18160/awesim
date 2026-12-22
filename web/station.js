@@ -5,7 +5,7 @@
 //
 //   const station = buildStation({ scene, renderer, tether, logo, tud });   tether: the kite data's; logo, tud: canvases with the white word mark and TU Delft's logo
 //   station.update(o, dt)     once a frame: the drum turns, the wound band and the level wind follow the tether length o.L
-//   station.exit()            where the tether leaves the guide rollers (world)
+//   station.exit(L, dir)      where the tether leaves the guide rollers, going off in direction dir (both world); bends the drawn tether round them
 //   station.drum              the drum's centre (station axes), for the drum view's camera
 import * as THREE from "three";
 
@@ -16,7 +16,11 @@ export const SKID_HALF = [SKID_W / 2, SKID_L / 2];     // [m] its foot on the gr
 const DRUM_R = 0.5, DRUM_LEN = 1.8, DRUM_X = 0.1, DRUM_Z = DECK + 1.0;
 const FLANGE_R = DRUM_R + 0.15;
 const SHEAVE_R = 0.2, SHEAVE_X = DRUM_X + DRUM_R + 0.18, SHEAVE_Z = DRUM_Z - DRUM_R + 0.02;   // the tether runs under it
-const GUIDE_X = SHEAVE_X + 0.24, GUIDE_Z = SHEAVE_Z + 0.2;   // the guide rollers
+// The guide rollers: a lying pair, a standing pair, a lying pair, on a line that leaves the sheave at HEAD. That is about
+// midway between the tether's elevation while reeling out (some 25 degrees) and reeling in (75): it bends as little as it can
+const HEAD = 40 * Math.PI / 180, HEAD_C = Math.cos(HEAD), HEAD_S = Math.sin(HEAD);
+const LIE_1 = 0.198, STAND = 0.27, LIE_2 = 0.342;      // [m] the pairs' places on that line, from where the tether leaves the sheave
+const LIE_R = 0.03, LIE_H = 0.1, STAND_R = 0.036, STAND_H = 0.115;   // [m] radius and half length; the outer lying pair is as wide as the tether swings
 const VAULT_X = 1.43, VAULT_Z = 2.3, VAULT_L = 5.8;    // [m] half width, height, length of the glass
 const OPENING = 1.45;                                  // [m] half the opening's length; each hatch is as long
 const HATCH_TOP = 0.6 * Math.PI;                       // the opening's upper edge, as an angle round the vault from the kite side
@@ -24,6 +28,7 @@ const HATCH_K = 1.035;                                 // the hatches run this m
 const TETHER_RESERVE = 25;                             // [m] always left on the drum (visual only)
 const BAND = 1.11;                                     // [m] the whole tether on the drum: the V3's 440 m of 8 mm, 139 turns
 export const ROPE_R = 0.007;                           // [m] the drawn tether, a little thicker than the real one so it shows
+const SLACK = 0.004;                                   // [m] between the tether and the rollers, on each side
 
 const INK = 0x2a2e33, MAGENTA = 0xc0399a, GLASS = 0x41699a, GREY = "#7f878e";
 
@@ -201,54 +206,166 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     }
   }
 
-  // ---- level wind: a beam low in front of the drum; the carriage on it carries the sheave and the guide rollers ----
+  // a point of the roller head (u along the tether, y across, w up) in station axes
+  const onHead = (u, y, w) => new THREE.Vector3(SHEAVE_X + (SHEAVE_R - 0.012 + ROPE_R) * HEAD_S + u * HEAD_C - w * HEAD_S, y, SHEAVE_Z - (SHEAVE_R - 0.012 + ROPE_R) * HEAD_C + u * HEAD_S + w * HEAD_C);
+  // the piece of tether that bends round the rollers: a tube of rings, moved in bend()
+  const LEAD_N = 8, LEAD_SEG = 10, leadRings = 2 * LEAD_N + 3, leadGeo = new THREE.BufferGeometry(), lead = new THREE.Mesh(leadGeo, rope);
+  const leadPos = new THREE.BufferAttribute(new Float32Array(3 * leadRings * (LEAD_SEG + 1)), 3), leadNor = leadPos.clone();
+  leadGeo.setAttribute("position", leadPos); leadGeo.setAttribute("normal", leadNor);
+  leadGeo.setIndex(Array.from({ length: (leadRings - 1) * LEAD_SEG }, (_, i) => { const p = Math.floor(i / LEAD_SEG) * (LEAD_SEG + 1) + i % LEAD_SEG, q = p + LEAD_SEG + 1; return [p, p + 1, q, q, p + 1, q + 1]; }).flat());
+
+  // ---- level wind: two polished shafts with the lead screw between them, held in a cast stand at each end; the carriage carries the sheave and the guide rollers ----
+  // What follows the carriage without being part of it: the cable chain and the lead screw
+  const chain = { low: new THREE.Group(), high: new THREE.Group(), turn: new THREE.Group(), LINK: 0.03, R: 0.0475, SPARE: 1 }, screw = new THREE.Mesh(), PITCH = 0.03;
+  function carry(y) {                                    // the chain lies from the middle of its tray to its turn and back over itself to the carriage: the turn goes half as far
+    const turn = (chain.SPARE + y) / 2;
+    for (const [m, from] of [[chain.low, 0], [chain.high, y]]) { const l = Math.max(turn - from, 0.001); m.scale.y = l; m.position.y = from + l / 2; m.children[0].material.map.repeat.y = l / chain.LINK; }
+    chain.turn.position.y = turn;
+    chain.turn.rotation.x = (0.5 - (turn / chain.LINK) % 1) * chain.LINK / chain.R;   // its links go round, one place on per link: the lower run lies still, the upper one moves with the carriage
+    screw.rotation.y = 2 * Math.PI * y / PITCH;
+  }
   {
-    const x = SHEAVE_X + 0.24, z = DECK + 0.2, len = DRUM_LEN + 0.5;                                      // the beam
-    box(0.16, len, 0.12, x, 0, z, paint); box(0.02, len - 0.1, 0.05, x + 0.09, 0, z + 0.01, steel); cylY(0.016, len - 0.08, x - 0.02, 0, z + 0.085, steel, G, 12);   // guide rail, lead screw
-    for (const s of [-1, 1]) {
-      const y = s * (len / 2 + 0.03);
-      plate([[x - 0.16, DECK], [x + 0.16, DECK], [x + 0.12, z + 0.13], [x - 0.12, z + 0.13]], 0.025, y, paintD);
-      box(0.4, 0.14, 0.02, x, y, DECK + 0.01, paintD); for (const e of [-1, 1]) bolt(x + e * 0.15, y + 0.04 * s, DECK + 0.026, "z");
-      if (s > 0) { cylY(0.07, 0.16, x - 0.02, y + 0.1, z + 0.085, paintD, G, 20); box(0.1, 0.1, 0.08, x - 0.02, y + 0.1, z + 0.17, paint); }   // its own small motor
+    const x = SHEAVE_X + 0.24, len = DRUM_LEN + 0.5;
+    const bronze = std(0xa9793a, 0.4, 0.75);
+    const zs = DECK + 0.17, half = 0.12, R = 0.022;                                                         // the shafts' height, half their distance, radius
+    for (const e of [-1, 1]) cylY(R, len + 0.04, x + e * half, 0, zs, steel, G, 28);
+    // the lead screw: its thread is a slanted stripe that closes on itself, one turn per PITCH; carry() turns it with the carriage
+    const thread = drawn(64, 64, (g) => {
+      g.fillStyle = "#c3c8cc"; g.fillRect(0, 0, 64, 64);
+      for (const [w, c] of [[30, "#8d9398"], [22, "#4b5055"], [10, "#2b2e32"]]) { g.strokeStyle = c; g.lineWidth = w * 0.7; for (const k of [-64, 0, 64]) { g.beginPath(); g.moveTo(-16, k - 16); g.lineTo(80, k + 80); g.stroke(); } }
+    }, [1, len / PITCH]);
+    screw.geometry = new THREE.CylinderGeometry(0.019, 0.019, len, 24); screw.material = std(0xffffff, 0.35, 0.8, { map: thread }); screw.position.set(x, 0, zs);
+    screw.userData.keep = true; screw.castShadow = screw.receiveShadow = true; G.add(screw);
+    for (const s of [-1, 1]) {                                                                            // the stands: a foot, a body, a clamp cap over each shaft
+      const y = s * (len / 2 - 0.01);
+      box(0.42, 0.17, 0.022, x, y, DECK + 0.011, paintD); plate([[x - 0.2, DECK + 0.02], [x + 0.2, DECK + 0.02], [x + 0.175, zs], [x - 0.175, zs]], 0.075, y, paint);
+      for (const e of [-1, 1]) {
+        cylY(R + 0.03, 0.075, x + e * half, y, zs, paint, G, 32); box(0.13, 0.075, 0.014, x + e * half, y, zs + 0.004, paintD); cylY(R + 0.012, 0.09, x + e * half, y, zs, zinc, G, 28);
+        for (const f of [-1, 1]) { bolt(x + e * half + f * 0.053, y, zs + 0.016, "z", G, 0.011); bolt(x + e * 0.17, y + f * 0.06, DECK + 0.028, "z"); }
+        cylY(R + 0.016, 0.03, x + e * half, y - s * 0.055, zs, rubber, G, 24);                                // buffer
+      }
+      cylY(0.046, 0.09, x, y, zs, paint, G, 28); cylY(0.036, 0.1, x, y, zs, zinc, G, 28);
+      for (let i = 0; i < 6; i++) bolt(x + 0.028 * Math.cos(i * Math.PI / 3), y - s * 0.052, zs + 0.028 * Math.sin(i * Math.PI / 3), "y", G, 0.005);
     }
-    box(0.1, len, 0.012, x + 0.2, 0, DECK + 0.012, zinc);                                                // cable chain in a tray
-    box(0.07, len - 0.1, 0.04, x + 0.2, 0, DECK + 0.04, std(0xffffff, 0.7, 0, { map: drawn(16, 64, (g) => { g.fillStyle = "#1a1b1c"; g.fillRect(0, 0, 16, 64); g.fillStyle = "#050505"; g.fillRect(0, 0, 16, 5); }, [1, 60]) }));
+    for (const e of [-1, 1]) box(0.05, len - 0.16, 0.04, x + e * 0.13, 0, DECK + 0.02, paintD);            // sills that tie the stands together
+    // its motor, on the end away from the pilot: coupling housing, gearbox, square servo with its plugs
+    { const y = len / 2 + 0.03; cylY(0.05, 0.06, x, y + 0.03, zs, paintD, G, 24); box(0.13, 0.03, 0.13, x, y + 0.075, zs, zinc); cylY(0.055, 0.08, x, y + 0.13, zs, steel, G, 28); box(0.11, 0.17, 0.11, x, y + 0.255, zs, black); box(0.115, 0.012, 0.115, x, y + 0.2, zs, zinc); box(0.1, 0.05, 0.1, x, y + 0.365, zs, anth); for (const d of [0.27, 0.32]) cylZ(0.015, 0.05, x, y + d, zs + 0.075, zinc, G, 12); }
+    // the cable chain in its tray: two straight runs and a turn of links
+    const cx = x + 0.255, cz = DECK + 0.021, cr = chain.R, top = cz + 2 * cr;   // cz: the lower run lies on the tray's floor; top: the upper one
+    box(0.085, len - 0.1, 0.006, cx, 0, DECK + 0.005, zinc); for (const e of [-1, 1]) box(0.005, len - 0.1, 0.05, cx + e * 0.043, 0, DECK + 0.027, zinc);
+    box(0.081, 0.035, 0.006, cx, 0.018, cz + 0.016, zinc); for (const e of [-1, 1]) bolt(cx + e * 0.022, 0.018, cz + 0.024, "z", G, 0.008);   // a strap from wall to wall holds the chain's fixed end
+    tube([[cx, 0.03, cz], [cx, -0.04, cz - 0.004], [cx, -0.12, cz - 0.005], [cx, -0.6, cz - 0.005], [cx, -len / 2 + 0.12, cz - 0.005], [cx, -len / 2 + 0.07, DECK - 0.03]], 0.008, black);   // its cable, on along the tray and through the deck
+    const links = (g) => { g.fillStyle = "#26282a"; g.fillRect(0, 0, 32, 32); g.fillStyle = "#08090a"; g.fillRect(0, 0, 32, 5); g.fillStyle = "#3b3e41"; g.fillRect(5, 11, 22, 14); };
+    for (const [m, z] of [[chain.low, cz], [chain.high, top]]) { box(0.062, 1, 0.026, 0, 0, 0, std(0xffffff, 0.6, 0, { map: drawn(32, 32, links, [1, 1]) }), m); m.position.set(cx, 0, z); }
+    for (let i = 0; i < 6; i++) { const t = (i - 2.5) * chain.LINK / cr; box(0.062, 0.027, 0.026, 0, cr * Math.cos(t), cr * Math.sin(t), rubber, chain.turn).rotation.x = t + Math.PI / 2; }
+    chain.turn.position.set(cx, 0, cz + cr);
+    for (const m of [chain.low, chain.high, chain.turn]) { m.traverse((q) => { q.castShadow = q.receiveShadow = true; }); G.add(m); }
 
     const P = runner, sx = SHEAVE_X, sz = SHEAVE_Z;                                                       // from here on: what follows the band's edge
-    box(0.3, 0.3, 0.2, x, 0, z, paintD, P); box(0.34, 0.24, 0.03, x, 0, z + 0.105, paint, P);
-    for (const e of [-1, 1]) for (const f of [-1, 1]) cylY(0.025, 0.05, x + 0.1, e * 0.1, z + f * 0.07, rubber, P, 14);
+    // the carriage: a saddle on four bearings that slide on the shafts, the screw's bronze nut in the middle
+    for (const e of [-1, 1]) for (const f of [-1, 1]) {
+      const bx = x + e * half, by = f * 0.105;
+      cylY(R + 0.022, 0.085, bx, by, zs, paint, P, 32); cylY(R + 0.012, 0.097, bx, by, zs, zinc, P, 28); cylY(R + 0.006, 0.101, bx, by, zs, black, P, 28);
+      box(0.092, 0.085, 0.05, bx, by, zs + 0.045, paint, P); for (const g of [-1, 1]) bolt(bx + e * 0.03, by + g * 0.028, zs + 0.103, "z", P, 0.009); cylZ(0.005, 0.02, bx - e * 0.02, by, zs + 0.105, copper, P, 8);
+    }
+    box(0.34, 0.31, 0.026, x, 0, zs + 0.083, paintD, P); box(0.22, 0.24, 0.054, x, 0, zs + 0.122, paint, P);
+    box(0.09, 0.07, 0.11, x, 0, zs + 0.02, paintD, P); cylY(0.04, 0.12, x, 0, zs, bronze, P, 28); cylY(0.03, 0.15, x, 0, zs, bronze, P, 24);
+    // the chain's bracket, an angle: bolted to the saddle's edge, down between the bearings, and out over the chain's end, which is bolted under it
+    box(0.01, 0.11, zs + 0.096 - top - 0.013, x + 0.175, 0, (zs + 0.096 + top + 0.013) / 2, zinc, P); box(cx + 0.031 - x - 0.17, 0.11, 0.01, (cx + 0.031 + x + 0.17) / 2, 0, top + 0.018, zinc, P);
+    for (const e of [-1, 1]) { bolt(x + 0.186, e * 0.03, zs + 0.083, "x", P, 0.009); bolt(cx + e * 0.018, 0.032, top + 0.029, "z", P, 0.008); }
     const arm = (x0, z0, x1, z1, w, y) => {
       const L = Math.hypot(x1 - x0, z1 - z0), nx = -(z1 - z0) / L * w / 2, nz = (x1 - x0) / L * w / 2;
       plate([[x0 + nx, z0 + nz], [x0 - nx, z0 - nz], [x1 - nx, z1 - nz], [x1 + nx, z1 + nz]], 0.012, y, paint, P);
     };
-    for (const e of [-1, 1]) { arm(x - 0.03, z + 0.1, sx, sz, 0.085, e * 0.062); arm(sx, sz, GUIDE_X + 0.02, GUIDE_Z + 0.02, 0.05, e * 0.062); cylY(0.045, 0.012, sx, e * 0.062, sz, paint, P, 20); }
-    box(0.1, 0.136, 0.05, x - 0.03, 0, z + 0.13, paint, P);
+    for (const e of [-1, 1]) { arm(x - 0.03, DECK + 0.3, sx, sz, 0.085, e * 0.062); cylY(0.045, 0.012, sx, e * 0.062, sz, paint, P, 20); }
+    box(0.1, 0.136, 0.05, x - 0.03, 0, DECK + 0.33, paint, P);
     const rim = [[0.03, -0.028], [0.06, -0.028], [0.07, -0.012], [SHEAVE_R - 0.05, -0.012], [SHEAVE_R - 0.035, -0.026], [SHEAVE_R + 0.012, -0.026], [SHEAVE_R + 0.012, -0.012], [SHEAVE_R - 0.012, 0]];   // the sheave's half section: hub, web, grooved rim
     add(new THREE.LatheGeometry([...rim, ...rim.slice(0, -1).reverse().map(([r, y]) => [r, -y])].map(([r, y]) => new THREE.Vector2(r, y)), 64), black, sx, 0, sz, P);
     cylY(0.022, 0.2, sx, 0, sz, steel, P, 16); for (const e of [-1, 1]) cylY(0.04, 0.012, sx, e * 0.075, sz, zinc, P, 6);
     const keeper = new THREE.Shape(); keeper.moveTo(0.05, 0); keeper.absarc(0, 0, SHEAVE_R + 0.03, -0.1, 1.05, false); keeper.lineTo(0.05 * Math.cos(1.05), 0.05 * Math.sin(1.05));   // keeps the tether in the groove
     for (const e of [-1, 1]) { const g = new THREE.ExtrudeGeometry(keeper, { depth: 0.008, bevelEnabled: false }); g.rotateX(Math.PI / 2); add(g, accent, sx, e * 0.04 + 0.004, sz, P); }
     cylY(0.032, 0.07, sx, -0.125, sz, steel, P, 16); box(0.07, 0.05, 0.05, sx - 0.02, -0.1, sz + 0.06, zinc, P);   // encoder, load pin
-    const c = Math.SQRT1_2;                                                                             // two pairs of rollers, square to a tether going up at 45 degrees
-    for (const e of [-1, 1]) {
-      cylY(0.03, 0.11, GUIDE_X - e * 0.038 * c, 0, GUIDE_Z + e * 0.038 * c, rubber, P, 20);
-      cylY(0.03, 0.1, GUIDE_X + 0.075 * c, e * 0.038, GUIDE_Z + 0.075 * c, rubber, P, 20).rotation.set(0, Math.PI / 4, Math.PI / 2, "YZX");
-      box(0.17, 0.008, 0.1, GUIDE_X + 0.04, e * 0.074, GUIDE_Z + 0.04, paint, P).rotation.y = -Math.PI / 4;
+    // the roller head, in its own axes: u along the tether, y across, w up; u = 0 where the tether leaves the sheave
+    {
+      const put = (m, u, y, w) => { m.position.copy(onHead(u, y, w)); return m; };
+      const hbox = (su, sy, sw, u, y, w, mat) => { put(box(su, sy, sw, 0, 0, 0, mat, P), u, y, w).rotation.y = -HEAD; };
+      const up = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-HEAD_S, 0, HEAD_C));
+      const tyre = std(0x232427, 0.75), worn = std(0x54575b, 0.38, 0.1);
+      // one roller: a rubber sleeve with bevelled edges, polished where the tether runs; in its ends a bearing; a fixed axle with a nut outside each cheek
+      const roller = (r, h, u, y, w, standing, run, out) => {
+        const part = (geo, mat, d) => {                  // d: along the axle
+          const m = put(add(geo, mat, 0, 0, 0, P), u, standing ? y : y + d, standing ? w + d : w);
+          if (standing) m.quaternion.copy(up);
+        };
+        const half = [[r * 0.62, h - 0.004], [r * 0.62, h], [r * 0.62, h], [r - 0.006, h], [r - 0.006, h], [r, h - 0.006], [r, h - 0.006], [r, run], [r, run], [r - 0.0012, run - 0.003]];   // double points: sharp edges
+        part(new THREE.LatheGeometry([...half.map(([q, d]) => [q, -d]), ...half.slice().reverse()].map(([q, d]) => new THREE.Vector2(q, d)), 40), tyre, 0);
+        part(new THREE.CylinderGeometry(r - 0.001, r - 0.001, 2 * run - 0.004, 40, 1, true), worn, 0);
+        part(new THREE.CylinderGeometry(0.008, 0.008, 2 * out + 0.03, 12), steel, 0);
+        for (const e of [-1, 1]) {
+          part(new THREE.CylinderGeometry(r * 0.63, r * 0.63, 0.004, 28), steel, e * (h - 0.004)); part(new THREE.CylinderGeometry(r * 0.46, r * 0.46, 0.004, 24), dark, e * (h - 0.003));   // the bearing's outer ring, its seal
+          part(new THREE.CylinderGeometry(0.012, 0.012, out - h, 16), zinc, e * (out + h) / 2);                                                          // spacer
+          part(new THREE.CylinderGeometry(0.018, 0.018, 0.003, 20), zinc, e * (out + 0.0055)); part(new THREE.CylinderGeometry(0.0145, 0.0145, 0.01, 6), zinc, e * (out + 0.012));   // washer, nut
+        }
+      };
+      const lieW = LIE_R + ROPE_R + SLACK, standY = STAND_R + ROPE_R + SLACK, cheek = LIE_H + 0.01, yoke = STAND_H + 0.01;
+      for (const e of [-1, 1]) {
+        for (const u of [LIE_1, LIE_2]) roller(LIE_R, LIE_H, u, 0, e * lieW, false, 0.07, cheek);
+        roller(STAND_R, STAND_H, STAND, e * standY, 0, true, 0.03, yoke);
+        // the frame, open at the sides so the rollers show: on each side two straps with a round end at each axle, tied by a post
+        for (const f of [-1, 1]) {
+          hbox(LIE_2 - LIE_1, 0.008, 0.03, STAND, e * cheek, f * lieW, paint);
+          for (const u of [LIE_1, LIE_2]) put(cylY(0.021, 0.008, 0, 0, 0, paint, P, 24), u, e * cheek, f * lieW);
+          hbox(0.036, 0.008, yoke - lieW, STAND, e * cheek, f * (yoke + lieW) / 2, paint);
+        }
+        hbox(0.018, 0.008, 2 * lieW, LIE_1, e * cheek, 0, paint);
+        hbox(0.05, 2 * cheek + 0.008, 0.008, STAND, 0, e * yoke, paint);                                    // the yokes that hold the standing pair
+        // the arm from the sheave's axle, with a step outward to the frame
+        const [h0, h1] = [onHead(LIE_1 - 0.05, 0, 0.07), onHead(LIE_1 - 0.005, 0, lieW)];
+        arm(sx, sz, h0.x, h0.z, 0.05, e * 0.062); hbox(0.03, cheek - 0.056, 0.03, LIE_1 - 0.055, e * (cheek + 0.056) / 2, 0.066, paint); arm(h0.x, h0.z, h1.x, h1.z, 0.032, e * cheek);
+        put(bolt(0, 0, 0, "y", P, 0.01), LIE_1 - 0.055, e * (cheek + 0.01), 0.066);
+      }
     }
     box(0.14, 0.06, 0.085, sx, 0.11, sz + 0.13, white, P).rotation.y = -0.5; box(0.03, 0.03, 0.1, sx, 0.085, sz + 0.06, zinc, P);   // sensor box
-    tube([[sx + 0.03, 0.13, sz + 0.1], [sx + 0.07, 0.13, sz], [sx + 0.12, 0.1, sz - 0.14], [x, 0.09, z + 0.12]], 0.006, earthGreen, P);
-    tube([[sx, -0.16, sz], [sx + 0.05, -0.2, sz - 0.12], [x - 0.02, -0.17, z + 0.02], [x + 0.12, -0.12, z - 0.06], [x + 0.2, -0.05, DECK + 0.06]], 0.008, black, P);
+    tube([[sx + 0.03, 0.13, sz + 0.1], [sx + 0.07, 0.13, sz], [sx + 0.12, 0.1, sz - 0.14], [x, 0.09, DECK + 0.32]], 0.006, earthGreen, P);
+    tube([[sx, -0.16, sz], [sx + 0.05, -0.2, sz - 0.12], [x + 0.03, -0.19, DECK + 0.3], [x + 0.17, -0.17, DECK + 0.25], [cx, -0.12, DECK + 0.15], [cx, -0.06, top + 0.002], [cx, 0, top], [cx, 0.03, top]], 0.008, black, P);
 
-    // the tether from the drum's underside, under and round the sheave, up to the guide rollers. Its shape stays
+    // the tether from the drum's underside, under and round the sheave, up to the first guide rollers. Its shape stays
     // the same, so it simply moves along with the carriage. Tangent to both circles: at angle a on each
-    const r1 = DRUM_R + ROPE_R, r2 = SHEAVE_R - 0.012 + ROPE_R, dx = sx - DRUM_X, dz = sz - DRUM_Z, gx = GUIDE_X - sx, gz = GUIDE_Z - sz;
-    const a = Math.atan2(dz, dx) - Math.acos((r1 - r2) / Math.hypot(dx, dz)), b = Math.atan2(gz, gx) - Math.acos(r2 / Math.hypot(gx, gz));
+    const r1 = DRUM_R + ROPE_R, r2 = SHEAVE_R - 0.012 + ROPE_R, dx = sx - DRUM_X, dz = sz - DRUM_Z;
+    const a = Math.atan2(dz, dx) - Math.acos((r1 - r2) / Math.hypot(dx, dz)), b = HEAD - Math.PI / 2;
     const on = (cx, cz, r, t) => [cx + r * Math.cos(t), 0, cz + r * Math.sin(t)], path = [];
     for (let i = 3; i >= 0; i--) path.push(on(DRUM_X, DRUM_Z, r1, a - 0.06 * i));
     for (let i = 0; i <= 12; i++) path.push(on(sx, sz, r2, a + (b - a) * i / 12));
-    path.push([GUIDE_X, 0, GUIDE_Z]);
+    for (const k of [0.5, 1]) path.push(onHead(k * LIE_1, 0, 0).toArray());
     const curve = new THREE.CatmullRomCurve3(path.map((p) => new THREE.Vector3(...p)), false, "centripetal");
     add(new THREE.TubeGeometry(curve, 90, ROPE_R, 10), rope, 0, 0, 0, P);
+    lead.userData.keep = true; lead.castShadow = lead.receiveShadow = true; lead.frustumCulled = false; P.add(lead);
+  }
+
+  // From the first lying pair on, the tether bends with the kite: sideways round one roller of the standing pair, then up
+  // or down round one of the last lying pair. On a roller a tether is a helix, so its slope along the axle stays the same:
+  // the sideways angle is asin(dir.y), and the other one is dir's angle in the u-w plane. dir in station axes, so it still
+  // fits when the station swivels
+  function bend(dir) {
+    const lim = (v, m) => Math.max(-m, Math.min(m, v));
+    const a = lim(Math.asin(lim(dir.y, 1)), 1.15), b = lim(Math.atan2(dir.z * HEAD_C - dir.x * HEAD_S, dir.x * HEAD_C + dir.z * HEAD_S), 1.4);
+    const R1 = STAND_R + ROPE_R, R2 = LIE_R + ROPE_R, slope = Math.tan(a);
+    let k = 0, u = LIE_1, y = 0, w = 0;
+    const ring = (tu, ty, tw) => {                       // one ring of the tube, square to the tangent t
+      const l = Math.hypot(tu, tw), nu = -ty * tu / l, nw = -ty * tw / l, bu = -tw / l, bw = tu / l;   // n = y made square to t; b = t x n
+      for (let i = 0; i <= LEAD_SEG; i++, k++) {
+        const c = Math.cos(2 * Math.PI * i / LEAD_SEG), s = Math.sin(2 * Math.PI * i / LEAD_SEG), n = [nu * c + bu * s, l * c, nw * c + bw * s];
+        const q = onHead(u + ROPE_R * n[0], y + ROPE_R * n[1], w + ROPE_R * n[2]);
+        leadPos.setXYZ(k, q.x, q.y, q.z); leadNor.setXYZ(k, n[0] * HEAD_C - n[2] * HEAD_S, n[1], n[0] * HEAD_S + n[2] * HEAD_C);
+      }
+    };
+    ring(1, 0, 0);
+    const y0 = SLACK * lim(a / 0.15, 1), w0 = SLACK * lim(b / 0.15, 1);                                   // it leans on a roller once it bends
+    for (let i = 0; i <= LEAD_N; i++) { const t = a * i / LEAD_N; u = STAND + R1 * Math.sin(Math.abs(t)); y = y0 + Math.sign(a) * R1 * (1 - Math.cos(t)); ring(Math.cos(t), Math.sin(t), 0); }
+    const y1 = y + slope * (LIE_2 - u);
+    for (let i = 0; i <= LEAD_N; i++) { const t = b * i / LEAD_N; u = LIE_2 + R2 * Math.sin(Math.abs(t)); w = w0 + Math.sign(b) * R2 * (1 - Math.cos(t)); y = y1 + slope * R2 * Math.abs(t); ring(Math.cos(a) * Math.cos(t), Math.sin(a), Math.cos(a) * Math.sin(t)); }
+    leadPos.needsUpdate = leadNor.needsUpdate = true;
+    return onHead(u, y, w);
   }
 
   // ---- cabinet, low and upwind so the drum stays in view ----
@@ -348,7 +465,7 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     cylZ(0.011, 0.26, ex, ey, g + 0.11, copper, G, 8); tube([[ex, ey, g + 0.2], [ex + 0.12, ey - 0.03, g + 0.1], [ex + 0.26, ey - 0.05, g + 0.14]], 0.007, earthGreen);
   }
 
-  for (const g of [G, drum, runner]) bake(g);
+  for (const g of [G, drum, runner, chain.turn]) bake(g);
 
   // ---- following the simulation ----
   // width of the band: one layer, all of the tether BAND wide, so in proportion to what is on the drum. True to scale for
@@ -361,7 +478,7 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     const flat = Math.max(width - ROPE_R, 0.001);        // the band up to there
     band.scale.y = flat; band.position.y = -DRUM_LEN / 2 + flat / 2;
     for (const t of [turnMap, turnNormal]) t.repeat.set(1, flat / d);
-    lastTurn.position.y = runner.position.y = last;
+    lastTurn.position.y = runner.position.y = last; carry(last);
   }
   return {
     group: G, drum: new THREE.Vector3(DRUM_X, 0, DRUM_Z),
@@ -369,7 +486,12 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
       follow(o.L);
       drum.rotation.y -= o.vWinch / rTurn * dt;          // rim speed = tether speed; the tether leaves from the bottom
     },
-    exit(L) { follow(L); return G.localToWorld(new THREE.Vector3(GUIDE_X, runner.position.y, GUIDE_Z)); },
+    exit(L, dir) {
+      follow(L);
+      const p = bend(dir.clone().applyQuaternion(G.quaternion.clone().invert()));
+      p.y += runner.position.y;
+      return G.localToWorld(p);
+    },
   };
 }
 

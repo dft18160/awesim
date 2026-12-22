@@ -2296,7 +2296,7 @@ function frame(now) {
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;
   const drumNodes = j === null ? sim.nodes : sim.nodes.slice(0, j + 1);
-  drawTether(tether, drumNodes, station.exit(o.L).toArray());   // drawn from the guide rollers, not the origin
+  drawTether(tether, drumNodes, station.exit(o.L, V(drumNodes[1] ?? [1, 0, 1]).sub(V(drumNodes[0])).normalize()).toArray());   // drawn from the guide rollers, not the origin
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) windWindow.setLength(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
