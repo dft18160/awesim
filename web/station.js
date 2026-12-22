@@ -369,3 +369,29 @@ export function buildStation({ scene, renderer, tether, logo }) {
     exit(L) { follow(L); return G.localToWorld(new THREE.Vector3(GUIDE_X, runner.position.y, GUIDE_Z)); },
   };
 }
+
+// The windsock's mast, height [m] from the ground to the swivel: a tapered white pole on a hinged foot (such masts tilt
+// down to change the sock), two orange bands so it shows against a pale sky, a bearing and a red light on top.
+export function buildMast(height) {
+  const g = new THREE.Group(), std = (o) => new THREE.MeshStandardMaterial(o);
+  const white = std({ color: 0xeceeee, roughness: 0.45, metalness: 0.1 }), orange = std({ color: 0xf0641c, roughness: 0.5 }), steel = std({ color: 0xa8adb1, roughness: 0.5, metalness: 0.75 }),
+        dark = std({ color: 0x2a2e33, roughness: 0.6 }), concrete = std({ color: 0x9c9a94, roughness: 0.95 }), red = std({ color: 0xd21f1a, roughness: 0.25, emissive: 0x7a0c08, emissiveIntensity: 0.8 });
+  const add = (geometry, m, x, y, z) => { const o = new THREE.Mesh(geometry, m); o.position.set(x, y, z); g.add(o); return o; };
+  const box = (w, d, h, m, x, y, z) => add(new THREE.BoxGeometry(w, d, h), m, x, y, z);
+  const post = (r0, r1, h, z, m, x = 0, y = 0, seg = 24) => { add(new THREE.CylinderGeometry(r1, r0, h, seg), m, x, y, z + h / 2).rotation.x = Math.PI / 2; };   // upright, z: its foot
+  // the foot: concrete, the base plate with its bolts, two cheeks with the hinge pin and the locking pin
+  box(0.7, 0.7, 0.1, concrete, 0, 0, 0.05); box(0.34, 0.34, 0.02, steel, 0, 0, 0.11);
+  for (const x of [-0.13, 0.13]) for (const y of [-0.13, 0.13]) { post(0.014, 0.014, 0.05, 0.11, steel, x, y, 8); post(0.022, 0.022, 0.012, 0.12, steel, x, y, 6); }
+  for (const x of [-0.085, 0.085]) box(0.012, 0.2, 1.05, steel, x, 0, 0.645);
+  for (const [r, z] of [[0.018, 1.05], [0.014, 0.35]]) add(new THREE.CylinderGeometry(r, r, 0.24, 10), steel, 0, 0, z).rotation.z = Math.PI / 2;
+  // the pole and its bands
+  const z0 = 0.12, h = height - 0.1 - z0, radius = (z) => 0.075 - 0.035 * (z - z0) / h;
+  post(radius(z0), radius(z0 + h), h, z0, white); post(0.085, 0.085, 0.03, z0, dark);
+  for (const z of [height - 1.25, height - 2.25]) post(radius(z) + 0.003, radius(z + 0.45) + 0.003, 0.45, z, orange);
+  // the head: the bearing under the swivel, a cap over it and the light
+  post(0.05, 0.05, 0.1, height - 0.15, steel); post(0.06, 0.03, 0.05, height + 0.06, steel);
+  post(0.012, 0.012, 0.16, height + 0.1, steel, 0, 0, 8); post(0.035, 0.035, 0.03, height + 0.25, dark, 0, 0, 16);
+  add(new THREE.SphereGeometry(0.04, 16, 12), red, 0, 0, height + 0.3).scale.z = 1.25;
+  bake(g);
+  return g;
+}

@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildScenery, SCENERY_LAYER } from "awesim/scenery";
-import { buildStation, ROPE_R } from "awesim/station";
+import { buildStation, buildMast, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 
@@ -149,24 +149,30 @@ const SOCK_EASE = 0.5;                                      // [s] time constant
 const SOCK_HOOP_HANG = (() => { let lo = 0, hi = Math.PI / 2;
   for (let i = 0; i < 40; i++) { const p = (lo + hi) / 2; if (SOCK_LINE * Math.cos(p) - SOCK_R * Math.sin(p) > POLE_R + 0.005) lo = p; else hi = p; }
   return lo; })();
-const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(POLE_R, 0.08, SOCK_POLE, 8), litMat({ color: 0xb8bec4 }));
-sockPole.rotation.x = Math.PI / 2; sockPole.position.set(3, 6, SOCK_POLE / 2); scene.add(sockPole);
+const sockPole = buildMast(SOCK_POLE); sockPole.position.set(3, 6, 0); scene.add(sockPole);   // the mast (station.js)
 const windsock = new THREE.Group();                         // the swivel at the pole top; world-aligned axes
 windsock.position.set(3, 6, SOCK_POLE); scene.add(windsock);
-const sockSwivel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 12), litMat({ color: 0x8a9098 }));
+const sockSwivel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 24), litMat({ color: 0xa8adb1, roughness: 0.5, metalness: 0.75 }));
 sockSwivel.rotation.x = Math.PI / 2; windsock.add(sockSwivel);
-const sockHoop = new THREE.Mesh(new THREE.TorusGeometry(SOCK_R, 0.018, 8, 32), litMat({ color: 0xc8ccd0 }));
+const sockHoop = new THREE.Mesh(new THREE.TorusGeometry(SOCK_R, 0.014, 10, 48), litMat({ color: 0xa8adb1, roughness: 0.5, metalness: 0.75 }));
 windsock.add(sockHoop);
 const sockStrings = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(8 * 3), 3)),
-  new THREE.LineBasicMaterial({ color: 0x30363c }));
+  new THREE.LineBasicMaterial({ color: 0x55595e }));
 sockStrings.frustumCulled = false; windsock.add(sockStrings);
 // the fabric: SOCK_RINGS rings of SOCK_SEG + 1 vertices (the seam doubled for the stripes' texture)
 const SOCK_RINGS = 25, SOCK_SEG = 16;
-const sockTex = (() => {                                    // the stripes along the tube, orange first
-  const c = document.createElement("canvas"); c.width = 2; c.height = 8 * SOCK_BANDS;
-  const g = c.getContext("2d");
-  for (let i = 0; i < SOCK_BANDS; i++) { g.fillStyle = i % 2 ? "#f4f4f4" : "#ff6a1a"; g.fillRect(0, 8 * i, 2, 8); }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter;
+const sockTex = (() => {                                    // the stripes along the tube, orange first, on woven cloth with stitched seams
+  const W = 256, H = 512, band = H / SOCK_BANDS, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), fill = (color, x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
+  for (let i = 0; i < SOCK_BANDS; i++) fill(i % 2 ? "#f1efea" : "#f0601a", 0, i * band, W, band);
+  for (let x = 0; x < W; x += 4) fill("rgba(0,0,0,0.07)", x, 0, 1, H);                       // the weave
+  for (let y = 0; y < H; y += 4) fill("rgba(0,0,0,0.07)", 0, y, W, 1);
+  for (let i = 1; i < SOCK_BANDS; i++) {                                                     // between the bands: the seam and its stitches
+    fill("rgba(60,40,30,0.45)", 0, i * band - 1.5, W, 3);
+    for (let x = 0; x < W; x += 8) fill("rgba(255,255,255,0.35)", x, i * band + 3, 4, 1.5);
+  }
+  fill("#c9c6bf", 0, 0, W, 10); fill("rgba(60,40,30,0.4)", 0, H - 10, W, 10); fill("rgba(60,40,30,0.3)", 126, 0, 3, H);   // the hems and the seam along it
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
   t.colorSpace = THREE.SRGBColorSpace;                      // canvas colours are sRGB, like the material colours elsewhere
   return t;
 })();
@@ -182,7 +188,8 @@ const sockGeom = new THREE.BufferGeometry();
   sockGeom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   sockGeom.setIndex(idx);
 }
-const sockFabric = new THREE.Mesh(sockGeom, litMat({ map: sockTex, side: THREE.DoubleSide }));
+// (it glows a little in its own colours: daylight through the cloth)
+const sockFabric = new THREE.Mesh(sockGeom, litMat({ map: sockTex, side: THREE.DoubleSide, roughness: 0.85, emissive: 0xffffff, emissiveMap: sockTex, emissiveIntensity: 0.22 }));
 sockFabric.frustumCulled = false; windsock.add(sockFabric);
 const sockLift = new Array(SOCK_BANDS).fill(0);             // per band: 0 limp .. 1 lifted (eased)
 let sockTime = 0;                                           // [s] the flutter's clock
