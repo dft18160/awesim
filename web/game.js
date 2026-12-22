@@ -391,14 +391,14 @@ const RELEASE_BY = 0.3, RELEASE_MIN = 0.6;             // [s] the arms are down 
 const POLE_IN = 1.6, ROVER_FADE = 3;                   // [s] after the launch
 let roverK = 0, roverUp = null, roverDone = null;      // the release, 0 to 1; [s] when the KCU was clear of its platform, when the launch was over
 let roverNew = false;                                  // a flight has just been set up: the rover isn't placed yet
-if (rover) scene.add(rover.group);
+if (rover) scene.add(rover.group, rover.tracks);
 function updateRover(o, dt) {
   if (!rover) return;
   if (roverNew) {
     const first = !rover.built;
     roverNew = false; roverK = 0; roverUp = roverDone = null;
-    if (!inMenu && o.launching) rover.place(); else rover.group.visible = false;
-    if (first && rover.built) { outOfDrumView(rover.group); rover.shade = scenery.shadowOf(rover.group); }
+    if (!inMenu && o.launching) rover.place(); else rover.group.visible = rover.tracks.visible = false;
+    if (first && rover.built) { outOfDrumView(rover.group); outOfDrumView(rover.tracks); rover.shade = scenery.shadowOf(rover.group); }
   }
   if (rover.group.visible) {
     // the release runs over the 3, 2, 1 of a flight that hasn't started; the kite only moves once it is over
