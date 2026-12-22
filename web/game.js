@@ -141,10 +141,10 @@ async function prepare() {
 }
 const litMat = (o) => new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, ...o });
 
-// the word mark in one flat colour, from the page's own drawing: a canvas for textures, filled as soon as the drawing is decoded
-function logoCanvas(color) {
-  const c = document.createElement("canvas"), svg = document.getElementById("logo-src").content.firstElementChild.cloneNode(true), img = new Image();
-  c.width = 1160; c.height = 392; svg.setAttribute("width", c.width); svg.setAttribute("height", c.height);
+// a logo in one flat colour, from the page's own drawing (the word mark, or TU Delft's): a canvas for textures, filled as soon as the drawing is decoded
+function logoCanvas(color, id = "logo-src", w = 1160, h = 392) {
+  const c = document.createElement("canvas"), svg = document.getElementById(id).content.firstElementChild.cloneNode(true), img = new Image();
+  c.width = w; c.height = h; svg.setAttribute("width", c.width); svg.setAttribute("height", c.height);
   img.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
   const ready = img.decode().then(() => {
     const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height);
@@ -155,7 +155,7 @@ function logoCanvas(color) {
 
 // ground station (station.js, issue 17): the simulation only knows the origin; the rest is drawn
 const TETHER_COLOR = 0x33383d;                                // flying tether
-const station = buildStation({ scene, renderer, tether: DATA.tether, logo: await logoCanvas("#ffffff") });
+const station = buildStation({ scene, renderer, tether: DATA.tether, logo: await logoCanvas("#ffffff"), tud: await logoCanvas("#ffffff", "tud-src", 1030, 410) });
 const groundStation = station.group;
 
 // windsock ahead-left of the pilot, in the default view: points downwind (+x).

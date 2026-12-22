@@ -3,7 +3,7 @@
 // the simulation's tether starts at the origin. Sizes are estimates.
 // Station axes: x toward the kite, y along the drum, z up from the platform's underside. One group, so it can swivel.
 //
-//   const station = buildStation({ scene, renderer, tether, logo });   tether: the kite data's; logo: a canvas with the white word mark
+//   const station = buildStation({ scene, renderer, tether, logo, tud });   tether: the kite data's; logo, tud: canvases with the white word mark and TU Delft's logo
 //   station.update(o, dt)     once a frame: the drum turns, the wound band and the level wind follow the tether length o.L
 //   station.exit()            where the tether leaves the guide rollers (world)
 //   station.drum              the drum's centre (station axes), for the drum view's camera
@@ -59,7 +59,7 @@ function bake(group) {
   }
 }
 
-export function buildStation({ scene, renderer, tether, logo }) {
+export function buildStation({ scene, renderer, tether, logo, tud }) {
   const G = new THREE.Group(), drum = new THREE.Group(), runner = new THREE.Group();   // the whole; what turns; what follows the band's edge
   G.position.z = LIFT; drum.position.set(DRUM_X, 0, DRUM_Z); G.add(drum, runner); scene.add(G);
   const aniso = renderer.capabilities.getMaxAnisotropy();
@@ -94,6 +94,8 @@ export function buildStation({ scene, renderer, tether, logo }) {
   const LOGO_H = logo.height / logo.width;
   const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex, emissiveIntensity: 0.25 });
   print.userData.order = 6;                              // on the glass
+  const tudTex = new THREE.CanvasTexture(tud); tudTex.colorSpace = THREE.SRGBColorSpace; tudTex.anisotropy = aniso;
+  const tudPrint = print.clone(); tudPrint.map = tudPrint.emissiveMap = tudTex;
 
   // ---- parts ----
   const add = (geo, mat, x, y, z, parent = G) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
@@ -286,12 +288,14 @@ export function buildStation({ scene, renderer, tether, logo }) {
       const q = at(0.2, inner + s * 0.08, HATCH_K * 1.012); box(0.022, 0.12, 0.03, q.x, q.y, q.z, zinc);     // slide bolt
     }
     // the word mark, white on the glass: low on the pilot's side, and on a hatch toward the kite
-    const mark = (t, y, w, k, side) => {
+    const mark = (t, y, w, k, side, high = LOGO_H, what = print) => {
       const n = new THREE.Vector3(VAULT_Z * Math.cos(t), 0, VAULT_X * Math.sin(t)).normalize(), right = new THREE.Vector3(0, side, 0), up = new THREE.Vector3().crossVectors(n, right);
-      const m = add(new THREE.PlaneGeometry(w, w * LOGO_H), print, 0, 0, 0);
+      const m = add(new THREE.PlaneGeometry(w, w * high), what, 0, 0, 0);
       m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, n)); m.position.copy(at(t, y, k)).addScaledVector(n, 0.03);
     };
     mark(0.9 * Math.PI, 0, 1.9, 1, -1); mark(0.5, -(OPENING + E) / 2, 1.05, HATCH_K, 1);
+    // TU Delft's logo on the other hatch, its letters on one line with the word mark's (0.03 m up the glass: its letters reach lower in its picture)
+    mark(0.5 + 0.03 / Math.hypot(VAULT_X * Math.sin(0.5), VAULT_Z * Math.cos(0.5)), (OPENING + E) / 2, 0.95, HATCH_K, 1, tud.height / tud.width, tudPrint);
     // tracks: a floor channel with a running rail on the deck's edge, a tube along the top; carriages and end stops
     const lo = at(0, 0, HATCH_K).x + 0.005, hi = at(HATCH_TOP + 0.035, 0, HATCH_K + 0.012), T = VAULT_L + 0.16;
     box(0.085, T, 0.03, lo, 0, DECK + 0.015, zinc); box(0.018, T, 0.028, lo, 0, DECK + 0.044, steel); cylY(0.017, T, hi.x, 0, hi.z, steel, G, 12);
