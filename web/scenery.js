@@ -1,7 +1,7 @@
 // The scenery (issue 12): a Dutch polder round the station, on a soft, hazy day. Rendering only, no physics.
 // World frame as in game.js: x downwind, y left, z up, the station at the origin.
 //
-//   const scenery = buildScenery({ scene, renderer, camera });
+//   const scenery = buildScenery({ scene, renderer, camera, logo });
 //   scenery.ready                   resolves when the images are in (until then plain colours)
 //   scenery.beforeRender(dt, wind)  once a frame, before the main view: what moves (dt = 0 stands still, wind in m/s),
 //                                   the sun's shadow map, the grass only from close by
@@ -14,6 +14,8 @@
 import * as THREE from "three";
 import { LAYOUT } from "awesim/layout";
 import { SKID_HALF } from "awesim/station";
+import { buildBattery, buildCable } from "awesim/battery";
+import { buildWorkshop } from "awesim/workshop";
 
 export const SCENERY_LAYER = 1;                        // everything but the ground and the sky: the drum view's camera doesn't draw it
 const LAND = 4096;                                     // [m] the land image's side
@@ -27,6 +29,7 @@ const CLOUD_TILE = 3200, CLOUD_AT = [120, 0];    // [m] the cloud shadows' repea
 const ROTOR_FULL = 9;                                  // [m/s] the wind from which the turbines and mills turn at full speed
 const BIRDS = 13, BIRDS_EVERY = 95, BIRDS_FIRST = 25;  // a flock: how many, a pass every so many seconds, the first one
 const SITE = { u: -45, v: -46, size: 56, px: 1280 };   // the crisp ground round the station: its corner on the field's axes [m], its side [m] and pixels
+const BATTERY = { x: -5.5, y: 4.8, turn: -86 * Math.PI / 180, half: [0.99, 0.99] };   // [m] behind the station, on the left; its front upwind; half its slab
 const SHADOW_HALF = 11, SHADOW_PX = 2048;              // [m] half the side of the sun's shadow map (station and windsock); its pixels
 
 // an image's address: a file beside the page, or its data URL in the single-file build (build_single.py)
@@ -92,10 +95,11 @@ function siteTexture(toField, sunDir, aniso) {
   // what stands there: [centre, half sides] on its own axes; the station stands square to the wind, the hangar to the field
   const H = LAYOUT.hangar, [hu, hv] = toField(H.x, H.y), [su, sv] = toField(sunDir.x, sunDir.y), top = (H.eave + 0.55 * (H.ridge - H.eave)) / sunDir.z;
   const gap = (a, b, ha, hb) => Math.hypot(Math.max(Math.abs(a) - ha, 0), Math.max(Math.abs(b) - hb, 0));       // [m] to a rectangle
-  const [c, s] = toField(1, 0).reverse();                // the wind's direction on the field's axes
+  const c = toField(1, 0)[1], s = -toField(1, 0)[0];                // the wind's direction on the field's axes
+  const cb = Math.cos(BATTERY.turn), sb = Math.sin(BATTERY.turn);
   const inHangarShade = (u, v) => {                      // is the hangar between this point and the sun?
     let t0 = 0, t1 = top;
-    for (const [p, d, h] of [[u - hu, su, H.w / 2], [v - hv, sv, H.l / 2]]) { const a = (-h - p) / d, b = (h - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+    for (const [p, d, h] of [[u - hu, su, H.l / 2], [v - hv, sv, H.w / 2]]) { const a = (-h - p) / d, b = (h - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
     return t0 < t1;
   };
   const out = new Uint8Array(4 * N * N);
@@ -113,7 +117,7 @@ function siteTexture(toField, sunDir, aniso) {
     } else { const m = 1 + 0.16 * patch + 0.10 * (noise(9 * u, 9 * v) - 0.5) + 0.26 * grain; col = [139 * m, 131 * m, 115 * m]; }
     if (inHangarShade(u, v)) { col[0] *= 0.64; col[1] *= 0.69; col[2] *= 0.76; }     // as the land's image paints it
     // contact shadows: close to the foot of things the sky's light doesn't reach
-    const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, ...SKID_HALF), gap(u - hu, v - hv, H.w / 2, H.l / 2)), dark = 0.55 * Math.exp(-d / 0.22);
+    const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, ...SKID_HALF), gap(u - hu, v - hv, H.l / 2, H.w / 2), gap(cb * (x - BATTERY.x) + sb * (y - BATTERY.y), cb * (y - BATTERY.y) - sb * (x - BATTERY.x), ...BATTERY.half)), dark = 0.55 * Math.exp(-d / 0.22);
     const full = a + (1 - a) * dark;
     for (let q = 0; q < 3; q++) out[o + q] = full > 0 ? Math.min(255, col[q] * (a / full) * (1 - dark)) : col[q];
     out[o + 3] = 255 * full;
@@ -123,7 +127,8 @@ function siteTexture(toField, sunDir, aniso) {
   return t;
 }
 
-export function buildScenery({ scene, renderer, camera }) {
+// logo: a canvas with the dark word mark
+export function buildScenery({ scene, renderer, camera, logo }) {
   const rnd = randomFrom(5), aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
   const world = new THREE.Group(); scene.add(world);
   const waiting = [];
@@ -499,33 +504,18 @@ export function buildScenery({ scene, renderer, camera }) {
     return t;
   }
   {
-    const { x: hx, y: hy, ang, l: L, w: W, eave: E, ridge: R } = LAYOUT.hangar, hangar = new THREE.Group();   // its x: the long side, the door at +x, towards the station
-    hangar.position.set(hx, hy, 0); hangar.rotation.z = ang;
-    const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); hangar.add(o); return o; };
-    // profiled sheet: one rib every 0.15 m, standing up
-    const sheet = (base, line, o) => { const t = drawn(256, 8, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 16) { c.fillStyle = line; c.fillRect(i, 0, 2, h); c.fillStyle = "rgba(255,255,255,0.05)"; c.fillRect(i + 6, 0, 4, h); } }); t.wrapS = t.wrapT = THREE.RepeatWrapping; return mat(0xffffff, { map: t, ...o }); };
-    const ribs = (g) => { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.abs(n.getX(i)) > 0.5 ? p.getY(i) : p.getX(i)) / 2.4, 0.5); return g; };
-    const wall = sheet("#3d4347", "#2f3438", { roughness: 0.7, metalness: 0.2 }), roof = sheet("#9aa0a2", "#858b8e", { roughness: 0.6, metalness: 0.3 });
-    mesh(ribs(pulled([[-W / 2, 0], [W / 2, 0], [W / 2, E], [0, R], [-W / 2, E]], L)), wall);
-    const slope = Math.atan2(R - E, W / 2), sl = Math.hypot(R - E, W / 2) + 0.5, parts = [];
-    for (const s of [-1, 1]) {
-      mesh(ribs(box(L + 1, sl, 0.12)), roof, 0, s * (W / 4 + 0.12), (E + R) / 2 + 0.1).rotation.x = -s * slope;
-      for (const x of [-4.5, 0, 4.5]) put(box(1.2, 0.6 * sl, 0.14).rotateX(-s * slope), 0xd4e0e2, x, s * (W / 4 + 0.12), (E + R) / 2 + 0.12, parts);   // skylights
-      for (const x of [-L / 2 + 0.2, L / 2 - 0.2]) put(box(0.12, 0.12, E), 0x8f9698, x, s * (W / 2 + 0.08), E / 2, parts);                                  // downpipes
-    }
-    put(box(1, 0.06, 2.1), 0xc9cdce, 6.5, W / 2 + 0.03, 1.05, parts);                    // a side door and two windows
-    for (const x of [-7.5, 4]) put(box(2.2, 0.06, 1), 0x2c3a44, x, W / 2 + 0.03, 3.6, parts);
-    mesh(merged(parts), mat(0xffffff, { vertexColors: true, roughness: 0.6 }));
-    const doorMap = drawn(512, 420, (c, w, h) => {
-      c.fillStyle = "#c9cdce"; c.fillRect(0, 0, w, h); c.strokeStyle = "#a9aeb0"; c.lineWidth = 3;
-      for (let i = 1; i < 8; i++) { c.beginPath(); c.moveTo(0, i * h / 8); c.lineTo(w, i * h / 8); c.stroke(); }
-      c.fillStyle = "#2c3a44"; for (let i = 0; i < 6; i++) c.fillRect(22 + i * 82, h / 4 + 10, 58, h / 8 - 20);
-    });
-    mesh(new THREE.PlaneGeometry(5.6, 4.4), mat(0xffffff, { map: doorMap, roughness: 0.6 }), L / 2 + 0.03, 0, 2.2).rotation.set(0, Math.PI / 2, Math.PI / 2);
-    const sign = mat(0xffffff, { map: logoSign("logo-src", "#1a1d21", 1024, 300, 0.8, 0.72), roughness: 0.5 });
-    mesh(new THREE.PlaneGeometry(4.1, 1.2), sign, L / 2 + 0.04, 0, 5.25).rotation.set(0, Math.PI / 2, Math.PI / 2);     // over the door
-    mesh(new THREE.PlaneGeometry(7.5, 2.2), sign, -1.5, W / 2 + 0.04, 3.3).rotation.set(Math.PI / 2, Math.PI, 0);       // on the long wall
-    add(hangar);
+    const { x: hx, y: hy, ang } = LAYOUT.hangar;
+    const hall = buildWorkshop({ size: LAYOUT.hangar, sign: logoSign("logo-src", "#1a1d21", 1024, 300, 0.8, 0.72), roofSign: logo, aniso }).group;
+    hall.position.set(hx, hy, 0); hall.rotation.z = ang; add(hall);
+
+    // the battery, and the cable from the station's plug (station.js) to it, with a loop of spare length
+    const { group, socket } = buildBattery({ logo, aniso }), { x: bx, y: by, turn } = BATTERY;
+    group.position.set(bx, by, 0); group.rotation.z = turn; add(group); group.updateMatrixWorld(true);
+    const p = group.localToWorld(socket), ahead = (d, z) => [p.x + d * Math.sin(turn), p.y - d * Math.cos(turn), z], g = 0.022;    // d [m] out of its front
+    const way = [[-1.73, -2.25, 0.38], [-1.86, -2.25, 0.3], [-1.98, -2.2, 0.05], [-2.5, -1.75, g], [-3.1, -0.6, g], [-3.5, 0.9, g], [-4.6, 2.2, g], [-6.2, 2.6, g]];
+    for (let i = 0; i <= 14; i++) { const a = -1.7 + i / 14 * 7.4, r = 0.42 + 0.04 * Math.sin(2.1 * a); way.push([p.x - 1.3 + r * Math.cos(a), p.y - 1.1 + 1.05 * r * Math.sin(a), g + (i > 9 ? 0.042 : 0.0013 * i)]); }
+    way.push(ahead(0.85, g), ahead(0.55, 0.03), ahead(0.3, 0.12), ahead(0.1, p.z - 0.18), p.toArray());
+    add(buildCable(way, mat(0x1c1c1d, { roughness: 0.7 })));
 
     // the flag: a strip of small panels; a wave runs along it, larger towards the free end. It shows mirrored on the back, as a printed flag does
     const pole = new THREE.Group(), cloth = new THREE.PlaneGeometry(1.8, 1.2, 24, 8).rotateX(Math.PI / 2).translate(0.95, 0, 6.35), rest = cloth.attributes.position.array.slice();

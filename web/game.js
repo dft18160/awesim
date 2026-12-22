@@ -106,7 +106,8 @@ const camera = new THREE.PerspectiveCamera(50, pageW() / pageH(), 0.5, 9000);
 camera.position.set(-20, 0, 2);
 
 // the land, the sky and the light (scenery.js). Every material here is a MeshStandardMaterial, so the sky photo lights it too
-const scenery = buildScenery({ scene, renderer, camera });
+await Promise.all([500, 600].map((w) => document.fonts.load(`${w} 40px "Barlow Semi Condensed"`))).catch(() => {});   // the battery's labels are drawn with them
+const scenery = buildScenery({ scene, renderer, camera, logo: await logoCanvas("#ffffff") });
 // how much is drawn (the View tab, remembered; &quality=high|normal): High is for recording and fast computers
 const QUALITY_KEY = "awesim-quality";
 let quality = "normal";

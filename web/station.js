@@ -340,11 +340,10 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     }
   }
 
-  // ---- power inlet on the back with its cable, which goes underground at the edge of the pad; earth rod ----
+  // ---- power inlet on the back (its cable to the battery: scenery.js); earth rod ----
   {
     const x = -DECK_W / 2 - 0.06, y = -2.3, z = DECK - 0.06, g = -LIFT;
     box(0.1, 0.3, 0.26, x, y, z, boxGrey); cylX(0.05, 0.09, x - 0.09, y + 0.05, z - 0.02, red, G, 16); cylX(0.058, 0.02, x - 0.055, y + 0.05, z - 0.02, rubber, G, 16);
-    tube([[x - 0.13, y + 0.05, z - 0.02], [x - 0.26, y + 0.05, z - 0.1], [x - 0.34, y + 0.02, g + 0.03], [x - 0.9, y - 0.25, g + 0.02], [x - 1.8, y - 0.1, g + 0.02], [x - 3.2, y - 0.5, g + 0.02], [x - 3.6, y - 0.6, g - 0.05]], 0.017, rubber, G, 60);
     const ex = -DECK_W / 2 - 0.35, ey = 2.75;
     cylZ(0.011, 0.26, ex, ey, g + 0.11, copper, G, 8); tube([[ex, ey, g + 0.2], [ex + 0.12, ey - 0.03, g + 0.1], [ex + 0.26, ey - 0.05, g + 0.14]], 0.007, earthGreen);
   }
