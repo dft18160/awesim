@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildScenery } from "awesim/scenery";
 import { buildStation } from "awesim/station";
+import { buildKite } from "awesim/kite";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -401,68 +402,14 @@ function updateGhost(o) {
 
 // the tether span shown: AWETrim's optimum (V3), the aircraft's reference cycle (no optimum known)
 const SPAN = PLANE ? PLANE_TEXT.span : "recommended";
-// ---------------- kite model (deformed shapes from the ROM identification sweep) ----------------
+// ---------------- kite model (kite.js: deformed shapes from the ROM identification sweep) ----------------
 // DATA.shapes: the coupled VSM + wireframe states on a (u_p, u_s) grid, every
 // node in the kite frame (KCU at the origin, z along the bridle resultant,
-// x leading -> trailing edge). Interpolated bilinearly, ribs splined spanwise.
+// x leading -> trailing edge).
 const SH = DATA.shapes;
-const NR = SH.ribs.length, SUB = 4, NS = (NR - 1) * SUB + 1, NC = 12, RING = 10;
-const NNODE = SH.nodes[0][0].length / 3;
-const kite = new THREE.Group();
+const kiteModel = buildKite({ shapes: SH, logo: await logoCanvas() });
+const kite = kiteModel.group;
 scene.add(kite);
-
-const canopyGeom = new THREE.BufferGeometry();
-canopyGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * NS * NC), 3));
-{
-  const idx = [];
-  for (let i = 0; i < NS - 1; i++) for (let j = 0; j < NC - 1; j++) {
-    const a = i * NC + j, b = a + 1, c = a + NC, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
-  canopyGeom.setIndex(idx);
-}
-const canopy = new THREE.Mesh(canopyGeom, new THREE.MeshStandardMaterial({ color: 0xf6f6f2, side: THREE.DoubleSide, roughness: 0.75, metalness: 0 }));
-kite.add(canopy);
-
-const tubeGeom = new THREE.BufferGeometry();
-tubeGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * NS * RING), 3));
-{
-  const idx = [];
-  for (let i = 0; i < NS - 1; i++) for (let j = 0; j < RING; j++) {
-    const j2 = (j + 1) % RING, a = i * RING + j, b = i * RING + j2, c = a + RING, d = b + RING;
-    idx.push(a, c, b, b, c, d);
-  }
-  tubeGeom.setIndex(idx);
-}
-const tube = new THREE.Mesh(tubeGeom, new THREE.MeshStandardMaterial({ color: 0x161616, side: THREE.DoubleSide, roughness: 0.45 }));
-kite.add(tube);
-
-// struts at the ribs: inflated tubes under the canopy (its pressure side, seen
-// from the ground), tapering from the leading edge to the trailing edge
-const STRUT_RING = 6;
-const strutGeom = new THREE.BufferGeometry();
-strutGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * NR * NC * STRUT_RING), 3));
-{
-  const idx = [];
-  for (let r = 0; r < NR; r++) for (let q = 0; q < NC - 1; q++) for (let j = 0; j < STRUT_RING; j++) {
-    const j2 = (j + 1) % STRUT_RING, base = (r * NC + q) * STRUT_RING;
-    const a = base + j, b = base + j2, c = a + STRUT_RING, d = b + STRUT_RING;
-    idx.push(a, c, b, b, c, d);
-  }
-  strutGeom.setIndex(idx);
-}
-const strut = new THREE.Mesh(strutGeom, new THREE.MeshStandardMaterial({ color: 0x161616, side: THREE.DoubleSide, roughness: 0.45 }));
-strut.frustumCulled = false; kite.add(strut);
-
-// the bridle: the wireframe's lines and tapes, node to node
-const bridleGeom = new THREE.BufferGeometry();
-bridleGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * SH.lines.length * 2), 3));
-{ const l = new THREE.LineSegments(bridleGeom, new THREE.LineBasicMaterial({ color: 0x333333, transparent: true, opacity: 0.6 })); l.frustumCulled = false; kite.add(l); }
-
-const kcu = new THREE.Mesh(new THREE.CylinderGeometry(DATA.kcu.diameter / 2, DATA.kcu.diameter / 2, DATA.kcu.length, 16),
-  new THREE.MeshStandardMaterial({ color: 0xe0b020 }));
-kcu.rotation.x = Math.PI / 2;   // cylinder axis along local z (tether)
-kite.add(kcu);
 
 // ---------------- aircraft (body axes FRD: x forward, y starboard, z down) ----------------
 // AP2: simple boxes, the surfaces on their hinges; MegAWES: its own mesh (below)
@@ -518,74 +465,7 @@ function updatePlane(o) {
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 // the aileron as the aircraft gives it: in degrees, or normalised (MegAWES, +-1)
-// bracket of x in a sorted grid: index i and weight f of g[i + 1], clamped to the grid
-function bracket(g, x) {
-  if (x <= g[0]) return [0, 0];
-  if (x >= g[g.length - 1]) return [g.length - 2, 1];
-  let i = 0; while (x > g[i + 1]) i++;
-  return [i, (x - g[i]) / (g[i + 1] - g[i])];
-}
-const shapeNodes = new Float32Array(3 * NNODE);
-const leCurve = new THREE.CatmullRomCurve3(Array.from({ length: NR }, () => new THREE.Vector3()), false, "centripetal");
-const teCurve = new THREE.CatmullRomCurve3(Array.from({ length: NR }, () => new THREE.Vector3()), false, "centripetal");
-let shapeKey = "";
 scenery.shadowOf(PLANE ? plane : kite);
-function updateKiteShape(up, us) {
-  const key = up.toFixed(3) + "/" + us.toFixed(3);
-  if (key === shapeKey) return;
-  shapeKey = key;
-  const [i, fi] = bracket(SH.u_p, up), [j, fj] = bracket(SH.u_s, us);
-  const a = SH.nodes[i][j], b = SH.nodes[i][j + 1], c = SH.nodes[i + 1][j], d = SH.nodes[i + 1][j + 1];
-  const wa = (1 - fi) * (1 - fj), wb = (1 - fi) * fj, wc = fi * (1 - fj), wd = fi * fj;
-  for (let k = 0; k < shapeNodes.length; k++) shapeNodes[k] = wa * a[k] + wb * b[k] + wc * c[k] + wd * d[k];
-  const node = (n, out) => out.set(shapeNodes[3 * n], shapeNodes[3 * n + 1], shapeNodes[3 * n + 2]);
-  SH.ribs.forEach(([le, te], r) => { node(le, leCurve.points[r]); node(te, teCurve.points[r]); });
-  const LE = [], TE = [];
-  for (let s = 0; s < NS; s++) { const t = s / (NS - 1); LE.push(leCurve.getPoint(t)); TE.push(teCurve.getPoint(t)); }
-
-  const cp = canopyGeom.attributes.position.array, tp = tubeGeom.attributes.position.array, sp = strutGeom.attributes.position.array;
-  const ring = new THREE.Vector3(), tmp = new THREE.Vector3(), chord = new THREE.Vector3(), span = new THREE.Vector3(), nrm = new THREE.Vector3(), bin = new THREE.Vector3();
-  for (let s = 0; s < NS; s++) {
-    chord.subVectors(TE[s], LE[s]);
-    const c = chord.length(); chord.normalize();
-    span.subVectors(LE[Math.min(s + 1, NS - 1)], LE[Math.max(s - 1, 0)]).normalize();
-    nrm.crossVectors(chord, span).normalize();
-    if (nrm.dot(LE[s]) < 0) nrm.negate();             // away from the KCU
-    const rTube = 0.05 * c;
-    // canopy: the wireframe carries no airfoil, so a fixed camber line (visual)
-    for (let q = 0; q < NC; q++) {
-      const t = q / (NC - 1);
-      const camber = 0.09 * c * Math.sin(Math.PI * Math.pow(t, 0.75));
-      tmp.copy(LE[s]).addScaledVector(chord, t * c + (q === 0 ? rTube : 0)).addScaledVector(nrm, camber + (q === 0 ? rTube : 0));
-      cp.set([tmp.x, tmp.y, tmp.z], 3 * (s * NC + q));
-      if (s % SUB === 0) {
-        // strut ring around the chordwise line, under the canopy (towards the KCU)
-        const rS = 0.6 * rTube * (1 - 0.7 * t);
-        for (let k = 0; k < STRUT_RING; k++) {
-          const ang = 2 * Math.PI * k / STRUT_RING;
-          ring.copy(tmp).addScaledVector(nrm, -rS * (1 + Math.cos(ang))).addScaledVector(span, rS * Math.sin(ang));
-          sp.set([ring.x, ring.y, ring.z], 3 * (((s / SUB) * NC + q) * STRUT_RING + k));
-        }
-      }
-    }
-    // leading-edge tube ring
-    bin.crossVectors(nrm, span).normalize();
-    for (let q = 0; q < RING; q++) {
-      const ang = 2 * Math.PI * q / RING;
-      tmp.copy(LE[s]).addScaledVector(chord, rTube).addScaledVector(nrm, rTube)
-        .addScaledVector(nrm, rTube * Math.cos(ang)).addScaledVector(bin, rTube * Math.sin(ang));
-      tp.set([tmp.x, tmp.y, tmp.z], 3 * (s * RING + q));
-    }
-  }
-  const bp = bridleGeom.attributes.position.array;
-  SH.lines.forEach(([n0, n1], k) => {
-    bp.set(shapeNodes.subarray(3 * n0, 3 * n0 + 3), 6 * k);
-    bp.set(shapeNodes.subarray(3 * n1, 3 * n1 + 3), 6 * k + 3);
-  });
-  for (const g of [canopyGeom, tubeGeom, strutGeom, bridleGeom]) g.attributes.position.needsUpdate = true;
-  canopyGeom.computeVertexNormals(); tubeGeom.computeVertexNormals(); strutGeom.computeVertexNormals();
-  canopyGeom.computeBoundingSphere(); tubeGeom.computeBoundingSphere();
-}
 
 // ---------------- simulation ----------------
 // kite model: the rigid-body 6-DOF kite by default (needs KITE_DATA.coeffs6dof);
@@ -1267,12 +1147,11 @@ function buildCards() {
   for (const k of KITE_ORDER) {
     let m, box;
     if (k === "v3") {
-      updateKiteShape(SH.u_p[0], 0);                               // powered, no steering
-      shapeKey = "";                                               // the flown kite's shape is set again next frame
-      canopyGeom.computeBoundingBox();
-      const canopyBox = canopyGeom.boundingBox.clone();            // in the kite frame (the canopy sits in it unmoved)
+      kiteModel.setShape(SH.u_p[0], 0);                            // powered, no steering (the flown kite's shape is set again next frame)
+      kiteModel.canopy.computeBoundingBox();
+      const canopyBox = kiteModel.canopy.boundingBox.clone();            // in the kite frame (the canopy sits in it unmoved)
       const z1 = canopyBox.min.z, z0 = 0.55 * z1;                  // the bridle fades out a little below the canopy
-      m = sketchOf(kite, [kcu], [z0, z1], false, [tube, strut]);
+      m = sketchOf(kite, [kiteModel.under, kiteModel.cords, kiteModel.knots, ...kiteModel.kcu.children], [z0, z1], false, [kiteModel.tubes, kiteModel.struts]);
       box = canopyBox.clone(); box.min.z = 0.75 * z1;              // framed: the canopy and the top of the bridle
     } else {
       const g = new THREE.Group();
@@ -2018,7 +1897,7 @@ function frame(now) {
   }
   kite.position.copy(p);
   if (PLANE) { plane.position.copy(p); plane.quaternion.set(o.q[1], o.q[2], o.q[3], o.q[0]); updatePlane(o); }
-  else updateKiteShape(sim.up, sim.us);
+  else kiteModel.setShape(sim.up, sim.us);
 
   // tether: smooth curve through the simulated nodes (drum -> kite)
   const j = sim.broken;

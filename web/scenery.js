@@ -574,8 +574,10 @@ export function buildScenery({ scene, renderer, camera }) {
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   const flat = new THREE.Matrix4().set(1, 0, -sunDir.x / sunDir.z, 0, 0, 1, -sunDir.y / sunDir.z, 0, 0, 0, 0, 0.04, 0, 0, 0, 1), shades = [];
   function shadowOf(object) {
+    const seen = new Set();                              // two meshes on one geometry (the canopy's sides) throw one shadow; thin lines and knots none
     object.traverse((of) => {
-      if (!of.isMesh) return;
+      if (!of.isMesh || of.isInstancedMesh || seen.has(of.geometry)) return;
+      seen.add(of.geometry);
       const m = new THREE.Mesh(of.geometry, shadeMat); m.matrixAutoUpdate = false; m.frustumCulled = false; add(m); shades.push({ m, of, object });
     });
   }
