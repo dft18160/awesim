@@ -94,7 +94,8 @@ export function buildTrail() {
 }
 
 // The optimum cycle: a line, magenta on the reel-out and violet on the reel-in, in a see-through tube, with a ghost
-// of the kite flying it. set(cycle): { xyz, out } from the kite's data, a closed loop; at(f): the ghost at point f of it
+// of the kite flying it. set(cycle): { xyz, out } from the kite's data, a closed loop; at(f): the ghost at point f of it;
+// fade(k): how much of it shows, 0 to 1
 const ZONE_R = 3;                                      // [m] the tube's radius
 export function buildOptimum({ ghost }) {
   const FINE = 4, group = new THREE.Group(), paths = [[MAGENTA, 1], [VIOLET, 0]].map(([color, side]) => {
@@ -104,6 +105,8 @@ export function buildOptimum({ ghost }) {
   });
   const zone = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: MAGENTA, transparent: true, opacity: 0.13, depthWrite: false }));
   zone.renderOrder = 2; group.add(zone, ghost);
+  const full = new Map();                              // every material's own opacity
+  group.traverse((o) => { if (o.material?.colorWrite) full.set(o.material, o.material.uniforms?.opacity.value ?? o.material.opacity); });
   let loop = null;
   const m = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(), a = new THREE.Vector3();
   return {
@@ -129,5 +132,6 @@ export function buildOptimum({ ghost }) {
       z.copy(ghost.position).normalize(); x.copy(a).negate().addScaledVector(z, a.dot(z)).normalize(); y.crossVectors(z, x);
       ghost.quaternion.setFromRotationMatrix(m.makeBasis(x, y, z));
     },
+    fade(k) { for (const [m, a] of full) if (m.uniforms) m.uniforms.opacity.value = a * k; else m.opacity = a * k; },   // 0 not there .. 1 as always
   };
 }

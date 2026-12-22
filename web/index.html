@@ -462,6 +462,10 @@
   }
   /* while a menu shows, the flight's HUD steps aside: the scene alone behind the window */
   body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
+  /* the fly-in shows the land alone; the panels fade in at the landing (game.js showLanding) */
+  body.flying :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { opacity: 0 !important; pointer-events: none !important; }
+  @keyframes hud-in { from { opacity: 0; } }
+  body.landing :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { animation: hud-in .5s ease-out; }
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */

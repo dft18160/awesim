@@ -382,7 +382,7 @@ function ghostWindIndex(w) {
   return best;
 }
 function updateGhost(o) {
-  const show = ghostOn && GHOSTS.length > 0 && !inMenu;
+  const show = ghostOn && GHOSTS.length > 0 && !inMenu && skyK > 0;
   optimum.group.visible = show;
   if (!show) return;
   const k = ghostWindIndex(sim.cmd.windRef);
@@ -1635,6 +1635,21 @@ function startFlyIn(wait = 0) {
   flyT0 = performance.now() + wait;
   countShow(COUNT, wait + (FLY_IN + FLY_REST - COUNT) * 1000);
 }
+// the panels: away during the flight, then they fade in
+let landT = 0;
+const SKY_IN = 1.2;                                    // [s] the lines in the sky fade in with them: the land alone first, then the path to fly
+let skyK = 1;
+function showSky(dt) {
+  const k = !inMenu && flying() ? 0 : Math.min(1, skyK + dt / SKY_IN);
+  if (k !== skyK) optimum.fade(THREE.MathUtils.smoothstep(skyK = k, 0, 1));
+}
+function showLanding() {
+  const b = document.body.classList, on = !inMenu && flying();
+  if (on === b.contains("flying")) return;
+  b.toggle("flying", on); b.toggle("landing", !on); clearTimeout(landT);
+  if (on) insetK = 0;                                  // (the drum's picture is on the canvas: it slides out from under its bar)
+  else landT = setTimeout(() => b.remove("landing"), 600);
+}
 function skipFlyIn() { sceneFade(); stopCount(); countShow(COUNT); }
 // resuming a paused run (06 step 107): once the card has closed, the 3, 2, 1 over the held run, then it goes on
 // (Esc: back to the pause card)
@@ -1845,6 +1860,7 @@ function renderInset() {
   const shown = insetK > 0 || (on && insetBig);
   insetFrame.style.display = shown ? "" : "none";
   if (!shown || inMenu) return;
+  if (flying()) { insetK = 0; return; }
   const v = insetViews[Math.max(insetView, 0)], r0 = insetRect();
   // sliding: the picture comes down from under the bar (moved up by what is still hidden, clipped at the bar)
   const ease = (x) => 1 - (1 - x) * (1 - x), hide = insetBig ? 0 : Math.round((1 - ease(insetK)) * (r0.h + INSET_FRAME + 4));
@@ -1870,9 +1886,10 @@ function renderInset() {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  updateSceneFade(now);
+  updateSceneFade(now); showLanding();
   if (sideMoving) sizeView();                           // the sidebar slides: the view follows it
   const elapsed = Math.min((now - last) / 1000, 0.1); last = now;
+  showSky(elapsed);
   readInputs();
   let stepped = 0;
   if (inMenu ? menuFly : !paused && !run.over) {
