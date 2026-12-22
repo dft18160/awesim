@@ -154,7 +154,7 @@
   #tour.wait .tf button:first-child .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }   /* the key to press, as on the cards */
   /* the key list (H): light like the bars (06 step 66), centred over the view above the strip, clear of the columns
      (game.js sets left, as for #centre; 06 consistency B4) */
-  #help { position: absolute; bottom: calc(var(--foot) + 10px); left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
+  #help { position: absolute; bottom: calc(var(--foot) + 10px); left: 50%; translate: -50% 0; max-width: 760px; box-sizing: border-box; padding: 8px 12px;
           background: var(--b-hud); border: 1px solid var(--b-field-line); border-radius: 2px;
           color: var(--b-ink); font: 500 14px var(--font-b); line-height: 1.5; pointer-events: none; }
   #help b { font-weight: 600; }
@@ -301,18 +301,18 @@
   /* ---- the menus and cards (06, B; _dev/references/06-B/menus/SPEC.md) ----
      One frosted window style for the title, the big window (Flight setup, Tutorial, Background), the pause
      card and the stop cards, over the scene dimmed by one overlay. */
-  #menu, #pause, #leave, #results { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(16,18,22,0.45);
+  #menu, #pause, #leave, #results, #review { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(16,18,22,0.45);
                             font-family: var(--font-b); color: var(--b-ink); }
   #menu { z-index: 5; }
-  #pause, #leave, #results { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
+  #pause, #leave, #results, #review { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
   /* window transitions (06 steps 85, 110; game.js setShown): one piece, in and out. Opening, the backdrop fades in, the
      card grows and its content fades in, together (0.2 s); closing, the same together, reversed */
-  :is(#menu, #pause, #leave, #results, #count, #tour) { opacity: 0; transition: opacity .2s ease-in; }
-  :is(#menu, #pause, #leave, #results, #count, #tour).ov-in { opacity: 1; transition: opacity .2s ease-out; }
-  :is(#pause, #leave, #results) > .win { scale: .94; transition: scale .2s ease-in; }
-  :is(#pause, #leave, #results).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
-  :is(#pause, #leave, #results) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
-  :is(#pause, #leave, #results).ov-in > .win > * { opacity: 1; transition: opacity .2s ease-out; }
+  :is(#menu, #pause, #leave, #results, #review, #count, #tour) { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#menu, #pause, #leave, #results, #review, #count, #tour).ov-in { opacity: 1; transition: opacity .2s ease-out; }
+  :is(#pause, #leave, #results, #review) > .win { scale: .94; transition: scale .2s ease-in; }
+  :is(#pause, #leave, #results, #review).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
+  :is(#pause, #leave, #results, #review) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#pause, #leave, #results, #review).ov-in > .win > * { opacity: 1; transition: opacity .2s ease-out; }
   #menu:not(.ov-in) #m-win { scale: .94; }
   /* the veil (06 steps 121, 122): a kite change reloads the page, so the screen fades to dark before it; every page
      starts dark and fades in once its scene is drawn (game.js reloadPicked, liftVeil): the reload is never seen */
@@ -324,7 +324,7 @@
   #veil .ld [fill="#1a1d21"] { fill: #fff; } #veil .ld [stroke="#1a1d21"] { stroke: #fff; }
   #veil .bar { height: 3px; background: rgba(255,255,255,0.18); } #veil .bar i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; transition: transform .5s ease-out; }
   @media (prefers-reduced-motion: reduce) {
-    :is(#menu, #pause, #leave, #results, #count, #tour, #veil), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
+    :is(#menu, #pause, #leave, #results, #review, #count, #tour, #veil), :is(#pause, #leave, #results, #review) > .win, :is(#pause, #leave, #results, #review) > .win > * { transition: none !important; }
   }
   .win { box-sizing: border-box; background: rgba(246,247,248,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
          border: 1px solid var(--b-field-line); box-shadow: 0 2px 6px rgba(0,0,0,0.18); }   /* tight shadow, grey line (06 step 79) */
@@ -497,7 +497,28 @@
   .bars .opt-t { fill: var(--b-optimum); }
   .bars-note { margin-top: 4px; font: 500 14px var(--font-b); color: var(--b-label); }
   .cact { display: flex; gap: 8px; margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--b-line-2); }
-  .cact .mb { flex: 1; white-space: nowrap; }
+  .cact .mb { flex: 1; white-space: nowrap; } .cact + .cact { margin-top: 8px; padding-top: 0; border-top: 0; }   /* two rows: this flight, then what is next */
+  /* the flight review (issue 16; review.js): one wide window. The plot takes what the rows above and below it leave */
+  .rvw { width: min(1500px, calc(100vw / var(--ui) - 56px)); height: min(900px, calc(100vh / var(--ui) - 40px)); display: flex; flex-direction: column; padding: 22px 26px 18px; }
+  .rvw .shead { margin-bottom: 14px; }
+  .rvtop { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
+  .rvsel { display: flex; align-items: center; justify-content: space-between; width: 260px; height: 38px; padding: 0 13px 1px; box-sizing: border-box; background: #fff; border: 1px solid var(--b-ink); border-radius: 2px;
+           font: 600 20px var(--font-b); color: var(--b-ink); cursor: pointer; } .rvsel:hover { background: #e9ebee; }
+  .rvlist { position: absolute; left: 0; top: 42px; width: 260px; box-sizing: border-box; padding: 6px 0 4px; background: #fff; border: 1px solid var(--b-ink); border-radius: 2px; box-shadow: 0 6px 18px rgba(0,0,0,0.18); display: none; }
+  .rvtop.pick .rvlist { display: block; }
+  .rvlist div { display: flex; align-items: center; gap: 9px; height: 26px; padding: 2px 13px 0; font: 600 14px var(--font-b); color: var(--b-label); } .rvlist div::after { content: ""; flex: 1; height: 1px; background: var(--b-field-line); }
+  .rvlist button { display: block; width: 100%; height: 29px; padding: 0 13px 1px; border: 0; background: none; text-align: left; font: 500 17px var(--font-b); color: var(--b-ink); cursor: pointer; }
+  .rvlist button:hover { background: #e9ebee; } .rvlist button.on { background: var(--b-ink); color: #fff; font-weight: 600; }
+  .rvrng { display: flex; align-items: center; gap: 4px; font: 500 15px var(--font-b); color: var(--b-label); }
+  .rvrng button { height: 24px; min-width: 26px; padding: 0 8px 1px; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); border-radius: 2px; font: inherit; color: var(--b-label-2); white-space: nowrap; cursor: pointer; }
+  .rvrng button:hover { color: var(--b-ink); } .rvrng button.on { border-color: var(--b-ink); font-weight: 600; color: var(--b-ink); }
+  .rvkey { display: flex; align-items: center; gap: 14px; margin-left: auto; font: 500 14px var(--font-b); color: var(--b-label); white-space: nowrap; }
+  .rvkey span { display: inline-flex; align-items: center; gap: 6px; } .rvkey i { width: 16px; border-top: 2px solid currentColor; } .rvkey i.d { border-top-style: dashed; } .rvkey i.o { width: 7px; height: 7px; border: 0; border-radius: 50%; background: currentColor; } .rvkey .opt { font-weight: 600; color: var(--b-optimum); }
+  .rvplot { flex: 1 1 0; min-height: 0; margin-top: 8px; background: #fff; border: 1px solid var(--b-line-2); overflow: hidden; cursor: crosshair; } .rvplot svg { display: block; width: 100%; height: 100%; user-select: none; }
+  #review .rvb { font: 600 13px var(--font-b); fill: #fff; } .rvnum sub { font-size: 0.7em; line-height: 0; } .rvrng .rvall { margin-left: 8px; }
+  .rvnum { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; min-height: 34px; margin-top: 10px; } .rvnum > span { display: inline-flex; align-items: center; gap: 9px; } .rvnum .fv { min-width: 64px; }
+  .rvfoot { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--b-line-2); } .rvfoot .mb { width: 220px; }
+  .rvfacts { display: flex; gap: 16px; margin-left: auto; } .rvfacts > span { display: grid; gap: 3px; } .rvfacts .lab { font-size: 14px; } .rvfacts .fv { min-width: 0; height: 32px; font-size: 18px; justify-content: flex-start; } .rvfacts .pips { height: 32px; align-items: center; }
   #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* every scene cut's cross-fade (game.js sceneFade) */
   /* the Ready card before Fly (06 menus step 19). One window that changes size, as the title to Flight setup (step 85): the
      menu window is the card's box. A hand-over (06 consistency M1): as the window resizes to the card (0.3 s, --rdw /
@@ -579,13 +600,13 @@
   #side .plot svg { display: block; width: 100%; height: auto; }   /* full size, smaller only when the column is narrower */
   /* the plots' text (06 visual identity steps 35 to 40, _dev/references/06-B/plots/SPEC.md): tick labels, axis titles,
      line labels and α marks with a white halo, bar values, the optimum's number at its line's end */
-  #side svg .ax { font: 400 12px var(--font-b); fill: var(--b-label-2); }
-  #side svg .at { font: 500 13px var(--font-b); fill: var(--b-ink); }
-  #side svg :is(.ll, .am, .bv) { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
-  #side svg .ll { font: 400 13px var(--font-b); }
-  #side svg .am { font: 400 12px var(--font-b); fill: var(--b-label-2); }
-  #side svg .bv { font: 600 12px var(--font-b); fill: var(--b-ink); stroke-width: 6px; }
-  #side svg .onum { font: 600 13px var(--font-b); fill: var(--b-optimum); }
+  :is(#side, #review) svg .ax { font: 400 12px var(--font-b); fill: var(--b-label-2); }
+  :is(#side, #review) svg .at { font: 500 13px var(--font-b); fill: var(--b-ink); }
+  :is(#side, #review) svg :is(.ll, .am, .bv) { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  :is(#side, #review) svg .ll { font: 400 13px var(--font-b); }
+  :is(#side, #review) svg .am { font: 400 12px var(--font-b); fill: var(--b-label-2); }
+  :is(#side, #review) svg .bv { font: 600 12px var(--font-b); fill: var(--b-ink); stroke-width: 6px; }
+  :is(#side, #review) svg .onum { font: 600 13px var(--font-b); fill: var(--b-optimum); }
   /* a plot's title row with something at its right (the polar's phase, the bars' Optimum key) */
   #side .ttl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; margin: calc(8px + var(--sg, 0px)) 0 3px; }
   #side .ttl h3 { margin: 0; }
@@ -799,6 +820,7 @@
   <div class="shead"><h2>Paused</h2><div data-logo></div></div>
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
   <button class="mb" data-act="R">Restart run <span class="kc"><span>R</span></span></button>
+  <button class="mb" data-act="F">Review flight so far <span class="kc"><span>F</span></span></button>
   <button class="mb" data-act="S">Flight setup <span class="kc"><span>S</span></span></button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
@@ -808,6 +830,7 @@
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="results" style="display:none"></div>
+<div id="review" style="display:none"></div>
 <div id="tour" style="display:none"></div>
 <div id="centre"></div><div id="warn-l" class="wstack"></div><div id="warn-r" class="wstack"></div>
 <div id="strip">
@@ -837,6 +860,8 @@
     "awesim/flightlog": "./flightlog.js",
     "awesim/recorder": "./recorder.js",
     "awesim/replay": "./replay.js",
+    "awesim/plots": "./plots.js",
+    "awesim/review": "./review.js",
     "awesim/layout": "./scenery/layout.js"
 } }
 </script>

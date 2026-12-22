@@ -10,6 +10,8 @@ import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
 import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
+import { C3, PW, ptsOf, axText, minus, niceStep, subscr, hl, vl, DOTTED, DASHED, lineLab, dotAt, plotFrame, ticksOf, optNum, plotPower } from "awesim/plots";
+import { buildReview } from "awesim/review";
 import { flights, addFlight, clearFlights, flightDate } from "awesim/flightlog";
 import { buildRecorder, saveRecording, recording, recorded, dropOldest, clearRecordings, openRecording } from "awesim/recorder";
 import { buildReplayBar, SPEEDS } from "awesim/replay";
@@ -538,6 +540,7 @@ const keys = new Set();
 window.addEventListener("keydown", (e) => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Tab"].includes(e.key)) e.preventDefault();
   keys.add(e.key.toLowerCase());
+  if (review.open) { reviewKey(e); return; }
   if (inMenu) { menuKey(e); return; }
   if (replay) { replayKey(e); return; }
   // the countdown: Esc back where it came from (the resume countdown: the pause card); in the fly-in any other key skips to the landing
@@ -552,6 +555,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !paused && !run.over) { paused = true; leaveAsk = true; return; }
   const pump = sim.cmd.pump;
   if ((paused || run.over) && e.key.toLowerCase() === "s") { showMenu("setup"); return; }
+  if ((paused || run.over) && e.key.toLowerCase() === "f") { reviewFlight(); return; }
   if (run.over && e.key === "Enter") { relaunch(); return; }
   if (run.over && flown && e.key.toLowerCase() === "t") { startReplay(flown, "card"); return; }
   switch (e.key.toLowerCase()) {
@@ -579,7 +583,7 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());   // no key stuck down (Space: reel-in) when the window loses focus
-window.addEventListener("resize", layoutView);
+window.addEventListener("resize", () => { layoutView(); if (review.open) review.draw(); });
 // Fit the 3D view to the window: the renderer's size, and the camera's aspect to
 // match (or the scene stretches); then its projection must be rebuilt from it.
 // At layer 2 the canvas stays full width under the see-through sidebar, and the
@@ -695,7 +699,7 @@ function freshView() {
 function relaunch() {
   logLeft();
   sceneFade();                                         // the ended run fades into the new one
-  const wait = [results, pauseEl, leaveEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
+  const wait = [results, pauseEl, leaveEl, reviewEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
   freshView();
   startSim(sim.cmd.windRef);
   trail.clear(); leaveAsk = false; stopCount(); if (tour) tour.m = {};
@@ -796,6 +800,7 @@ for (const el of [results, pauseEl, leaveEl]) {
     else if (a === "R") relaunch();
     else if (a === "S") showMenu("setup");
     else if (a === "T") startReplay(flown, "card");
+    else if (a === "F") reviewFlight();
     else showMenu();
   });
 }
@@ -964,7 +969,7 @@ function endRun(kind) {
   flown = recordingNow(title);
   results.innerHTML = `<div class="win scard"><div class="shead">${icon}<h2>${title}</h2><span data-logo></span></div>
 <div class="scols${rc ? " rc" : ""}">${cols.join("")}</div>${extra}
-<div class="cact">${cardKey("R", again)}${flown ? cardKey("T", "Watch replay") : ""}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
+${flown ? `<div class="cact">${cardKey("F", "Review flight")}${cardKey("T", "Watch replay")}</div>` : ""}<div class="cact">${cardKey("R", again)}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
   fillLogos();
   setShown(results, true);
   logFlight(title, kind === "time");
@@ -1066,6 +1071,7 @@ const H_STEER = helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "s
 const H_VIEW = [helpKey(helpCaps("C"), "camera"), helpKey(helpCaps("I"), "ground station view"), ...(PLANE ? [] : [helpKey(helpCaps("U"), "KCU camera")]), helpKey(helpCaps("L"), "info layer"), helpKey(helpCaps("1", "2", "3"), "jump to a layer")];
 const H_GHOST = helpKey(helpCaps("G"), "ghost (optimum)");
 const H_RUN = (restart, more = []) => [helpKey(helpCaps("P"), "pause"), helpKey(helpCaps("R"), restart), ...more,
+  helpKey(helpCaps("F"), "review (paused)"),
   helpKey(helpCaps("H"), "help"), helpKey(helpCaps("Esc"), "menu")];
 const H_WIND = helpKey(helpCaps("+", "−"), "wind (free flight)"), H_BREAK = helpKey(helpCaps("B"), "break the tether (training)");
 const H_KCU = helpKey(helpCaps("K"), "KCU speed ×1 / ×3");
@@ -2062,12 +2068,10 @@ function playReplay(dt) {
   const { rec: play } = replay, from = replay.t;
   if (replay.jumped) { replay.jumped = false; firstFrame = true; glide.t = glide.T; refill(); }
   else if (replay.playing && !replayBar.held) { replay.t = Math.min(play.t1, from + dt * replay.speed); if (replay.t >= play.t1) replay.playing = false; }
-  const s = play.state(replay.t), cmd = sim.cmd, pump = cmd.pump, opt = sim.optimum, w = s.settings.wind;
+  const s = play.state(replay.t), cmd = sim.cmd, w = s.settings.wind;
   Object.assign(sim, { x: s.nodes, L: s.L, up: s.up, us: s.us, t: s.out.t, broken: s.broken, cycle: s.cycle, out: s.out, crashed: s.out.crashed, phase: s.out.phase });
   run.strikes = s.strikes;
-  cmd.windRef = w; cmd.rateScale = s.settings.rateScale; Object.assign(pump, { scaleOut: s.settings.scaleOut, scaleIn: s.settings.scaleIn, inMode: s.settings.inMode });
-  if (opt) Object.assign(pump, { upOut: opt.at("reel_out_depower", w), upIn: opt.at("reel_in_depower", w), curveK: opt.curveK(w), forceIn: opt.forceIn(w), speedIn: -opt.at("reel_in_speed", w),   // as sim.step() sets them
-    forceMin: DATA.optimum.reel_in_tension_min ? opt.at("reel_in_tension_min", w) : opt.forceIn(w) });
+  cmd.windRef = w; cmd.rateScale = s.settings.rateScale; Object.assign(cmd.pump, settingsOf([0, w, s.settings.scaleOut, s.settings.scaleIn, s.settings.inMode]));
   const b = document.body.classList, idle = replay.playing && !replayBar.held && !helpOpen && performance.now() - replay.moved > 1000 * HANDS_OFF;
   b.add("replay"); b.toggle("num", rowsOn()); b.toggle("drum", insetView >= 0); b.toggle("idle", idle);
   replayBar.set({ t: replay.t, playing: replay.playing, speed: replay.speed, view: freeLook ? "Free" : CAM_TEXT[camMode], info: rowsOn() });
@@ -2676,7 +2680,6 @@ function updateStrip(o) {
 function signed(x, digits) { const s = Math.abs(x).toFixed(digits); return (x < 0 && +s !== 0 ? "−" : "") + s; }
 // big values (MegAWES) change unit so they fit their fields: kW to MW from 1000 kW, Wh to kWh from 10 000 Wh; [text, unit]
 const powerIn = (W, f = signed) => Math.abs(W) >= 999.5e3 ? [f(W / 1e6, 2), "MW"] : [f(W / 1000, 1), "kW"];
-const plotPower = (...W) => Math.max(...W.map(Math.abs)) >= 999.5e3 ? [1e6, "MW"] : [1e3, "kW"];   // a plot's [divisor, unit]
 const energyIn = (Wh, f = signed) => Math.abs(Wh) >= 9999.5 ? [f(Wh / 1000, 1), "kWh"] : Math.abs(Wh) >= 999.5 ? [f(Wh / 1000, 2), "kWh"] : [f(Wh, 0), "Wh"];   // kWh from 1000 Wh (06 step 102)
 // The phase, as the tag at the top centre shows it (the strip's phase cell is gone, 06 consistency C2): the word, and
 // the ring's gap turning clockwise on reel-out, anticlockwise on reel-in, at one
@@ -3069,50 +3072,7 @@ function dockStack(k, on) {
 // Built once; only the visible tab redraws, about ten times a second: its plots
 // as fresh SVG, its numbers and settings in place (so a click never lands on a
 // node that is being replaced).
-// (grid, axis lines, tick labels and limits as the plot spec, _dev/references/06-B/plots/SPEC.md)
-const C3 = { ink: "#1a1d21", mag: "#c0399a", trail: "#2f6fb5", red: "#d6332b", amb: "#f2b233", lab: "#5a616b",
-             grid: "#eceef0", grey: "#b5bbc2", axis: "#c9ced4", tick: "#6b7380" /* = --b-label-2 (an SVG attribute reads no CSS variable) */, limit: "#8a919a", bar: "#c9ced4" };
-const PW = 350;                                        // [px] every plot as wide as the text column
-const ptsOf = (pts, X, Y) => pts.map(([a, b]) => `${X(a).toFixed(1)},${Y(b).toFixed(1)}`).join(" ");
-const axText = (x, y, s, anchor = "middle", style = "") => `<text class="ax" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" text-anchor="${anchor}"${style ? ` style="${style}"` : ""}>${s}</text>`;
-const minus = (s) => String(s).replace(/^-/, "−");
-function niceStep(range, n) { const r = range / n, e = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map((k) => k * e).find((k) => k >= r); }
-const subscr = (c, i) => `${c}<tspan baseline-shift="sub" font-size="9">${i}</tspan>`;
-// The plots' shared frame (06 visual identity step 35): inside the margins L, R, T, B the plot area, the grid
-// at the ticks (the line at 0 and the x axis in the axis grey), the tick labels (y right-aligned 6 px left of
-// the area, x centred 15 px under it) and the axis titles, as a normal plot: the y title turned 90° about its
-// anchor; the axis titles AT_GAP from the box edges (y title centred on the area's height, x title on its width).
-// Every sidebar plot draws on it, so their margins and titles can't drift apart; each adds its lines in the
-// spec's order (limits, last cycle, set level, your curve, optimum, current trail, dot, labels) and wraps the
-// result with plot(). xTicks: values with a grid line and a label; xGrid false (the bars) for no vertical grid.
-const hl = (x1, x2, y, col, extra = "") => `<line x1="${(+x1).toFixed(1)}" x2="${(+x2).toFixed(1)}" y1="${(+y).toFixed(1)}" y2="${(+y).toFixed(1)}" stroke="${col}"${extra}/>`;
-const vl = (x, y1, y2, col, extra = "") => `<line x1="${(+x).toFixed(1)}" x2="${(+x).toFixed(1)}" y1="${(+y1).toFixed(1)}" y2="${(+y2).toFixed(1)}" stroke="${col}"${extra}/>`;
-const DOTTED = ` stroke-width="1.4" stroke-dasharray="1.5 3" stroke-linecap="round"`;   // limits only (max force, max speed)
-const DASHED = ` stroke-width="1.4" stroke-dasharray="4 3"`;                            // the optimum
-// a line's label: 12.5 px with a white halo, in ink or the line's colour
-const lineLab = (x, y, s, anchor = "start", col = C3.ink) => `<text class="ll" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" text-anchor="${anchor}" fill="${col}">${s}</text>`;
-const dotAt = (x, y) => `<circle cx="${(+x).toFixed(1)}" cy="${(+y).toFixed(1)}" r="4.5" fill="${C3.ink}" stroke="#fff" stroke-width="1.5"/>`;
-const AT_GAP = 6, AT_CAP = 9.2;                        // [px] axis titles: gap to the box edge (to the y title's letter tops, the x title's baseline); cap height of the 13 px font
-function plotFrame({ W = PW, H, L, R, T, B, x: [x0, x1], y: [y0, y1], xTicks, yTicks, xFmt, yFmt, xTitle, yTitle, xGrid = true }) {
-  const xR = W - R, yB = H - B, fmt = (v) => minus(+v.toFixed(3));
-  const X = (v) => L + (xR - L) * (Math.min(Math.max(v, x0), x1) - x0) / (x1 - x0);
-  const Y = (v) => yB - (yB - T) * (Math.min(Math.max(v, y0), y1) - y0) / (y1 - y0);
-  const zero = (v) => Math.abs(v) < 1e-9;
-  let g = "";
-  if (xGrid) for (const v of xTicks) g += vl(X(v), T, yB, zero(v) ? C3.axis : C3.grid);
-  for (const v of yTicks) g += hl(L, xR, Y(v), zero(v) && v !== y0 ? C3.axis : C3.grid);
-  g += hl(L, xR, yB, C3.axis);                          // the x axis
-  for (const v of xTicks) g += axText(X(v), yB + 15, (xFmt || fmt)(v));
-  for (const v of yTicks) g += axText(L - 6, Y(v) + 4, (yFmt || fmt)(v), "end");
-  // the axis titles one gap from the box's edges, to their letters: the y title's tops from the left, the x title's baseline from the bottom (descenders hang below, as in text)
-  const ya = AT_GAP + AT_CAP, yc = (T + yB) / 2, xb = H - AT_GAP;
-  g += `<text class="at" x="${ya.toFixed(1)}" y="${yc.toFixed(1)}" text-anchor="middle" transform="rotate(-90 ${ya.toFixed(1)} ${yc.toFixed(1)})">${yTitle}</text>` +
-       `<text class="at" x="${((L + xR) / 2).toFixed(1)}" y="${xb.toFixed(1)}" text-anchor="middle">${xTitle}</text>`;
-  return { X, Y, g, L, R: xR, T, B: yB, W, H };
-}
-// ticks from lo to hi every step (rounded, so 0.1 + 0.05 stays 0.15)
-const ticksOf = (lo, hi, step) => { const t = []; for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) t.push(+v.toFixed(6)); return t; };
-
+// (their shared frame, colours and small parts: plots.js)
 // The recorder: every frame, at any layer. The current cycle's samples every 0.1 s
 // (time in the cycle, reel speed, tension at the ground, tether length, power) and
 // the previous cycle's; at a cycle's end its numbers, and a bar if it counted.
@@ -3403,7 +3363,6 @@ function drawPower(o) {
   plot("power", `<svg width="${f.W}" height="${f.H}">${g}</svg>`);
 }
 // the optimum's number at its line's end, in the right margin
-const optNum = (x, y, v) => `<text class="onum" x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}">${minus(v.toFixed(1))}</text>`;
 function showOptKeys(on) { sideEl.querySelectorAll(".okey").forEach((e) => { const d = on ? "" : "none"; if (e.style.display !== d) e.style.display = d; }); }
 // Cycle tab, Mean power per cycle (06 visual identity step 38): each counted cycle's mean power as a light
 // grey bar (the best in ink), the cycle in progress as a dashed "now" bar that grows (its net energy so far
@@ -3535,9 +3494,60 @@ function updateHud(o) {
   updateLayer2(o);
   updateSide(o);
   // paused: the pause card (the crash and the end of a run have their stop cards)
-  const showPause = paused && !inMenu && !run.over && !counting() && flyT0 === null && !tour?.held;   // (the countdown holds the run without the card)
+  const showPause = paused && !inMenu && !run.over && !counting() && flyT0 === null && !tour?.held && !review.open;   // (the countdown holds the run without the card)
   const wait = ovBusy(countEl) ? OV_OUT + OV_GAP : 0;  // Esc in the resume countdown: the card once the count has faded
   setShown(pauseEl, showPause && !leaveAsk, wait); setShown(leaveEl, showPause && leaveAsk, wait);   // Esc: "Leave this run?" instead
+}
+
+// ---------------- the flight review (issue 16) ----------------
+// The plots of a whole flight (review.js), from its recording: over the stop card or the Paused card it came from, and back to it.
+const reviewEl = document.getElementById("review");
+let reviewFrom = null;                                 // "card" or "pause"
+// the auto winch's laws under the settings of then: as sim.step() sets them for the wind
+function settingsOf(s) {                               // [t, wind, scaleOut, scaleIn, inMode, ...] (recorder.js changes), as cmd.pump's fields
+  const w = s[1], opt = sim.optimum;
+  return { scaleOut: s[2], scaleIn: s[3], inMode: s[4], ...(opt && { upOut: opt.at("reel_out_depower", w), upIn: opt.at("reel_in_depower", w), curveK: opt.curveK(w), forceIn: opt.forceIn(w), speedIn: -opt.at("reel_in_speed", w),
+    forceMin: DATA.optimum.reel_in_tension_min ? opt.at("reel_in_tension_min", w) : opt.forceIn(w) }) };
+}
+function lawOf(s) {
+  const cmd = sim.cmd, was = { ...cmd.pump }, wind = cmd.windRef;
+  Object.assign(cmd.pump, settingsOf(s)); cmd.windRef = s[1];
+  const law = sim.winchLaw();
+  Object.assign(cmd.pump, was); cmd.windRef = wind;
+  return law;
+}
+const review = buildReview(reviewEl, {
+  keycap, fmtTime, powerIn, energyIn, forceIn, signed, signedFix, fvBox, strikeBlocks, causeWords, on: reviewDo,
+  forceMax: DATA.tether.force_max, speedMax: DATA.winch.speed_max, stall: ALPHA_STALL,
+  optimum: (w) => !PLANE && sim.optimum ? sim.optimum.power(w) : null,   // [W] the optimum's cycle power at this wind
+  speedMin: DATA.winch.speed_min, speedTop: WINCH_BAR_TOP, law: lawOf, plane: !!PLANE, polarCurve, polarAt,
+  zone: (w) => PLANE ? null : ghostHeights(w), windAt: (w, z) => globalThis.KitePhysics.windSpeed(w, z), windRef: WIND_HREF,
+  // the optimum's path from the station: [azimuth, elevation] [deg]
+  path(w) { const x = GHOSTS.length ? GHOSTS[ghostWindIndex(w)].xyz : [], a = []; for (let i = 0; i < x.length; i += 3) a.push([Math.atan2(x[i + 1], x[i]) / DEG, Math.atan2(x[i + 2], Math.hypot(x[i], x[i + 1])) / DEG]); return a; },
+});
+function openReview(rec, from) {
+  if (!rec) return;
+  reviewFrom = from;
+  if (from === "card") hideResults();
+  review.show(openRecording(rec), { back: from === "card" ? "Back to results" : "Back", kite: KITE_CARD[rec.kite][0], pilot: PILOT_TEXT[rec.pilot] });
+  fillLogos(); setShown(reviewEl, true, OV_OUT); review.draw();
+}
+const reviewFlight = () => run.over ? openReview(flown, "card") : openReview(recordingNow("In flight"), "pause");
+function closeReview(back = true) {
+  review.open = false; setShown(reviewEl, false);
+  if (back && reviewFrom === "card") setShown(results, true, OV_OUT);
+}                                                      // (the Paused card comes back by itself: updateHud)
+function reviewDo(act) {
+  if (act === "esc") closeReview();
+  else if (act === "r") { closeReview(false); relaunch(); }
+}
+function reviewKey(e) {
+  const k = e.key.toLowerCase();
+  if (k === "escape") { if (!review.closeList()) closeReview(); }
+  else if (k === "r") { if (!e.repeat) reviewDo("r"); }
+  else if (k === "arrowup" || k === "arrowdown") review.step(k === "arrowup" ? -1 : 1);
+  else if (k === "arrowleft" || k === "arrowright") review.range(k === "arrowleft" ? -1 : 1);
+  else if (k === "enter" || k === " ") review.closeList();
 }
 
 if (menuParam === "replay") {                          // a flight of another kite, picked in the log (after everything above is set up)
