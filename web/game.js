@@ -7,6 +7,7 @@ import { buildKite } from "awesim/kite";
 import { applyView, flyIn, pilotView, chaseView, sideView, topView, orbitView } from "awesim/views";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 import { buildWindow, buildStreamers } from "awesim/wind";
+import { buildKcuCam } from "awesim/kcucam";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -502,6 +503,7 @@ window.addEventListener("keydown", (e) => {
     case "g": ghostOn = !ghostOn; keyNote("G", ghostOn ? "Ghost on" : "Ghost off"); break;
     case "i": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1;   // on -> off (with view 2: 1 -> 2 -> off)
       if (insetView < 0) insetBig = false; break;
+    case "u": if (kcuCam && rowsOn()) { setKcu(!kcuOn); keyNote("U", kcuOn ? "KCU camera" : "Kite position"); } break;
     case "l": setLayer(infoLayer % 3 + 1); keyNote("L", `Info: ${LAYER_TEXT[infoLayer]}`); break;
     case "1": case "2": case "3": setLayer(+e.key); keyNote(e.key, `Info: ${LAYER_TEXT[infoLayer]}`); break;   // straight to a layer
     case "h": setHelpOpen(!helpOpen); break;
@@ -968,7 +970,7 @@ const helpCol = (title, rows) => `<div class="hcol"><div class="hsec">${title}</
 const helpBody = (head, fly, view, run) => head + `<div class="hcols">${helpCol("Fly", fly)}${helpCol("View", view)}${helpCol("Run", run)}</div>`;
 const H_STEER = helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "steer"), H_SPACE = helpKey(helpCaps("Space"), "hold to reel in"),
       H_WS = helpKey(helpCaps("W", "S"), "more / less (this phase)"), H_V = helpKey(helpCaps("V"), "reel-in at force / speed");
-const H_VIEW = [helpKey(helpCaps("C"), "camera"), helpKey(helpCaps("I"), "ground station view"), helpKey(helpCaps("L"), "info layer"), helpKey(helpCaps("1", "2", "3"), "jump to a layer")];
+const H_VIEW = [helpKey(helpCaps("C"), "camera"), helpKey(helpCaps("I"), "ground station view"), ...(PLANE ? [] : [helpKey(helpCaps("U"), "KCU camera")]), helpKey(helpCaps("L"), "info layer"), helpKey(helpCaps("1", "2", "3"), "jump to a layer")];
 const H_GHOST = helpKey(helpCaps("G"), "ghost (optimum)");
 const H_RUN = (restart, more = []) => [helpKey(helpCaps("P"), "pause"), helpKey(helpCaps("R"), restart), ...more,
   helpKey(helpCaps("H"), "help"), helpKey(helpCaps("Esc"), "menu")];
@@ -1754,7 +1756,7 @@ const INSET_VIEWS = [                                                // ground-s
 ];
 const DRUM_VIEW_2 = false;
 const insetViews = DRUM_VIEW_2 ? INSET_VIEWS : INSET_VIEWS.slice(0, 1);
-let insetView = 0, insetBig = false;                                 // index into insetViews, or -1 = off; enlarged
+let insetView = 0, insetBig = false, kcuBig = false;                                 // index into insetViews, or -1 = off; enlarged
 const insetCam = new THREE.PerspectiveCamera(38, INSET_W / INSET_H, 0.05, 500);
 // the frame lets clicks through to the game; only its buttons take them
 const insetFrame = document.createElement("div");
@@ -1773,7 +1775,7 @@ if (insetViewBtns.length) insetTab.append(...insetViewBtns);
 else insetTab.insertAdjacentHTML("beforeend", keycap("I"));
 const insetBar = document.createElement("div");
 insetBar.className = "inset-bts";
-const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; });
+const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; if (insetBig && kcuBig) setKcu(true); });
 const insetHideBtn = insetButton("✕", "hide (I)", () => { insetView = -1; insetBig = false; });
 insetBar.append(insetBigBtn, insetHideBtn);
 insetFrame.append(...(insetViewBtns.length ? [insetTab] : []), insetBar);   // one view: no tab ("Ground station [I]" is with Info / Help)
@@ -1822,9 +1824,10 @@ function insetRect() {
     const w = Math.round(INSET_W * insetScale()), h = Math.round(INSET_H * insetScale());
     return { left: W - w - INSET_M - INSET_FRAME, top: INSET_M + insetTabH() + INSET_FRAME, w, h };
   }
-  let w = INSET_BIG * W, h = w * INSET_H / INSET_W;
-  if (h > INSET_BIG * H) { h = INSET_BIG * H; w = h * INSET_W / INSET_H; }
-  w = Math.round(w); h = Math.round(h);
+  return bigRect(INSET_W / INSET_H);
+}
+function bigRect(aspect) {                             // a picture enlarged: centred in the view, INSET_BIG of it at most
+  const W = viewW(), H = Math.round(pageH()), w = Math.round(Math.min(INSET_BIG * W, INSET_BIG * H * aspect)), h = Math.round(w / aspect);
   return { left: Math.round((W - w) / 2), top: Math.round((H - h) / 2), w, h };
 }
 function renderInset() {
@@ -1948,6 +1951,7 @@ function frame(now) {
   if (windWindow.group.visible) windWindow.update(p, camera, canvas3d.clientWidth, canvas3d.clientHeight);
   scenery.beforeRender(live ? elapsed : 0, sim.cmd.windRef);
   renderer.render(scene, camera); sceneDrawn = true;
+  renderKcu();
   renderInset();
   if (inMenu && (menuPage === "setup" || readyOpen())) drawKiteCards(elapsed);   // the kite cards (and the Ready card's)   // the kite cards, on their own renderer
 }
@@ -2434,6 +2438,53 @@ const domeRow = l2Row(l2Kite, "pos", (() => {
   g += `<circle class="dot" r="3.5" fill="var(--b-ink)"/>`;
   return `<svg class="dome" width="${DOME_W}" height="${DOME_H}" viewBox="0 0 ${DOME_W} ${DOME_H}">${g}</svg>`;
 })());
+// its other view (issue 14): the KCU's camera, looking up at the wing; soft kite only
+const KCU_FRAME = 3;                                   // [CSS px] the white frame round the picture (.l2r.pos.kcu)
+const KCU_ASPECT = 226 / 90;
+const kcuCam = PLANE ? null : buildKcuCam(kiteModel, KCU_ASPECT);
+let kcuOn = false;
+// big: enlarged in the middle of the view, as the drum view (one of the two at a time); the window shows the half dome meanwhile
+function setKcu(on, big = false) {
+  kcuOn = on && !!kcuCam; kcuBig = kcuOn && big;
+  if (kcuBig) insetBig = false;
+  domeRow.el.classList.toggle("kcu", kcuOn && !kcuBig);
+  posTabs.forEach((b, i) => b.classList.toggle("on", kcuOn === (i === 1)));
+}
+const posTabs = PLANE ? [] : [["Position", "p"], ["KCU", "k"]].map(([text, cls], i) => {
+  const b = document.createElement("button");
+  b.className = `ptab ${cls}`; b.textContent = text; b.title = i ? "from the KCU, up at the kite (U)" : "where the kite is (U)"; b.tabIndex = -1;
+  b.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
+  b.addEventListener("click", () => setKcu(i === 1));
+  domeRow.el.append(b); return b;
+});
+const kcuFrame = document.createElement("div"), kcuBar = document.createElement("div");   // the enlarged picture's frame, as the drum view's
+kcuFrame.className = "inset-frame"; kcuBar.className = "inset-bts"; kcuFrame.style.display = "none";
+kcuBar.append(insetButton("⤡", "smaller", () => setKcu(true)), insetButton("✕", "hide (U)", () => setKcu(false)));
+kcuFrame.append(kcuBar); document.body.insertBefore(kcuFrame, insetFrame);
+if (kcuCam) { const b = insetButton("⤢", "enlarge", () => setKcu(true, true)); b.classList.add("kcu-big"); domeRow.el.append(b); }
+setKcu(false);
+function renderKcu() {                                 // drawn in the canvas, where the window's frame is now
+  const seen = kcuOn && rowsOn() && !inMenu && !flying();
+  kcuFrame.style.display = seen && kcuBig ? "" : "none";
+  if (!seen) return;
+  if (kcuBig) {
+    const r = bigRect(KCU_ASPECT);
+    Object.assign(kcuFrame.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.w}px`, height: `${r.h}px`,
+                                    boxShadow: "0 0 0 1px var(--b-field-line), 0 4px 30px rgba(0,0,0,0.5)" });
+    drawKcu(r.left, Math.round(pageH()) - r.top - r.h, r.w, r.h); return;
+  }
+  const r = domeRow.el.getBoundingClientRect(), c = canvas3d.getBoundingClientRect(), k = pageW() / c.width;   // screen px to page px
+  const f = KCU_FRAME * r.width / domeRow.el.offsetWidth - 1;   // (one px in under the frame: no seam)
+  const w = Math.round((r.width - 2 * f) * k), h = Math.round((r.height - 2 * f) * k), H = Math.round(pageH());
+  const x = Math.round((r.left + f - c.left) * k), y = H - Math.round((r.top + f - c.top) * k) - h;
+  if (w >= 1 && h >= 1) drawKcu(x, y, w, h);
+}
+function drawKcu(x, y, w, h) {                         // [px] from the page's bottom left
+  kcuCam.update();
+  renderer.setScissorTest(true); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+  renderer.render(scene, kcuCam.camera);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, Math.round(pageW()), Math.round(pageH()));
+}
 const domeTrail = [...domeRow.el.querySelectorAll(".trail")], domeDot = domeRow.el.querySelector(".dot");
 let domePts = [], domePtsT = -1;
 function updateDome(o) {

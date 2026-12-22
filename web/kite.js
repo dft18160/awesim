@@ -11,6 +11,7 @@
 //   kiteModel.setShape(up, us)      once a frame; works only when the shape changes
 //   kiteModel.ghost(color, opacity) a see-through copy that takes the same shape
 //   kiteModel.canopy, .top, .under, .tubes, .struts, .bridle, .cords, .knots, .kcu     the parts (canopy: a geometry; the rest meshes)
+//   kiteModel.le, .te     the leading and trailing edge now, a point per rib [m]
 import * as THREE from "three";
 
 const R_MID = 0.125, R_TIP = 0.098, R_END = 0.032;     // [m] the leading-edge tube's radius: mid-span, at the tip corner, where it ends
@@ -286,5 +287,5 @@ export function buildKite({ shapes, logo }) {
     const l = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ ...tint, opacity: 0.8 * opacity })); l.renderOrder = 4; l.frustumCulled = false; g.add(l);
     return g;
   }
-  return { group: kite, setShape, ghost, canopy, top: topMesh, under: underMesh, tubes, struts, bridle, cords, knots, kcu };
+  return { group: kite, setShape, ghost, canopy, top: topMesh, under: underMesh, tubes, struts, bridle, cords, knots, kcu, le: leCurve.points, te: teCurve.points };
 }
