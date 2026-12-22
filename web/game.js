@@ -509,6 +509,7 @@ window.addEventListener("keydown", (e) => {
     else if (flying() && !e.repeat) skipFlyIn();
     return;
   }
+  if (tour && tourKey(e)) return;
   // Esc mid-run (06 step 107): paused, "Leave this run?"; Esc again leaves, P resumes, nothing else
   if (leaveAsk) { if (e.key === "Escape") showMenu(); else if (e.key.toLowerCase() === "p") resume(); return; }
   if (e.key === "Escape" && !paused && !run.over) { paused = true; leaveAsk = true; return; }
@@ -658,7 +659,7 @@ function relaunch() {
   const wait = [results, pauseEl, leaveEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
   freshView();
   startSim(sim.cmd.windRef);
-  trail.clear(); leaveAsk = false; stopCount();
+  trail.clear(); leaveAsk = false; stopCount(); if (tour) tour.m = {};
   resetRun();
   // the new run held under a 3, 2, 1, as a resume (06 consistency, Dario); Esc in it: the pause card
   if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up
@@ -884,6 +885,7 @@ function runColumn(short = false) {
 }
 // endRun(kind): "strikeout", "broke", "ranout", "crash" or "time"
 function endRun(kind) {
+  if (tour) { tourStop(kind); return; }                // the guided flight has no stop card
   run.over = true; run.reason = kind;
   const o = sim.out, cy = sim.cycle, timed = runLength > 0, l = o.landing;
   const at = { t: sim.t };                             // the moment it ended
@@ -1249,12 +1251,12 @@ function liftVeil(then = null, n = 0) {
   veilEl.classList.remove("now"); void veilEl.offsetWidth; veilEl.classList.remove("on");
   if (then) then();
 }
-function reloadPicked() {
+function reloadPicked(into = "count") {
   const q = new URLSearchParams(location.search);
   ["model", "rigid", "mode", "warm", "run"].forEach((p) => q.delete(p));
   q.set("flight", flightParam());                       // the form, over the reload
   if (pickedKite === "v3") q.delete("kite"); else q.set("kite", pickedKite);
-  q.set("menu", "count");
+  q.set("menu", into);
   veilEl.classList.add("on");                          // dark first, then the reload
   setTimeout(() => { location.search = q.toString(); }, motionOff ? 0 : VEIL + 60);   // (fully dark first)
 }
@@ -1333,7 +1335,7 @@ function startSim(wind, m = mode) {             // m: the pilot (the menu's came
 let autopilot = null;
 function startGame(m, wind, fromMenu) {
   sceneFade();                                         // the menu's flight fades into the run
-  mode = m;
+  mode = m; tour = null;
   freshView();
   sim.cmd.winchMode = "auto";
   sim.cmd.autoDepower = m !== "hard";
@@ -1510,6 +1512,7 @@ function menuKey(e) {
 // keep: the form as set (back from the Ready card or its countdown); else the standard form
 function showMenu(page = null, keep = false) {
   sceneFade();                                         // the run fades into the menu's flight
+  tour = null;
   const wait = [results, pauseEl, leaveEl, countEl].some(ovBusy) ? OV_OUT : 0;   // a card or the countdown closes first (step 85)
   menu.classList.remove("ready", "leaving");
   inMenu = true; paused = true; leaveAsk = false;
@@ -1584,7 +1587,7 @@ menu.querySelectorAll("[data-ghost]").forEach((b) => b.addEventListener("click",
 document.getElementById("m-wind-down").addEventListener("click", () => setMenuWind(menuWind - 1));
 document.getElementById("m-wind-up").addEventListener("click", () => setMenuWind(menuWind + 1));
 // ---- the Ready card, and the countdown (06 menus step 19) ----
-// One route (06 step 86, Dario 20 Dec): Fly in Flight setup (or Try it in Tutorial) shows the card, to confirm: the kite,
+// One route (06 step 86, Dario 20 Dec): Fly in Flight setup shows the card, to confirm: the kite,
 // the run and the keys, with Flight setup to go back. It flies by itself after READY_AUTO s, the last READY_SHOW counted
 // on the Fly button with a magenta bar running down; Enter flies sooner, always through the full COUNT s countdown
 // over the scene. Esc in the countdown returns to the page the card was opened from.
@@ -1598,7 +1601,7 @@ const readyOpen = () => readyT0 !== null, counting = () => countEnd !== null;
 const runText = () => runLength > 0 ? ["Timed", runLength % 60 ? `${runLength} s` : `${runLength / 60} min`] : ["Free flight", ""];
 const PILOT_TEXT = { easy: "Easy", hard: "Hard", auto: "Autopilot" };
 function fly() {
-  if (menuPage === "tutorial") { pickKite(FLIGHT_STD.kite, true); selectRun(0); selectGhost(false); }   // the flight the lessons describe: from the ground, free, no ghost
+  if (menuPage === "tutorial") { startTour(); return; }
   showReady();                                         // the scene keeps its kite until Fly on the Ready card (Dario 20 Dec)
 }
 let readyFrom = null;                                   // the page the card was opened from (Esc in the countdown goes back there)
@@ -1736,6 +1739,83 @@ function countTick() {
 }
 function stopCount() { countEnd = flyT0 = null; setShown(countEl, false); }
 
+// ---- the guided flight (issue 18): the five lessons of tutorial.js in one flight, with a card at the bottom ----
+// The flight is held at the start of every lesson (paused, without the Paused card) until Enter: a beginner who reads doesn't
+// crash. The V3, Easy, from the ground, free flight, no ghost. A crash or a broken tether: Enter flies the same lesson again.
+const TOUR_FLY_IN = false;                             // true: the camera's fly-in plays first (not Dario's choice yet)
+const TOUR_WIND = 8;                                   // [m/s]
+const TOUR_QUIET = 1;                                  // [s] no stall warnings this long after take-off: the kite is stalled for its first half second, with nothing to press. 0: shown, as in every other flight
+const tourEl = document.getElementById("tour");
+let tour = null;                                       // { i: the lesson (past the last: the end), held, m: its memory, at: how far, stop: what ended the flight }
+const onGround = () => sim.t < 0.02;                   // not taken off yet
+function startTour() {
+  pickKite(FLIGHT_STD.kite, true);
+  if (pickedKite !== KITE) { reloadPicked("tour"); return; }
+  selectRun(0); selectGhost(false); setMenuWind(TOUR_WIND);
+  startGame(mode, menuWind, true);
+  tour = {}; tourLesson(0);
+  if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up
+  if (TOUR_FLY_IN && !motionOff) { camMode = 0; freeLook = false; flyT0 = performance.now(); }
+}
+function tourLesson(i) { Object.assign(tour, { i, held: true, m: {}, at: { k: 0, say: "" }, stop: "" }); paused = true; }
+function tourStop(kind) {
+  if (tour.held) return;                               // (seen already)
+  tourLesson(tour.i);
+  tour.stop = kind === "ranout" ? "The tether ran off the drum. Hold [Space] sooner to reel in." : kind === "broke" ? "The tether broke and the kite came down." : "The kite hit the ground. Turn it up again before it gets low.";
+}
+function tourGo() {                                    // Enter on a held card
+  if (tour.i >= LESSONS.length) { showMenu("setup"); return; }
+  if (sim.crashed || sim.broken !== null) { tour.stop = ""; relaunch(); }   // (held under its 3, 2, 1)
+  else if (onGround()) { countResume = true; countShow(COUNT); }
+  else paused = false;
+}
+function tourLeave() { const i = tour.i; showMenu(i < LESSONS.length ? "tutorial" : null); selectLesson(i); }
+// true: the key is used here. While held only the keys that change the view pass on
+function tourKey(e) {
+  if (paused && !tour.held) return false;              // the Paused card
+  const k = e.key.toLowerCase();
+  if (k === "escape") tourLeave();
+  else if (flying()) { if (!e.repeat) { sceneFade(); flyT0 = null; } }
+  else if (k === "enter") { if (tour.held && !e.repeat) tourGo(); }
+  else if (k === "n" && tour.i < LESSONS.length) { if (!e.repeat) tourLesson(tour.i + 1); }
+  else return tour.held && !"ciul123h".includes(k);
+  return true;
+}
+function updateTour(o) {
+  if (tour && !paused) {
+    tour.held = false;
+    const [shortest, longest] = switchLengths(), cy = sim.cycle;
+    tour.at = LESSONS[tour.i].step({ t: sim.t, launching: o.launching, elevation: o.elevation, azimuth: o.azimuth, length: o.L, phase: o.phase, shortest, longest, closed: cy.closed, last: cy.last }, tour.m);
+    if (tour.at.done) { const flown = tour.i === LESSONS.length - 1 ? cy.last : null; tourLesson(tour.i + 1); tour.flown = flown; }
+  }
+  // on the ground the kite stands where the card goes: the card waits higher up, is away for the 3, 2, 1 and comes back at the bottom
+  if (tour && !tourEl.classList.contains("ov-in")) tourEl.classList.toggle("up", onGround());
+  setShown(tourEl, !!tour && !inMenu && !helpOpen && !counting() && (tour.held || !o.launching || o.elevation > 5));
+  if (tour && !counting()) drawTour();                 // (as it was while it fades out)
+}
+function drawTour() {
+  const { i, held, at, stop, flown } = tour, end = i >= LESSONS.length, l = LESSONS[i];
+  const keyed = (t) => t.replace(/\[(.+?)\]/g, (_, k) => keycap(k)), btn = (k, what) => `<button data-tour="${k}">${keycap(k)}${what}</button>`;
+  let title = l?.title, text = l?.flight, say = held ? "The flight waits while you read" : at.say;
+  if (stop) { text = stop; say = "The lesson starts again from take-off"; }
+  if (end) {
+    title = flown ? "You flew a full pumping cycle" : "That was the last lesson"; say = "";
+    const E = flown && energyIn(Math.abs(flown.energy) / 3600, signedTxt).join(" ");
+    text = !flown ? "Next, fly a timed run and compare your power with the optimum."
+      : flown.energy > 0 ? `It generated ${E} more than it consumed. Next, fly a timed run and compare your power with the optimum.`
+      : `It consumed ${E} more than it generated. Faster figure eights while reeling out generate more.`;
+  }
+  const keys = end ? btn("Enter", "fly a timed run") + btn("Esc", "main menu")
+    : (held ? btn("Enter", stop ? "try again" : "continue") : "") + btn("N", "skip") + btn("Esc", "leave");
+  const html = `<div class="th"><b>${title}</b><span>${end ? "" : `Lesson ${i + 1} of ${LESSONS.length}`}</span></div><p>${keyed(text)}</p>` +
+    `<div class="tb">${LESSONS.map(() => "<i></i>").join("")}</div><div class="tf"><span>${keyed(say)}</span><div>${keys}</div></div>`;
+  if (tour.html !== html) { tour.html = html; tourEl.innerHTML = html; }
+  tourEl.classList.toggle("wait", held);
+  tourEl.querySelectorAll(".tb i").forEach((b, j) => b.style.setProperty("--k", j < i ? 1 : j === i ? at.k.toFixed(3) : 0));
+}
+tourEl.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+tourEl.addEventListener("click", (e) => { const b = e.target.closest("[data-tour]"); if (b && tour) tourKey({ key: { Enter: "enter", Esc: "escape", N: "n" }[b.dataset.tour] }); });
+
 // debug URL options ?mode=easy|hard &warm=SECONDS skip the entry screen
 if (params.has("run")) selectRun(+params.get("run"));   // 0: free flight
 if (params.has("mode") || params.has("warm")) startGame(params.get("mode") || "hard", +(params.get("wind") || 8), false);
@@ -1753,7 +1833,8 @@ if (params.has("menu") || params.has("flight")) { const q = new URLSearchParams(
 const menuParam = params.get("menu");
 if (menuParam === "count") { startCount("setup"); flyT0 = Infinity; liftVeil(() => startFlyIn()); }   // Fly on the Ready card with another kite:
 else {                                                 // its page, the count once the veil has lifted
-  if (inMenu) { showMenu(startPage, menuParam === "ready" || params.has("run")); if (menuParam === "ready") showReady(); }
+  if (menuParam === "tour") startTour();               // the Tutorial's Start with another kite loaded
+  else if (inMenu) { showMenu(startPage, menuParam === "ready" || params.has("run")); if (menuParam === "ready") showReady(); }
   liftVeil();                                          // every page opens from dark (06 step 122)
 }
 
@@ -1960,7 +2041,7 @@ function frame(now) {
     }
   }
   if (inMenu && menuFly && (sim.out.crashed || sim.broken !== null)) { sceneFade(); startMenuFlight(); }   // the menu's flight starts again
-  updateRun(sim.out, stepped);
+  updateRun(sim.out, stepped); updateTour(sim.out);
   if (inMenu && menuPage === "tutorial" && !motionOff) drawLesson(performance.now());
   const o = sim.out;
   if (!o.er) { renderer.render(scene, camera); sceneDrawn = true; return; }
@@ -1997,7 +2078,7 @@ function frame(now) {
   drawTether(tetherTop, j === null ? [] : sim.nodes.slice(j + 1));
   if (j === null) windWindow.setLength(sim.L);                  // after a break the window stays where it was
   updateGhost(o);
-  const live = inMenu || !paused || flyT0 !== null;                       // the wind keeps moving behind the menus
+  const live = inMenu || !paused || flyT0 !== null || (tour?.held && onGround());                       // the wind keeps moving behind the menus
   updateWindsock(live ? elapsed : 0);
   station.update(o, stepped);
 
@@ -2131,8 +2212,9 @@ function liveMessages(o) {
   if (o.collapsed) L.push(msg("warning", "collapsed", `Kite collapsed (${o.collapseReason})`,
     o.model === "6dof" ? "re-inflates when the wind is back on the front" : ""));
   else {
-    if (o.deepStall) L.push(msg("warning", "deep-stall", "Deep stall", tip(`depower ${keycap("↓")} to recover`)));
-    else if (o.stalled) L.push(msg("warning", "stall", "Stall"));
+    const quiet = tour && sim.t < TOUR_QUIET;          // the guided flight's take-off: no stall warnings
+    if (o.deepStall && !quiet) L.push(msg("warning", "deep-stall", "Deep stall", tip(`depower ${keycap("↓")} to recover`)));
+    else if (o.stalled && !quiet) L.push(msg("warning", "stall", "Stall"));
     if (!o.taut) L.push(msg("caution", "slack", "Tether slack", tip("ease the turn or reel in faster")));
     if (o.sideslip && more) L.push(msg("caution", "sideslip", `Sideslip ${Math.abs(o.betaDeg).toFixed(0)}°`, tip("steer back")));
   }
@@ -2191,7 +2273,7 @@ function updateMessages(o, dt) {
     if (centreEv) C.push(centreEv);
   }
   const x = `${Math.round(viewW() / 2)}px`;
-  if (centreEl.style.left !== x) centreEl.style.left = x;
+  if (centreEl.style.left !== x) centreEl.style.left = tourEl.style.left = x;
   if (helpOpen && helpEl.style.left !== x) helpEl.style.left = x;   // the key list too (06 consistency B4)
   drawStack(centreEl, C);
   const tag = centreEl.querySelector(".wb.phase:not(.out) .bar"), cueTab = centreEl.querySelector(".wb.cue:not(.out) .bar");
@@ -3234,7 +3316,7 @@ function updateHud(o) {
   updateLayer2(o);
   updateSide(o);
   // paused: the pause card (the crash and the end of a run have their stop cards)
-  const showPause = paused && !inMenu && !run.over && !counting() && flyT0 === null;   // (the countdown holds the run without the card)
+  const showPause = paused && !inMenu && !run.over && !counting() && flyT0 === null && !tour?.held;   // (the countdown holds the run without the card)
   const wait = ovBusy(countEl) ? OV_OUT + OV_GAP : 0;  // Esc in the resume countdown: the card once the count has faded
   setShown(pauseEl, showPause && !leaveAsk, wait); setShown(leaveEl, showPause && leaveAsk, wait);   // Esc: "Leave this run?" instead
 }

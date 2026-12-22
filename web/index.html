@@ -119,6 +119,20 @@
         background: #fff; border: 1px solid var(--b-field-line); border-bottom-width: 3px; border-radius: 3px; vertical-align: middle;
         font: 600 13px var(--font-b); line-height: 1; color: var(--b-ink); }
   .kc > span { display: contents; }
+  /* the guided flight's lesson card (issue 18), where the key list opens; it steps aside for the list */
+  #tour { position: absolute; bottom: calc(var(--strip-h) + 14px); left: 50%; translate: -50% 0; width: 504px; box-sizing: border-box; padding: 11px 14px 12px;
+          background: rgba(246,247,248,0.9); border: 1px solid var(--b-field-line); border-radius: 2px; box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+          color: var(--b-ink); font: 500 16px/1.4 var(--font-b); }
+  #tour.up { bottom: 42%; }
+  #tour .th, #tour .tf { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  #tour .th b { font: 600 20px var(--font-b); } #tour .th span, #tour .tf > span { font: 500 14px var(--font-b); color: var(--b-label); }
+  #tour p { margin: 3px 0 9px; min-height: 45px; }     /* two lines, so the card keeps its height */
+  #tour .tb { display: flex; gap: 4px; margin-bottom: 9px; } #tour .tb i { flex: 1; height: 5px; background: #ced2d6; }
+  #tour .tb i::before { content: ""; display: block; height: 100%; width: calc(100% * var(--k, 0)); background: var(--b-ink); }
+  #tour .tf { align-items: center; } #tour .tf div { display: flex; gap: 12px; }
+  #tour button { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; cursor: pointer; font: 500 14px var(--font-b); color: var(--b-ink); }
+  #tour .kc { height: 21px; }
+  #tour.wait .tf button:first-child .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }   /* the key to press, as on the cards */
   /* the key list (H): light like the bars (06 step 66), centred over the view above the strip, clear of the columns
      (game.js sets left, as for #centre; 06 consistency B4) */
   #help { position: absolute; bottom: calc(var(--strip-h) + 10px); left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
@@ -274,8 +288,8 @@
   #pause, #leave, #results { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
   /* window transitions (06 steps 85, 110; game.js setShown): one piece, in and out. Opening, the backdrop fades in, the
      card grows and its content fades in, together (0.2 s); closing, the same together, reversed */
-  :is(#menu, #pause, #leave, #results, #count) { opacity: 0; transition: opacity .2s ease-in; }
-  :is(#menu, #pause, #leave, #results, #count).ov-in { opacity: 1; transition: opacity .2s ease-out; }
+  :is(#menu, #pause, #leave, #results, #count, #tour) { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#menu, #pause, #leave, #results, #count, #tour).ov-in { opacity: 1; transition: opacity .2s ease-out; }
   :is(#pause, #leave, #results) > .win { scale: .94; transition: scale .2s ease-in; }
   :is(#pause, #leave, #results).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
   :is(#pause, #leave, #results) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
@@ -286,7 +300,7 @@
   #veil { position: fixed; inset: 0; z-index: 20; background: #101216; opacity: 0; pointer-events: none; transition: opacity .35s ease-in-out; }
   #veil.on { opacity: 1; pointer-events: auto; } #veil.now { transition: none; }
   @media (prefers-reduced-motion: reduce) {
-    :is(#menu, #pause, #leave, #results, #count, #veil), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
+    :is(#menu, #pause, #leave, #results, #count, #tour, #veil), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
   }
   .win { box-sizing: border-box; background: rgba(246,247,248,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
          border: 1px solid var(--b-field-line); box-shadow: 0 2px 6px rgba(0,0,0,0.18); }   /* tight shadow, grey line (06 step 79) */
@@ -494,11 +508,11 @@
     #count .cn.pop { animation: none; }
   }
   /* while a menu shows, the flight's HUD steps aside: the scene alone behind the window */
-  body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
+  body.in-menu :is(#tour, #strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
   /* the fly-in shows the land alone; the panels fade in at the landing (game.js showLanding) */
-  body.flying :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { opacity: 0 !important; pointer-events: none !important; }
+  body.flying :is(#tour, #strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { opacity: 0 !important; pointer-events: none !important; }
   @keyframes hud-in { from { opacity: 0; } }
-  body.landing :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { animation: hud-in .5s ease-out; }
+  body.landing :is(#tour, #strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { animation: hud-in .5s ease-out; }
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */
@@ -668,7 +682,7 @@
       <svg class="tpic" viewBox="0 0 540 196"></svg>
       <div class="tbar"></div>
       <div class="tsteps"></div>
-      <div class="wact"><button class="mb on" data-go="fly">Try it <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="wact"><button class="mb on" data-go="fly">Start <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="background">
       <h2>Background</h2>
@@ -738,6 +752,7 @@
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="results" style="display:none"></div>
+<div id="tour" style="display:none"></div>
 <div id="centre"></div><div id="warn-l" class="wstack"></div><div id="warn-r" class="wstack"></div>
 <div id="strip">
   <div class="gap"></div>

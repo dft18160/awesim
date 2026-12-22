@@ -1,9 +1,12 @@
-// The Tutorial page (issue 18): its five lessons, each with a moving picture. The
+// The tutorial (issue 18): its five lessons, for the page (with a moving picture each) and for the guided flight. The
 // pictures are ink lines on white; the kite is the V3's own shape, in the game's pink (Dario, 22 Dec).
 //
-//   LESSONS     [{ title, text, picture }]; [Key] in a text is a key cap
+//   LESSONS     [{ title, text, picture, flight, step }]; [Key] in a text is a key cap
 //     text, picture   on the page; picture: { back, move, rest, time }, the insides of a 540 x 196 svg: what stands still, what
 //                     moves at a time move(t) [s] (it repeats by itself), the time to show where nothing may move, and how long once through takes
+//     flight          on the card in the guided flight
+//     step(s, m)      how far the lesson is, called while flying: { k: 0 to 1, say: a few words, done }
+//                     s: the flight now (game.js tourState), m: the lesson's own memory, empty when it starts
 const INK = "#1a1d21", GREY = "#9aa1aa", FAINT = "#e3e6e9", PINK = "#c0399a", CLOTH = "#efcfe5";
 const f = (v) => v.toFixed(1), rad = Math.PI / 180;
 const line = (x1, y1, x2, y2, more = `stroke="${INK}"`) => `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" ${more}/>`;
@@ -90,10 +93,51 @@ const repeat = {
       + said(218, 157, 92, "generated") + said(264, 241, 172, "consumed") + said(386, 325, 92, "generated") + said(432, 409, 172, "consumed") + `<circle cx="${f(px)}" cy="${f(py)}" r="5" fill="${PINK}"/>`;
   }) };
 
+// ---- when a lesson is done (guesses, tuned by flying it) ----
+const UP = 65;                                         // [deg] elevation: high enough to start steering
+const WIDE = 12, SIDES = 4;                            // [deg] how far to one side a figure eight goes; so many sides, in turn: two eights
+const part = (x, from, to) => Math.max(0, Math.min(1, (x - from) / (to - from)));
+
+const climb = (s) => ({ k: part(s.elevation, 0, UP), say: "Taking off", done: !s.launching && s.elevation >= UP });
+function eights(s, m) {
+  m.n ??= 0;
+  // the angle off the middle, not the azimuth: high up a small move sideways already turns the azimuth a lot
+  const off = Math.asin(Math.cos(s.elevation * rad) * Math.sin(s.azimuth * rad)) / rad, now = Math.abs(off) > WIDE ? Math.sign(off) : 0;
+  if (!s.launching && now && now !== m.last) { m.last = now; m.n++; }
+  return { k: m.n / SIDES, say: `${Math.floor(m.n / 2)} of ${SIDES / 2} figure eights`, done: m.n >= SIDES };
+}
+function out(s, m) {
+  if (!s.launching) m.from ??= Math.min(s.length, s.longest - 1);
+  return { k: m.from === undefined ? 0 : part(s.length, m.from, s.longest), say: `Tether ${s.length.toFixed(0)} of ${s.longest.toFixed(0)} m`, done: !s.launching && s.length >= s.longest };
+}
+// after a crash (or a skipped lesson) the tether is short: reel out first
+function back(s, m) {
+  m.long ||= !s.launching && s.length >= s.longest - 1;
+  if (!m.long) return { k: 0, say: `First reel out to ${s.longest.toFixed(0)} m` };
+  return { k: part(s.length, s.longest, s.shortest), say: `Tether ${s.length.toFixed(0)} m, back to ${s.shortest.toFixed(0)} m`, done: s.phase === "in" && s.length <= s.shortest };
+}
+// a whole cycle that opened in this lesson: the one of lessons 3 and 4 closes just after it starts
+function again(s, m) {
+  m.t ??= s.t; m.closed ??= s.closed;
+  if (s.closed > m.closed) {
+    m.closed = s.closed;
+    if (s.last.valid && s.t - s.last.time >= m.t - 0.1) return { k: 1, say: "", done: true };
+    m.long = false;
+  }
+  m.long ||= !s.launching && s.length >= s.longest - 1;
+  if (!m.long) return { k: 0.5 * part(s.length, s.shortest, s.longest), say: s.phase === "in" ? "Let go of [Space] to reel out" : `Reel out to ${s.longest.toFixed(0)} m` };
+  return { k: 0.5 + 0.5 * part(s.length, s.longest, s.shortest), say: s.length > s.shortest ? `Hold [Space], back to ${s.shortest.toFixed(0)} m` : "Let go of [Space] to finish the cycle" };
+}
+
 export const LESSONS = [
-  { title: "Take off", text: "The winch pulls the kite up by itself. Nothing to press yet.", picture: takeOff },
-  { title: "Steer", text: "[←] [→] Fly figure eights across the wind. A fast kite pulls hard.", picture: steer },
-  { title: "Reel out", text: "The kite pulls the tether off the drum. This makes the power.", picture: reelOut },
-  { title: "Reel in", text: "Hold [Space] to pull the kite back. This costs a little power.", picture: reelIn },
-  { title: "Repeat", text: "Out and in is one cycle. Generate more than you consume.", picture: repeat },
+  { title: "Take off", text: "The winch pulls the kite up by itself. Nothing to press yet.", picture: takeOff, step: climb,
+    flight: "The winch pulls the kite up by itself. Nothing to press yet: watch Elevation on the left." },
+  { title: "Steer", text: "[←] [→] Fly figure eights across the wind. A fast kite pulls hard.", picture: steer, step: eights,
+    flight: "Press [←] and [→] to fly figure eights across the wind. Watch Tether force on the right: it rises as the kite speeds up." },
+  { title: "Reel out", text: "The kite pulls the tether off the drum. This makes the power.", picture: reelOut, step: out,
+    flight: "Keep flying figure eights. The kite pulls the tether off the drum, and this makes the power." },
+  { title: "Reel in", text: "Hold [Space] to pull the kite back. This costs a little power.", picture: reelIn, step: back,
+    flight: "Hold [Space] to pull the kite back. This costs a little power. Keep steering while the tether gets shorter." },
+  { title: "Repeat", text: "Out and in is one cycle. Generate more than you consume.", picture: repeat, step: again,
+    flight: "Let go of [Space] to reel out, then reel in once more. Out and in is one cycle: generate more than you consume." },
 ];
