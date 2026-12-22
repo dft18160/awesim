@@ -10,6 +10,7 @@ import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
 import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
+import { flights, addFlight, flightDate } from "awesim/flightlog";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -655,6 +656,7 @@ function freshView() {
   if (viewBuilt) { setTab(SIDE_TABS[0]); layoutView(); }   // (before the sidebar is built both are at their start anyway)
 }
 function relaunch() {
+  logLeft();
   sceneFade();                                         // the ended run fades into the new one
   const wait = [results, pauseEl, leaveEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
   freshView();
@@ -741,7 +743,7 @@ function setLayer(n) {
   layoutView();                                        // layer 2 opens the sidebar
 }
 const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, lastCycleEnd: null, breakWhat: "", breakDetail: "",
-  cycles: [], strikeLog: [], zMax: 0 };
+  cycles: [], strikeLog: [], zMax: 0, peakT: 0, logged: false };
 const results = document.getElementById("results"), pauseEl = document.getElementById("pause"), leaveEl = document.getElementById("leave");
 // the pause and stop cards' buttons: no focus (Space and Enter would press them), the same as their keys
 for (const el of [results, pauseEl, leaveEl]) {
@@ -793,7 +795,7 @@ function postEvent(side, m, seconds) {
 function hideResults() { setShown(results, false); }
 function resetRun() {
   Object.assign(run, { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, lastCycleEnd: null, breakWhat: "", breakDetail: "",
-  cycles: [], strikeLog: [], zMax: 0 });
+  cycles: [], strikeLog: [], zMax: 0, peakT: 0, logged: false });
   hideResults();
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // a new run starts with no bars
   stackEl.L.replaceChildren(); stackEl.R.replaceChildren(); centreEl.replaceChildren();
@@ -836,7 +838,7 @@ function updateRun(o, dtSim) {
         ...(Po ? [["Optimum", (100 * c.power / Po).toFixed(0), "%"]] : [])]));
     else postCentre(notCountedMsg(c.why));
   }
-  run.zMax = Math.max(run.zMax, o.height);
+  run.zMax = Math.max(run.zMax, o.height); run.peakT = Math.max(run.peakT, o.T);
   if (run.strikes >= STRIKES_MAX) endRun("strikeout");
   else if (o.crashed && o.landing) endRun(o.breakCause === "max length" ? "ranout" : "broke");
   else if (o.crashed) endRun("crash");
@@ -923,7 +925,21 @@ function endRun(kind) {
 <div class="cact">${cardKey("R", again)}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
   fillLogos();
   setShown(results, true);
+  logFlight(title, kind === "time");
 }
+// ---- the flight log (issue 19; flightlog.js): every run that ends, with its stop card's title and numbers, and a run left
+// or restarted after a while. Not the menu's flight, the guided flight, or a debug address (?mode=, ?warm=) ----
+const LOG_LEFT = 20;                                   // [s] a run left sooner isn't worth a line
+function logFlight(result, complete = false) {
+  if (run.logged || inMenu || tour || params.has("mode") || params.has("warm")) return;
+  run.logged = true;
+  const cy = sim.cycle, round = (x, d = 0) => x === null ? null : +x.toFixed(d);
+  // (the energy as the card shows it: Run complete has the counted cycles, the others everything flown)
+  addFlight({ at: Date.now(), kite: KITE, pilot: mode, wind: sim.cmd.windRef, result, time: round(sim.t, 1), optimum: round(runOptPct(), 1), energy: round(complete ? cy.energyValid : netEnergy(sim.out)),
+    power: round(cy.validTime > 0 ? cy.energyValid / cy.validTime : 0), best: round(cy.bestPower), cycles: cy.count, highest: round(run.zMax), force: round(run.peakT) });
+}
+const logLeft = () => { if (!run.over && !inMenu && sim.t > LOG_LEFT) logFlight("Stopped"); };
+window.addEventListener("pagehide", logLeft);
 // Run complete: the score against the best run here and the optimum; the power of each cycle
 function runComplete() {
   const cy = sim.cycle, meanP = cy.validTime > 0 ? cy.energyValid / cy.validTime : 0;   // the best run is by mean power, as the Optimum %
@@ -1458,6 +1474,7 @@ function sizeTitle() {
 function openPage(p, now = false, keep = false) {
   const from = menuPage;
   menuPage = p;
+  if (p === "log") { logged = flights(); selectFlight(0); }
   if (p === "tutorial") { selectLesson(0); picT0 += MENU_GROW; drawLesson(picT0); playing = !motionOff; }   // (the picture starts once the page is there)
   if (!keep && (p === "setup") !== (from === "setup")) pickKite(FLIGHT_STD.kite, true);   // a pick not flown is dropped
   // the rail has no Fly (06 step 84): Flight setup is the main button, ink on the title too
@@ -1495,10 +1512,11 @@ function menuKey(e) {
   if (veilEl.classList.contains("on")) return;          // going dark for a reload: no more keys
   const k = e.key.toLowerCase();
   if (readyOpen()) { readyKey(k); return; }
-  if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage !== "credits") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
+  if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage !== "credits" && menuPage !== "log") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
   if (k === "escape") { if (menuPage) openPage(null); return; }
   if (MENU_KEYS[k]) { openPage(MENU_KEYS[k]); return; }
   if (menuPage === "tutorial" && (k === "arrowup" || k === "arrowdown")) { selectLesson(lesson + (k === "arrowup" ? -1 : 1)); return; }
+  if (menuPage === "log" && (k === "arrowup" || k === "arrowdown")) { selectFlight(flight + (k === "arrowup" ? -1 : 1)); return; }
   if (menuPage !== "setup") return;
   switch (k) {
     case "k": pickKite(KITE_ORDER[(KITE_ORDER.indexOf(pickedKite) + 1) % KITE_ORDER.length]); break;
@@ -1512,7 +1530,7 @@ function menuKey(e) {
 // keep: the form as set (back from the Ready card or its countdown); else the standard form
 function showMenu(page = null, keep = false) {
   sceneFade();                                         // the run fades into the menu's flight
-  tour = null;
+  logLeft(); tour = null;
   const wait = [results, pauseEl, leaveEl, countEl].some(ovBusy) ? OV_OUT : 0;   // a card or the countdown closes first (step 85)
   menu.classList.remove("ready", "leaving");
   inMenu = true; paused = true; leaveAsk = false;
@@ -1564,6 +1582,20 @@ function drawLesson(now) {                             // the picture's moving p
   menu.querySelectorAll("[data-lesson]").forEach((b) => b.addEventListener("click", () => selectLesson(lesson + +b.dataset.lesson)));
   selectLesson(lesson);
 }
+// ---- Flight log: a line per flight, and the selected one's numbers ----
+let logged = [], flight = 0;
+function selectFlight(i) {
+  flight = Math.max(0, Math.min(logged.length - 1, i));
+  const page = menu.querySelector('[data-page="log"]'), list = page.querySelector(".llist"), f = logged[flight];
+  page.classList.toggle("none", !f);
+  if (!f) return;
+  const row = (l) => `<div class="lrow">${[flightDate(l.at), KITE_CARD[l.kite]?.[0] ?? l.kite, PILOT_TEXT[l.pilot], `${l.wind} m/s`, l.result, fmtTime(l.time), l.optimum === null ? "–" : `${signed(l.optimum, 0)} %`].map((t) => `<span>${t}</span>`).join("")}</div>`;
+  list.innerHTML = logged.map(row).join("");
+  list.children[flight].classList.add("on"); list.children[flight].scrollIntoView({ block: "nearest" });
+  page.querySelector(".lnum").innerHTML = fld("Energy", ...energyIn(f.energy / 3600, signedTxt)) + fld("Mean power", ...(f.cycles ? powerIn(f.power, signedTxt) : ["–", "kW"])) + fld("Best cycle", ...(f.cycles ? powerIn(f.best, signedTxt) : ["–", "kW"])) +
+    fld("Cycles", f.cycles) + fld("Highest", f.highest, "m") + fld("Peak force", ...forceIn(f.force));
+}
+menu.querySelector(".llist").addEventListener("click", (e) => { const r = e.target.closest(".lrow"); if (r) selectFlight([...r.parentElement.children].indexOf(r)); });
 // ---- Credits: its two views; the references are drawn from the one list (references.js) ----
 function referenceText(r) {
   const at = r.doi ? [`https://doi.org/${r.doi}`, `doi:${r.doi}`] : r.url ? [r.url, r.url.replace("https://", "")] : null;
