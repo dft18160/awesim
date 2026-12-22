@@ -114,7 +114,7 @@ rigid wings' attitude assist.
 
    This inlines the data, the code and three.js (`vendor/`) into `dist/awesim.html`.
 
-Debug URL options: `?mode=easy|hard|auto&run=0|300&wind=8&warm=SECONDS&cam=0..3&model=rom|6dof&rigid=flown2019`;
+Debug URL options: `?mode=easy|hard|auto&run=0|300&wind=8&warm=SECONDS&cam=0..3&model=rom|6dof&rigid=flown2019&quality=normal|high`;
 `&brk=SECONDS` breaks the tether during the warm-up (the weak link; `-SECONDS`: a rupture).
 
 ## Tests

@@ -5,6 +5,8 @@
 //   scenery.ready                   resolves when the images are in (until then plain colours)
 //   scenery.beforeRender(dt, wind)  once a frame, before the main view: what moves (dt = 0 stands still, wind in m/s),
 //                                   the sun's shadow map, the grass only from close by
+//   scenery.shadowOf(object)        throws the object's shadow on the grass (the kite: too far off for the sun's shadow map)
+//   scenery.setQuality("high")      3D grass and flowers near the pilot, shadows every frame; "normal" goes without
 //   scenery.birds                   the flock: { flying, position, radius [m] }. Only to look at; for a later game of avoiding it
 //
 // The land is one image, 4 km wide, with the trees' and buildings' shadows painted in, so the sun may not move
@@ -19,14 +21,17 @@ const HAZE_DENSITY = 3.6e-4;                           // [1/m]
 const SKY_SUN_U = 0.59;                                // where the sun is in the sky photo, across (0 to 1); its height is LAYOUT.sun.el
 const TREE_NEAR = 700, TREE_MID = 1500, TREE_FAR = 3500;    // [m] from the station: full trees, simpler ones, one shape each, none (in the haze)
 const GRASS_AT = [-17, -6], GRASS_R = 35;              // [m] 3D grass round the pilot's spot
-const GRASS_N = 30000;                                 // tufts
+const GRASS_N = 60000;                                 // tufts (High only)
 const CLOUD_TILE = 3200, CLOUD_AT = [120, 0];    // [m] the cloud shadows' repeat; where it starts: a cloud soon crosses the field, the station mostly in the sun
 const ROTOR_FULL = 9;                                  // [m/s] the wind from which the turbines and mills turn at full speed
 const BIRDS = 13, BIRDS_EVERY = 95, BIRDS_FIRST = 25;  // a flock: how many, a pass every so many seconds, the first one
+const SITE = { u: -45, v: -46, size: 56, px: 1280 };   // the crisp ground round the station: its corner on the field's axes [m], its side [m] and pixels
 const SHADOW_HALF = 11, SHADOW_PX = 2048;              // [m] half the side of the sun's shadow map (station and windsock); its pixels
 
 // an image's address: a file beside the page, or its data URL in the single-file build (build_single.py)
-const asset = (name) => globalThis.AWESIM_ASSETS?.[name] ?? `scenery/${name}`;
+// &land=8192: the land at twice the sharpness, for recording. Its two images are too big for the repo: put ground_8192.jpg and orm_8192.png in web/scenery/ first
+const bigLand = new URLSearchParams(location.search).get("land") === "8192";
+const asset = (name) => { const n = bigLand ? name.replace("4096", "8192") : name; return globalThis.AWESIM_ASSETS?.[n] ?? `scenery/${n}`; };
 
 // the same "random" polder on every visit
 function randomFrom(a) {
@@ -61,6 +66,60 @@ function shared(g) {
   const out = new THREE.BufferGeometry();
   names.forEach((k, m) => out.setAttribute(k, new THREE.BufferAttribute(Float32Array.from({ length: 3 * from.length }, (_, j) => arr[m][3 * from[Math.floor(j / 3)] + j % 3]), 3)));
   return out.setIndex(new THREE.BufferAttribute(index, 1));
+}
+
+// The gravel pad, the hangar's concrete and the worn track, sharper than the land's image (1 m per pixel), with the
+// contact shadows of what stands there. Places as in that image, on the field's axes; made in code, no photo
+function siteTexture(toField, sunDir, aniso) {
+  const N = SITE.px, k = N / SITE.size, rnd = randomFrom(11), G = 128, grid = Float32Array.from({ length: G * G }, rnd);
+  const noise = (x, y) => {                              // soft noise, 0 to 1, one bump per unit
+    const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, at = (p, q) => grid[(p & G - 1) + G * (q & G - 1)];
+    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+  };
+  const mask = (draw) => {                               // a drawn shape as numbers
+    const c = document.createElement("canvas"); c.width = c.height = N;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.setTransform(k, 0, 0, k, -SITE.u * k, -SITE.v * k); draw(x);
+    return x.getImageData(0, 0, N, N).data;
+  };
+  const gravel = mask((x) => {
+    const track = () => { x.beginPath(); for (let v = SITE.v - 1; v <= -6; v += 1) x.lineTo(-41 + 2 * Math.sin(v / 60), v); x.lineTo(-6, -6); x.stroke(); };
+    x.lineJoin = "round"; x.lineWidth = 2.8; track();
+    x.globalCompositeOperation = "destination-out"; x.lineWidth = 0.9; track();     // grass between the wheel ruts
+    x.globalCompositeOperation = "source-over"; x.fillRect(-7, -9, 15, 16);
+  });
+  const concrete = mask((x) => { x.fillRect(-19, -31, 13, 28); x.fillRect(-38, -30, 22, 16); });
+  // what stands there: [centre, half sides] on its own axes; the station stands square to the wind, the hangar to the field
+  const H = LAYOUT.hangar, [hu, hv] = toField(H.x, H.y), [su, sv] = toField(sunDir.x, sunDir.y), top = (H.eave + 0.55 * (H.ridge - H.eave)) / sunDir.z;
+  const gap = (a, b, ha, hb) => Math.hypot(Math.max(Math.abs(a) - ha, 0), Math.max(Math.abs(b) - hb, 0));       // [m] to a rectangle
+  const [c, s] = toField(1, 0).reverse();                // the wind's direction on the field's axes
+  const inHangarShade = (u, v) => {                      // is the hangar between this point and the sun?
+    let t0 = 0, t1 = top;
+    for (const [p, d, h] of [[u - hu, su, H.w / 2], [v - hv, sv, H.l / 2]]) { const a = (-h - p) / d, b = (h - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+    return t0 < t1;
+  };
+  const out = new Uint8Array(4 * N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = SITE.u + (i + 0.5) / k, v = SITE.v + (j + 0.5) / k, o = 4 * (j * N + i);
+    // the gravel's edge wanders and is worn thin; the concrete's is straight
+    const di = Math.round((noise(1.1 * u, 1.1 * v) + 0.6 * noise(4 * u + 40, 4 * v) - 0.8) * 0.9 * k), dj = Math.round((noise(1.1 * u + 70, 1.1 * v) + 0.6 * noise(4 * u, 4 * v + 40) - 0.8) * 0.9 * k);
+    const e = 4 * (Math.min(N - 1, Math.max(0, j + dj)) * N + Math.min(N - 1, Math.max(0, i + di))) + 3;
+    const hard = concrete[o + 3] / 255, loose = gravel[e] / 255 * (noise(7 * u, 7 * v + 9) < 0.16 ? 0.35 : 1), a = Math.max(hard, 0.94 * loose);
+    const patch = noise(0.35 * u + 5, 0.35 * v) - 0.5, grain = rnd() - 0.5;
+    let col;
+    if (hard > 0.5) {                                    // slabs of 5 m with a joint between them, stains
+      const joint = Math.min(Math.abs(((u + 6) % 5 + 5) % 5 - 2.5), Math.abs(((v + 3) % 5 + 5) % 5 - 2.5)) < 0.03 ? 0.72 : 1, m = joint * (1 + 0.1 * patch + 0.05 * (noise(2.3 * u, 2.3 * v) - 0.5) + 0.06 * grain);
+      col = [156 * m, 154 * m, 147 * m];
+    } else { const m = 1 + 0.16 * patch + 0.10 * (noise(9 * u, 9 * v) - 0.5) + 0.26 * grain; col = [139 * m, 131 * m, 115 * m]; }
+    if (inHangarShade(u, v)) { col[0] *= 0.64; col[1] *= 0.69; col[2] *= 0.76; }     // as the land's image paints it
+    // contact shadows: close to the foot of things the sky's light doesn't reach
+    const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, 1.3, 3), gap(u - hu, v - hv, H.w / 2, H.l / 2)), dark = 0.55 * Math.exp(-d / 0.22);
+    const full = a + (1 - a) * dark;
+    for (let q = 0; q < 3; q++) out[o + q] = full > 0 ? Math.min(255, col[q] * (a / full) * (1 - dark)) : col[q];
+    out[o + 3] = 255 * full;
+  }
+  const t = new THREE.DataTexture(out, N, N); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 2 * aniso; t.needsUpdate = true;
+  return t;
 }
 
 export function buildScenery({ scene, renderer, camera }) {
@@ -123,16 +182,24 @@ export function buildScenery({ scene, renderer, camera }) {
     m.customProgramCacheKey = () => key;                // three.js tells changed shaders apart by the function's text, the same for all of these
     return m;
   };
+  // the field's own axes: u across, v along
+  const ct = Math.cos(LAYOUT.field.theta), st = Math.sin(LAYOUT.field.theta);
+  const toField = (x, y) => [-st * x + ct * y, ct * x + st * y], fromField = (u, v) => [ct * v - st * u, st * v + ct * u];
+  const siteMap = { value: siteTexture(toField, sunDir, aniso) };
   const landMat = mat(0x5d7a3f, { roughness: 1 });
   landMat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uDetail: detail, uCloud: cloudMap, uShift: cloudShift });
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uDetail; ${CLOUD_GLSL}`)
+    Object.assign(s.uniforms, { uDetail: detail, uCloud: cloudMap, uShift: cloudShift, uSite: siteMap });
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uDetail, uSite; ${CLOUD_GLSL}`)
       .replace("#include <map_fragment>", `#include <map_fragment>
       #ifdef USE_MAP
         vec2 m = vMapUv * ${LAND}.0; float dist = length(vViewPosition);
         float n1 = texture2D(uDetail, m / 5.3).r * 2.0, n2 = texture2D(uDetail, m.yx / 37.0).r * 2.0, n3 = texture2D(uDetail, m / 0.9).r * 2.0;
         diffuseColor.rgb *= mix(1.0, n1, 0.6 * clamp(1.0 - dist / 300.0, 0.0, 1.0)) * mix(1.0, n2, 0.45) * mix(1.0, n3, 0.7 * clamp(1.0 - dist / 40.0, 0.0, 1.0));
-        diffuseColor.rgb *= underCloud(m - ${LAND / 2}.0);
+        vec2 at = m - ${LAND / 2}.0, sp = (vec2(${ct} * at.y - ${st} * at.x, ${ct} * at.x + ${st} * at.y) - vec2(${SITE.u}.0, ${SITE.v}.0)) / ${SITE.size}.0;
+        vec4 site = texture2D(uSite, sp);
+        site.a *= step(0.0, sp.x) * step(sp.x, 1.0) * step(0.0, sp.y) * step(sp.y, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, site.rgb * mix(1.0, n3, 0.3 * clamp(1.0 - dist / 40.0, 0.0, 1.0)), site.a);
+        diffuseColor.rgb *= underCloud(at);
       #endif`);
   };
   const landTex = (t) => { t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = aniso; };
@@ -220,14 +287,11 @@ export function buildScenery({ scene, renderer, camera }) {
   }
 
   // ---- grass near the pilot: tufts of thin blades, mown short; flowers ----
-  // the field's own axes: u across, v along
-  const ct = Math.cos(LAYOUT.field.theta), st = Math.sin(LAYOUT.field.theta);
-  const toField = (x, y) => [-st * x + ct * y, ct * x + st * y];
   const onGravel = (u, v) => (u > -8 && u < 9 && v > -10 && v < 8) || (u > -20 && u < -5 && v > -32 && v < -2) || (u > -39 && u < -15 && v > -31 && v < -13)
     || (Math.abs(u + 41) < 2.2 && v < -4) || (Math.abs(v + 6) < 2.2 && u > -42 && u < -6);   // the pad, the hangar's apron and the track, as in the land's image
   const patchy = (x, y) => Math.sin(x * 0.21 + 1.3) * Math.cos(y * 0.17) + 0.6 * Math.sin(x * 0.07 - y * 0.09 + 2);   // where the grass is thicker
   // a tuft: n thin triangles of about height h, half as wide as w, over a patch, leaning a little
-  const tuft = (n, h, w, patch, lean) => merged(Array.from({ length: n }, (_, i) => {
+  const tuft = (n, h, w, patch, lean, rnd) => merged(Array.from({ length: n }, (_, i) => {
     const c = Math.cos(Math.PI * i / n), s = Math.sin(Math.PI * i / n), ox = (rnd() - 0.5) * patch, oy = (rnd() - 0.5) * patch, l = (rnd() - 0.5) * lean;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([ox - c * w, oy - s * w, 0, ox + c * w, oy + s * w, 0, ox + c * l, oy + s * l, h * (0.6 + 0.5 * rnd())], 3));
     g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));   // lit as the ground it stands on
@@ -237,8 +301,9 @@ export function buildScenery({ scene, renderer, camera }) {
   const bladeMat = clouded(mat(0xffffff, { vertexColors: true, roughness: 1, side: THREE.DoubleSide }), "blade",
     (s) => { s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);"); });   // the same light on both sides
   const grass = new THREE.Group();
-  {
-    const tufts = new THREE.InstancedMesh(tuft(8, 0.07, 0.007, 0.2, 0.06), bladeMat, GRASS_N);
+  function plantGrass() {                               // the first time High is chosen
+    const rnd = randomFrom(23);
+    const tufts = new THREE.InstancedMesh(tuft(8, 0.07, 0.007, 0.2, 0.06, rnd), bladeMat, GRASS_N);
     let k = 0;
     for (let i = 0; i < 4 * GRASS_N && k < GRASS_N; i++) {
       const r = GRASS_R * Math.pow(rnd(), 0.75), t = 2 * Math.PI * rnd(), x = GRASS_AT[0] + r * Math.cos(t), y = GRASS_AT[1] + r * Math.sin(t), edge = Math.min(1, (GRASS_R - r) / 14);
@@ -392,7 +457,6 @@ export function buildScenery({ scene, renderer, camera }) {
   }
 
   // reeds along the ditches round the field, and the gate where the track leaves it
-  const fromField = (u, v) => [ct * v - st * u, st * v + ct * u];
   {
     const [u0, u1] = LAYOUT.zone.u, [v0, v1] = LAYOUT.zone.v, spots = [];
     for (const [ua, va, ub, vb] of [[u0, v0, u0, v1], [u1, v0, u1, v1], [u0, v0, u1, v0], [u0, v1, u1, v1]]) {
@@ -403,7 +467,7 @@ export function buildScenery({ scene, renderer, camera }) {
         spots.push(fromField(u + 1.4 * (rnd() - 0.5), v + 1.4 * (rnd() - 0.5)));
       }
     }
-    const reeds = new THREE.InstancedMesh(tuft(10, 1.3, 0.03, 0.7, 0.5), bladeMat, spots.length);
+    const reeds = new THREE.InstancedMesh(tuft(10, 1.3, 0.03, 0.7, 0.5, rnd), bladeMat, spots.length);
     spots.forEach(([x, y], i) => {
       const s = 0.5 + 0.8 * rnd(), b = 0.8 + 0.4 * rnd();
       place(reeds, i, x, y, -0.1, 2 * Math.PI * rnd(), s, s, s); reeds.setColorAt(i, rnd() < 0.5 ? tint.setRGB(0.45 * b, 0.42 * b, 0.22 * b) : tint.setRGB(0.24 * b, 0.33 * b, 0.12 * b));
@@ -503,16 +567,34 @@ export function buildScenery({ scene, renderer, camera }) {
   }
   moving.push((dt, wind) => { cloudShift.value = (cloudShift.value + wind * dt) % CLOUD_TILE; });
 
+  // ---- the kite's shadow: its own surfaces pressed flat onto the grass along the sunlight ----
+  // stencil: where two surfaces overlap, the second one doesn't darken the grass again
+  const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0c1408, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+  const flat = new THREE.Matrix4().set(1, 0, -sunDir.x / sunDir.z, 0, 0, 1, -sunDir.y / sunDir.z, 0, 0, 0, 0, 0.04, 0, 0, 0, 1), shades = [];
+  function shadowOf(object) {
+    object.traverse((of) => {
+      if (!of.isMesh) return;
+      const m = new THREE.Mesh(of.geometry, shadeMat); m.matrixAutoUpdate = false; m.frustumCulled = false; add(m); shades.push({ m, of, object });
+    });
+  }
+
   const grassAt = new THREE.Vector3(...GRASS_AT, 0);
-  let frame = 0;
+  let frame = 0, high = false;
   return {
     birds,
+    shadowOf,
+    setQuality(q) { high = q === "high"; if (high && !grass.children.length) plantGrass(); },
     ready: Promise.all(waiting),
     sunDir,
     beforeRender(dt, wind) {
       if (dt > 0) for (const m of moving) m(dt, wind);
-      renderer.shadowMap.needsUpdate = frame++ % 2 === 0;   // every other frame is enough for the drum and the windsock
-      grass.visible = camera.position.distanceTo(grassAt) < 80;   // from afar it would be a patch of specks
+      renderer.shadowMap.needsUpdate = high || frame++ % 2 === 0;   // every other frame is enough for the drum and the windsock
+      for (const { m, of, object } of shades) {
+        m.visible = object.visible && object.position.z > 0;
+        if (m.visible) { of.updateWorldMatrix(true, false); m.matrix.multiplyMatrices(flat, of.matrixWorld); m.matrixWorldNeedsUpdate = true; }
+      }
+      grass.visible = high && camera.position.distanceTo(grassAt) < 80;   // from afar it would be a patch of specks
     },
   };
 }

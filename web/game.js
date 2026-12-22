@@ -56,7 +56,7 @@ try { const v = +localStorage.getItem(UI_KEY); if (v >= UI_MIN && v <= UI_MAX) U
 if (params0.has("ui")) UI = +params0.get("ui") || 1;
 document.documentElement.style.setProperty("--ui", UI);
 const pageW = () => window.innerWidth / UI, pageH = () => window.innerHeight / UI;   // [page px] the window
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });   // (stencil: the kite's shadow on the grass)
 renderer.setPixelRatio(window.devicePixelRatio * UI);
 // the 3D view: the whole window, or at layer 2 the part left of the sidebar (layoutView)
 const SIDE_W = 380;                                    // [CSS px] the sidebar (layer 2)
@@ -96,6 +96,16 @@ orbit.enabled = false;
 
 // the land, the sky and the light (scenery.js). Every material here is a MeshStandardMaterial, so the sky photo lights it too
 const scenery = buildScenery({ scene, renderer, camera });
+// how much is drawn (the View tab, remembered; &quality=high|normal): High is for recording and fast computers
+const QUALITY_KEY = "awesim-quality";
+let quality = "normal";
+try { if (localStorage.getItem(QUALITY_KEY) === "high") quality = "high"; } catch (e) { /* storage off */ }
+if (params0.has("quality")) quality = params0.get("quality") === "high" ? "high" : "normal";
+scenery.setQuality(quality);
+function setQuality(q) {
+  quality = q; scenery.setQuality(q);
+  try { localStorage.setItem(QUALITY_KEY, q); } catch (e) { /* storage off */ }
+}
 let sceneryIn = false;                                 // its images are in (or it took too long: play on plain colours meanwhile)
 Promise.race([scenery.ready, new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error("scenery:", e)).then(() => { sceneryIn = true; });
 const litMat = (o) => new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, ...o });
@@ -654,6 +664,7 @@ const shapeNodes = new Float32Array(3 * NNODE);
 const leCurve = new THREE.CatmullRomCurve3(Array.from({ length: NR }, () => new THREE.Vector3()), false, "centripetal");
 const teCurve = new THREE.CatmullRomCurve3(Array.from({ length: NR }, () => new THREE.Vector3()), false, "centripetal");
 let shapeKey = "";
+scenery.shadowOf(PLANE ? plane : kite);
 function updateKiteShape(up, us) {
   const key = up.toFixed(3) + "/" + us.toFixed(3);
   if (key === shapeKey) return;
@@ -3000,7 +3011,8 @@ secOf("view").innerHTML = `<div class="sh" style="margin-top:14px">View</div><di
     ${srow("Camera", ["C"], stepper("cam", true))}
     ${srow("Ground station", ["I"], stepper("drum", true))}
     ${srow("Info layer", ["L"], stepper("layer", true))}
-    ${srow("UI scale", [], stepper("ui"))}</div>`;
+    ${srow("UI scale", [], stepper("ui"))}
+    ${srow("Quality", [], segs("quality", [["normal", "Normal"], ["high", "High"]]))}</div>`;
 // the View tab's choices step through their lists, round and round (as their keys);
 // the KCU speed and the UI scale stop at their ends
 const CAM_TEXT = ["Pilot", "Wide", "Chase", "Orbit"];
@@ -3050,6 +3062,7 @@ sideEl.addEventListener("click", (e) => {
     case "drum": insetView = wrapStep(insetView + 1, +v, insetViews.length + 1) - 1; if (insetView < 0) insetBig = false; break;   // off, then the views
     case "layer": setLayer(wrapStep(infoLayer - 1, +v, 3) + 1); break;
     case "ui": setUI(UI + UI_STEP * +v); break;
+    case "quality": setQuality(v); break;
   }
   sideDrawn = 0;                                       // show the change now
 });
@@ -3339,7 +3352,7 @@ function updateSide(o) {
     put("vw", o.vw.toFixed(1)); put("zk", o.height.toFixed(0)); put("wind", `${sim.cmd.windRef} m/s`);
     sideEl.querySelector('[data-stp="wind"]').classList.toggle("lock", runLength > 0);
   } else if (sideTab === "view") {
-    put("cam", CAM_TEXT[camMode]); put("drum", drumText(insetView)); put("layer", LAYER_TEXT[infoLayer]); put("ui", `${Math.round(UI * 100)} %`);
+    put("cam", CAM_TEXT[camMode]); put("drum", drumText(insetView)); put("layer", LAYER_TEXT[infoLayer]); put("ui", `${Math.round(UI * 100)} %`); setSeg("quality", quality);
   }
   fitSide();
 }
