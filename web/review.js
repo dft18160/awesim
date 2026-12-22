@@ -252,6 +252,15 @@ export function buildReview(el, kit) {
   // back under the grid, g cut off at the plot area's edge, the words over it
   const svgOf = (fr, back, g, labs) => `<svg viewBox="0 0 ${fr.W} ${fr.H}"><defs><clipPath id="rvclip"><rect x="${fr.L}" y="${fr.T - 1}" width="${fr.R - fr.L + 1}" height="${fr.B - fr.T + 2}"/></clipPath></defs>${back}${fr.g}<g clip-path="url(#rvclip)">${g}</g>${labs}<g class="rvcur"></g></svg>`;
 
+  // what a flight opens on: [plot, time]. A run that ended badly at the moment and the plot that explain it
+  function opening() {
+    const how = rec.result ?? "", [t, why] = (rec.flag(rec.times.length - 1, "collapsed") && rec.collapses.at(-1)) || [rec.t1, ""], strike = rec.strikes?.at(-1);
+    if (/^Crash/.test(how)) return [why.includes("sideslip") ? "beta" : why ? "alpha" : "height", t];
+    if (how === "Strikeout" && strike) return [strike.cause === "Overspeed" ? "reel" : "force", strike.t];
+    if (rec.broken) return [rec.broken.cause === "max length" ? "length" : "force", rec.broken.t];
+    return ["power", rec.t1];
+  }
+
   // ---- the window ----
   const $ = (s) => el.querySelector(s);
   const boxes = (rows) => rows.map(([lab, v, u = ""]) => `<span><span class="lab">${lab}</span>${fvBox(v, u, lab === "Optimum" ? " opt" : "")}</span>`).join("");
@@ -259,12 +268,14 @@ export function buildReview(el, kit) {
     // the cycles in the recording (the very start of one at the end isn't worth a button), each with its number
     flown = r.cycles.map((c, k) => ({ ...c, n: k + 1 }));
     rec = { ...r, cycles: flown.filter((c) => (c.t1 ?? r.t1) - Math.max(c.t0, r.t0) > 1) };
-    info = i; api.open = true; zoom = null; cycle = null; cursor = rec.t1;
+    info = i; api.open = true; zoom = null;
+    [plot, cursor] = opening();
+    const c = cycleAt(cursor); cycle = plot === "power" || c < 0 ? null : c;   // after a crash, a break or the last strike: its own cycle
     const n = rec.cycles.length, w = rec.changes.at(-1)[1];
     el.innerHTML = `<div class="win rvw"><div class="shead"><h2>Flight review</h2><span data-logo></span></div>
 <div class="rvtop"><button class="rvsel"><span></span><svg width="13" height="9"><polygon points="0,0 13,0 6.5,9" fill="currentColor"/></svg></button>
 <div class="rvlist">${PLOTS.map(([head, ...ps]) => `<div>${head}</div>${ps.map(([k, name]) => `<button data-plot="${k}">${name}</button>`).join("")}`).join("")}</div>
-<div class="rvrng"><button data-cycle="">Whole flight</button>${n > MANY ? "<span>Cycle</span>" : ""}${rec.cycles.map((c, k) => `<button data-cycle="${k}">${n > MANY ? "" : "Cycle "}${c.n}</button>`).join("")}</div><div class="rvkey"></div></div>
+<div class="rvrng"><button data-cycle="">Whole flight</button>${n > MANY ? "<span>Cycle</span>" : ""}${rec.cycles.map((c, k) => `<button data-cycle="${k}">${n > MANY ? "" : "Cycle "}${c.n}</button>`).join("")}<button class="rvall">Zoom out</button></div><div class="rvkey"></div></div>
 <div class="rvplot"></div><div class="rvnum"></div>
 <div class="rvfoot"><button class="mb" data-rv="esc">${info.back} ${keycap("Esc")}</button><button class="mb on" data-rv="r">Restart run ${keycap("R")}</button>
 <div class="rvfacts">${boxes([["Result", rec.result === "Crash report" ? "Crashed" : rec.result], ["Kite", info.kite], ["Pilot", info.pilot], ["Wind", `${w} m/s`], ["Run", rec.run > 0 ? fmtTime(rec.run) : "Free flight"]])}${rec.strikes?.length ? `<span><span class="lab">Strikes</span>${kit.strikeBlocks(rec.strikes.length)}</span>` : ""}</div></div></div>`;
@@ -275,6 +286,7 @@ export function buildReview(el, kit) {
     $(".rvsel span").textContent = NAMES[plot];
     el.querySelectorAll("[data-plot]").forEach((b) => b.classList.toggle("on", b.dataset.plot === plot));
     el.querySelectorAll("[data-cycle]").forEach((b) => b.classList.toggle("on", b.dataset.cycle === String(cycle ?? "")));
+    $(".rvall").style.display = zoom ? "" : "none";
     const p = TIME[plot], o = OTHER[plot], best = p ? p.optimum?.(...span()).length : o.optimum && kit.optimum(settings(rec.t1)[1]);
     box.innerHTML = p ? drawTime(p, W, H) : o.draw(W, H);
     $(".rvkey").innerHTML = (o?.key?.() ?? []).map(([t, col, how = ""]) => `<span><i class="${how}" style="color:${col}"></i>${t}</span>`).join("") + (best ? '<span class="opt"><i class="d"></i>Optimum</span>' : "");
@@ -288,7 +300,7 @@ export function buildReview(el, kit) {
     $(".rvnum").innerHTML = boxes(TIME[plot].fields.map((g) => g(i)));
   }
   const nearest = (t) => { const i = rec.find(t); return i + 1 < rec.count && rec.times[i + 1] - t < t - rec.times[i] ? i + 1 : i; };
-  function pick(k) { plot = k; draw(); }
+  function pick(k) { if (!TIME[k] || !TIME[plot]) zoom = null; plot = k; draw(); }   // (the same stretch of time in the next plot over time)
   function pickCycle(k) { cycle = k; zoom = null; cursor = span()[1]; draw(); }
 
   el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });   // no focus, or Space would press it
@@ -299,14 +311,42 @@ export function buildReview(el, kit) {
     if (!b) return;
     if (b.dataset.plot) pick(b.dataset.plot);
     else if (b.dataset.cycle !== undefined) pickCycle(b.dataset.cycle === "" ? null : +b.dataset.cycle);
+    else if (b.classList.contains("rvall")) whole();
     else if (b.dataset.rv) kit.on(b.dataset.rv);
   });
   const at = (e) => { const r = $(".rvplot svg").getBoundingClientRect(); return [(e.clientX - r.left) * last.W / r.width, (e.clientY - r.top) * last.H / r.height]; };   // the mouse, in the drawing's own pixels
   el.addEventListener("pointermove", (e) => {
+    if (drag) { pull(e); return; }
     if (!last?.time || !e.target.closest(".rvplot")) return;
     const { fr, a, b } = last;
     read(a + (b - a) * Math.max(0, Math.min(1, (at(e)[0] - fr.L) / (fr.R - fr.L))));
   });
+
+  // drag to zoom: over time a stretch of it, in the others a box; a double click (or the button) shows all again
+  let drag = null;
+  const held = (e) => { const { fr } = last, [x, y] = at(e); return [Math.max(fr.L, Math.min(fr.R, x)), last.time ? fr.T : Math.max(fr.T, Math.min(fr.B, y))]; };
+  function corners(e) { const [x, y] = held(e), { fr } = last; return { x0: Math.min(drag[0], x), x1: Math.max(drag[0], x), y0: Math.min(drag[1], y), y1: last.time ? fr.B : Math.max(drag[1], y) }; }
+  const wideEnough = (c) => c.x1 - c.x0 > 8 && c.y1 - c.y0 > 8;
+  function pull(e) {
+    const c = corners(e);
+    if (wideEnough(c)) $(".rvcur").innerHTML = `<rect x="${c.x0.toFixed(1)}" y="${c.y0.toFixed(1)}" width="${(c.x1 - c.x0).toFixed(1)}" height="${(c.y1 - c.y0).toFixed(1)}" fill="${C3.ink}" fill-opacity="0.08" stroke="${C3.ink}"/>`;
+  }
+  el.addEventListener("pointerdown", (e) => {
+    const p = e.target.closest?.(".rvplot"); if (!p || e.button || !last || OTHER[plot]?.noZoom) return;
+    drag = held(e); p.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointerup", (e) => {
+    if (!drag) return;
+    const c = corners(e), { fr } = last; drag = null;
+    if (!wideEnough(c)) return;
+    const part = (v, a, b, [p, q]) => p + (q - p) * (v - a) / (b - a);
+    if (last.time) { const r = [last.a, last.b], z = [part(c.x0, fr.L, fr.R, r), part(c.x1, fr.L, fr.R, r)]; if (z[1] - z[0] > 0.5) { zoom = z; cursor = Math.max(z[0], Math.min(z[1], cursor)); } }
+    else zoom = { x: [part(c.x0, fr.L, fr.R, last.x), part(c.x1, fr.L, fr.R, last.x)], y: [part(c.y1, fr.B, fr.T, last.y), part(c.y0, fr.B, fr.T, last.y)] };
+    draw();
+  });
+  el.addEventListener("pointercancel", () => { drag = null; });
+  const whole = () => { if (zoom) { zoom = null; draw(); } };
+  el.addEventListener("dblclick", (e) => { if (e.target.closest(".rvplot")) whole(); });
 
   const api = {
     open: false, show, draw,
