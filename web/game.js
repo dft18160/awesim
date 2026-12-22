@@ -423,17 +423,17 @@ const RELEASE_BY = 0.3, RELEASE_MIN = 0.6;             // [s] the arms are down 
 const POLE_IN = 1.6, ROVER_FADE = 3;                   // [s] after the launch
 let roverK = 0, roverUp = null, roverDone = null;      // the release, 0 to 1; [s] when the KCU was clear of its platform, when the launch was over
 let roverNew = false;                                  // a flight has just been set up: the rover isn't placed yet
-if (rover) scene.add(rover.group, rover.tracks);
+if (rover) scene.add(rover.group);
 function placeRover() {
   const first = !rover.built;
   rover.place();
-  if (first) { outOfDrumView(rover.group); outOfDrumView(rover.tracks); rover.shade = scenery.shadowOf(rover.group); }
+  if (first) { outOfDrumView(rover.group); rover.shade = scenery.shadowOf(rover.group); }
 }
 function updateRover(o, dt) {
   if (!rover) return;
   if (roverNew) {
     roverNew = false; roverK = 0; roverUp = roverDone = null;
-    if (!inMenu && o.launching) placeRover(); else rover.group.visible = rover.tracks.visible = false;
+    if (!inMenu && o.launching) placeRover(); else rover.group.visible = false;
   }
   if (replay) {                                        // by the recording's times: it may go back
     if (!replay.rover) return;
@@ -2040,11 +2040,11 @@ function startReplay(r, from) {                        // r: a recording; from: 
   const play = openRecording(r), pick = (o, ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
   replay = { rec: play, from, t: play.t0, speed: 1, playing: true, moved: performance.now(), jumped: false, rover: !!rover && play.flag(0, "launching") && play.t0 < 1,
     kept: { sim: pick(sim, SIM_KEPT), wind: sim.cmd.windRef, rate: sim.cmd.rateScale, pump: { ...sim.cmd.pump }, run: { ...run }, mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, kcuOn, kcuMini, paused, inMenu, tab: sideTab,
-            rover: rover && [rover.group.visible, rover.tracks.visible], side: { ...rec }, dome: [domePts, domePtsT] } };
+            rover: rover?.group.visible, side: { ...rec }, dome: [domePts, domePtsT] } };
   Object.assign(run, { over: false, strikes: 0, strikeLog: [], lastCycleEnd: null, breakWhat: play.breakWhat || "", breakDetail: "" });
   mode = play.pilot; runLength = play.run; paused = inMenu = freeLook = false; camMode = 0; infoLayer = 3; insetView = -1; insetK = 0; insetBig = false; setKcu(false); kcuMini = false; setHelpOpen(false);
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // no message of the flight before
-  if (rover) { if (replay.rover) { placeRover(); rover.release(1); } else rover.group.visible = rover.tracks.visible = false; }
+  if (rover) { if (replay.rover) { placeRover(); rover.release(1); } else rover.group.visible = false; }
   hideResults(); setShown(menu, false); document.body.classList.remove("in-menu"); windWindow.group.visible = true;
   helpKeys.innerHTML = HELP.replay; setTab(SIDE_TABS[0]);
   whoEl.innerHTML = [`<b>${KITE_CARD[play.kite][0]}</b>`, PILOT_TEXT[play.pilot], `${play.wind} m/s`, flightDate(play.at), statusWord(play.result)].map((t) => `<span>${t}</span>`).join("");
@@ -2057,7 +2057,7 @@ function closeReplay() {
   if (from === "card") { replay.t = play.t1; refill(); }   // the path flown, up to the end again
   Object.assign(sim, k.sim); Object.assign(sim.cmd, { windRef: k.wind, rateScale: k.rate }); Object.assign(sim.cmd.pump, k.pump);
   Object.assign(run, k.run); ({ mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, paused, inMenu } = k);
-  if (rover) [rover.group.visible, rover.tracks.visible] = k.rover;
+  if (rover) rover.group.visible = k.rover;
   replay = null;
   document.body.classList.remove("replay", "num", "drum", "idle");
   Object.assign(rec, k.side); [domePts, domePtsT] = k.dome; setKcu(k.kcuOn); kcuMini = k.kcuMini; setTab(k.tab); setHelpOpen(false);

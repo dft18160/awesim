@@ -3,7 +3,6 @@
 //
 //   const rover = buildRover({ kiteModel, logo });    logo: a canvas, white
 //   rover.group                      add it to the scene
-//   rover.tracks                     its wheel tracks on the grass, from beside the station: a mesh of their own, they stay
 //   rover.place()                    stands it under the kite as the kite is now (at the start of a launch), and holds it
 //   rover.release(k)                 0: held, 1: the pins are out and the arms down, clear of the kite
 //   rover.leave(pole, fade)          after the launch, both 0 to 1: the pole pulls in, the rover fades out (at 1 it is gone)
@@ -20,8 +19,6 @@ const PIN_TRAVEL = 0.36;                               // [m]
 const PINS = 0.22;                                     // the pins are out at this share of the release; only then do the arms move
 const MAST_FALL = 1.05;                                // [rad] the centre arm falls back downwind
 const POLE_Z = 0.6, POLE_N = 4;                        // [m] the pole's height; its sections
-const PATH = [[-91, -34], [-52, -30], [-26, -13], [-12, -1.6], [-4, 0], [1.25, 0]];   // [m] its way in from the hangar's side, from the chassis' centre: straight at the end, up to the front wheels
-const GAUGE = 1.3, BAND = 0.4;                         // [m] half the width between the wheels, a track's width
 const Y = new THREE.Vector3(0, 1, 0), v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // Many simple shapes in one mesh, each in its own colour (vertex colours): one draw per moving part
@@ -50,26 +47,11 @@ function maker(material) {
   return parts;
 }
 
-// the wheel tracks: two bands of pressed grass, faint where they begin and at their edges
-function buildTracks() {
-  const way = new THREE.CatmullRomCurve3(PATH.map(([x, y]) => v3(x, y, 0)), false, "centripetal"), N = 90, ACROSS = [[-0.5, 0], [-0.3, 1], [0.3, 1], [0.5, 0]];
-  const position = [], color = [], index = [], w = ACROSS.length;
-  for (const s of [-1, 1]) for (let i = 0; i <= N; i++) {
-    const p = way.getPointAt(i / N), t = way.getTangentAt(i / N), first = position.length / 3;
-    for (const [e, a] of ACROSS) { const d = s * GAUGE + e * BAND; position.push(p.x - t.y * d, p.y + t.x * d, 0.03); color.push(1, 1, 1, a * THREE.MathUtils.smoothstep(i / N, 0, 0.3)); }
-    if (i < N) for (let k = 0; k + 1 < w; k++) index.push(first + k, first + w + k, first + k + 1, first + k + 1, first + w + k, first + w + k + 1);
-  }
-  const g = new THREE.BufferGeometry(); g.setIndex(index);
-  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(color, 4));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x26331a, vertexColors: true, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 }));
-  m.visible = false; return m;
-}
-
 export function buildRover({ kiteModel, logo }) {
   const kite = kiteModel.group, tube = kiteModel.tubes.geometry.attributes;
   const group = new THREE.Group(); group.visible = false;
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });   // its own, so nothing else fades with it
-  const signs = [paint], tracks = buildTracks();
+  const signs = [paint];
   let ports = null, arms = null, pole = null, shade = null, shadeFull = 1;
 
   // where a pin meets the kite's tube, coming from outside along `out` (world) towards `at`: the tube's nearest corner to that line
@@ -92,7 +74,7 @@ export function buildRover({ kiteModel, logo }) {
   function build() {                                   // once, from the kite as it stands: everything from the KCU's place (the group's origin)
     kite.updateMatrixWorld(true);
     const K = kite.position.clone(), { le, te } = kiteModel, n = le.length, w = (p) => p.clone().applyMatrix4(kite.matrixWorld);
-    group.position.copy(K); tracks.position.set(K.x + AHEAD, K.y, 0);
+    group.position.copy(K);
     const rel = (x, y, z) => v3(x, y, z - K.z), cx = AHEAD;   // y from the KCU, z from the ground
     // ---- the chassis ----
     const top = DECK, body = maker(paint);
@@ -179,10 +161,10 @@ export function buildRover({ kiteModel, logo }) {
 
   const n = v3();
   return {
-    group, tracks, release, leave,
+    group, release, leave,
     set shade(m) { shade = m; shadeFull = m.opacity; },
     get built() { return arms !== null; },
-    place() { if (!arms) build(); release(0); leave(0, 0); tracks.visible = true; },
+    place() { if (!arms) build(); release(0); leave(0, 0); },
     update() {
       for (const { m, corner } of ports ?? []) { n.fromBufferAttribute(tube.normal, corner).normalize(); m.position.fromBufferAttribute(tube.position, corner); m.quaternion.setFromUnitVectors(Y, n); }
     },
