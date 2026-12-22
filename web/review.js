@@ -9,6 +9,7 @@
 //   review.closeList()                true if the drop-down was open
 //   review.open                       set by show(); game.js clears it
 import { C3, plotFrame, niceStep, ticksOf, subscr, hl, vl, lineLab, dotAt, axText, optNum, ptsOf, minus, plotPower, DASHED, DOTTED } from "awesim/plots";
+import { statusWord } from "awesim/flightlog";
 
 const EDGE = { L: 62, R: 66, T: 20, B: 44 };           // [px] round the plot area (the right one holds the lines' names and the optimum's number)
 const RED = ` stroke-width="1.6" stroke-dasharray="4 3"`, SHADE = "#f1f3f5";
@@ -113,7 +114,7 @@ export function buildReview(el, kit) {
     }, fields() {
       const c = chosen(), Po = kit.optimum(settings(rec.t1)[1]), best = flown.filter((k) => k.valid).sort((a, b) => b.power - a.power)[0], dash = ["–", ""];
       if (c) return c.t1 === undefined ? [["Cycle", c.n], ["Mean power", ...dash], ["Counted", "not finished"]]
-        : [["Cycle", c.n], ["Mean power", ...powerIn(c.power)], ...(Po ? [["Optimum", signed(100 * c.power / Po, 0), "%"]] : []), ["Energy", ...energyIn(c.energy / 3600)], ["Time", c.time.toFixed(0), "s"], ["Counted", c.valid ? "yes" : `no: ${c.why}`]];
+        : [["Cycle", c.n], ["Mean power", ...powerIn(c.power)], ...(Po ? [["Optimum", signed(100 * c.power / Po, 0), "%"]] : []), ["Energy", ...energyIn(c.energy / 3600)], ["Time", c.time.toFixed(0), "s"], ["Counted", c.valid ? "yes" : `no: ${kit.whyWords(c.why)}`]];
       const cs = flown.filter((k) => k.valid), time = cs.reduce((a, k) => a + k.time, 0);
       return [["Mean power", ...(time ? powerIn(cs.reduce((a, k) => a + k.energy, 0) / time) : dash)], ["Optimum", score(rec.t1), "%"], ["Best cycle", ...(best ? powerIn(best.power) : dash)], ["Cycles counted", cs.length]];
     } },
@@ -129,9 +130,9 @@ export function buildReview(el, kit) {
       g += poly(curve(l.out), X, Y, C3.limit, 2) + (kit.optimum(8) ? poly(curve(l.outOpt), X, Y, C3.mag, 1.6, ` stroke-dasharray="4 3"`) : "");
       const see = (x, y) => x >= fr.L && x <= fr.R && y >= fr.T && y <= fr.B, xm = X(kit.speedMax), ym = Y(Fmax / d);
       const labs = (see(fr.L, ym) ? lineLab(fr.L + 6, ym - 5, "max force", "start", C3.tick) : "") + (see(xm, fr.T) ? lineLab(xm, fr.T - 6, "max speed", "middle", C3.tick) : "") +
-        (l.inMode !== "speed" && see(fr.L, Y(l.forceIn / d)) ? lineLab(fr.L + 6, Y(l.forceIn / d) + 15, "reel-in set level", "start", C3.tick) : "");
+        (l.inMode !== "speed" && see(fr.L, Y(l.forceIn / d)) ? lineLab(fr.L + 6, Y(l.forceIn / d) + 15, "reel-in level", "start", C3.tick) : "");
       return svgOf(fr, "", g, labs);
-    }, key: () => [["reel-out set curve", C3.limit], ...cycleKey()], fields() {
+    }, key: () => [["reel-out curve", C3.limit], ...cycleKey()], fields() {
       const [o, n] = outIn(samples(...span()).filter(flying)), c = chosen(), kN = (is) => { const m = mean(is, (i) => rec.value(i, "Tground")); return m === null ? ["–", ""] : forceIn(m); };
       return [...(c ? [["Cycle", c.n]] : []), ["Mean reel-out speed", num(mean(o, val("vWinch")), 1), "m/s"], ["Mean reel-out force", ...kN(o)], ["Mean reel-in speed", num(mean(n, val("vWinch")), 1), "m/s"], ["Mean reel-in force", ...kN(n)]];
     } },
@@ -174,7 +175,7 @@ export function buildReview(el, kit) {
     }, key: () => [["reel-out", C3.ink, "o"], ["reel-in", C3.grey, "o"], ...(kit.stall === null ? [] : [["past the stall", C3.red, "o"]]), ["kite model", C3.limit]], fields() {
       const is = samples(...span()).filter((i) => flying(i) && rec.flag(i, "alphaValid")), [o, n] = outIn(is), near = is.filter((i) => kit.stall !== null && rec.value(i, "alpha") > kit.stall - 1), cl = mean(o, val("CL")), cd = mean(o, val("CD"));
       const CL = `C<sub>L</sub>`, time = near.reduce((s, i) => s + (i ? rec.times[i] - rec.times[i - 1] : 0), 0);
-      return [[`Mean ${CL}, reel-out`, num(cl, 2)], ["Mean L/D, reel-out", cd > 0 ? (cl / cd).toFixed(1) : "–"], [`Mean ${CL}, reel-in`, num(mean(n, val("CL")), 2)], ["Mean angle of attack, reel-out", num(mean(o, val("alpha")), 1), "°"], ...(kit.stall === null ? [] : [["Within 1° of the stall or past it", time.toFixed(0), "s"]])];
+      return [[`Mean ${CL}, reel-out`, num(cl, 2)], ["Mean L/D, reel-out", cd > 0 ? (cl / cd).toFixed(1) : "–"], [`Mean ${CL}, reel-in`, num(mean(n, val("CL")), 2)], ["Mean angle of attack, reel-out", num(mean(o, val("alpha")), 1), "°"], ...(kit.stall === null ? [] : [["Time within 1° of the stall or past it", time.toFixed(0), "s"]])];
     } },
     wind: { optimum: false, draw(W, H) {
       const w = settings(span()[1])[1], is = samples(...span()).filter((i) => !rec.flag(i, "launching") && !rec.flag(i, "crashed")), [o, n] = outIn(is), xy = (i) => [rec.value(i, "vw"), rec.value(i, "height")], z = kit.zone(w);
@@ -187,7 +188,7 @@ export function buildReview(el, kit) {
       return svgOf(fr, "", g, labs);
     }, key: () => [["reel-out", C3.ink, "o"], ["reel-in", C3.grey, "o"], ["wind profile", C3.limit]], fields() {
       const is = samples(...span()).filter((i) => !rec.flag(i, "launching") && !rec.flag(i, "crashed")), z = kit.zone(settings(span()[1])[1]), h = val("height"), m = mean(is, val("vw")), a = mean(is, h);
-      return [["Mean wind at kite", num(m, 1), "m/s"], ["Mean altitude", num(a, 0), "m"], ["Highest", is.length ? is.reduce((s, i) => Math.max(s, h(i)), 0).toFixed(0) : "–", "m"], ...(z && is.length ? [["Time in the optimum zone", (100 * is.filter((i) => h(i) >= z.min && h(i) <= z.max).length / is.length).toFixed(0), "%"]] : [])];
+      return [["Mean wind at kite", num(m, 1), "m/s"], ["Mean altitude", num(a, 0), "m"], ["Highest altitude", is.length ? is.reduce((s, i) => Math.max(s, h(i)), 0).toFixed(0) : "–", "m"], ...(z && is.length ? [["Time in the optimum zone", (100 * is.filter((i) => h(i) >= z.min && h(i) <= z.max).length / is.length).toFixed(0), "%"]] : [])];
     } },
   };
   const cycleKey = () => { const c = chosen(); return c && rec.cycles.length > 1 ? [[`cycle ${c.n}`, C3.ink], ["other cycles", C3.grey]] : [[c ? `cycle ${c.n}` : rec.cycles.length > 1 ? "all cycles" : "flown", C3.ink]]; };
@@ -278,7 +279,7 @@ export function buildReview(el, kit) {
 <div class="rvrng"><button data-cycle="">Whole flight</button>${n > MANY ? "<span>Cycle</span>" : ""}${rec.cycles.map((c, k) => `<button data-cycle="${k}">${n > MANY ? "" : "Cycle "}${c.n}</button>`).join("")}<button class="rvall">Zoom out</button></div><div class="rvkey"></div></div>
 <div class="rvplot"></div><div class="rvnum"></div>
 <div class="rvfoot"><button class="mb" data-rv="esc">${info.back} ${keycap("Esc")}</button><button class="mb on" data-rv="${info.next[0]}">${info.next[1]} ${keycap(info.next[2])}</button>
-<div class="rvfacts">${boxes([["Result", rec.result === "Crash report" ? "Crashed" : rec.result], ["Kite", info.kite], ["Pilot", info.pilot], ["Wind", `${w} m/s`], ["Run", rec.run > 0 ? fmtTime(rec.run) : "Free flight"]])}${rec.strikes?.length ? `<span><span class="lab">Strikes</span>${kit.strikeBlocks(rec.strikes.length)}</span>` : ""}</div></div></div>`;
+<div class="rvfacts">${boxes([["Status", statusWord(rec.result)], ["Kite", info.kite], ["Pilot", info.pilot], ["Wind", `${w} m/s`], ["Run", rec.run > 0 ? fmtTime(rec.run) : "Free flight"]])}${rec.strikes?.length ? `<span><span class="lab">Strikes</span>${kit.strikeBlocks(rec.strikes.length)}</span>` : ""}</div></div></div>`;
   }
   function draw() {
     if (!api.open) return;

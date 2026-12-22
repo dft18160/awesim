@@ -71,9 +71,9 @@ const steer = {
     return trail + line(270, 170, x, y) + put(WING, x, y, heading(s)) + key(74, 120, "", turn < -3) + key(466, 120, " scale(-1,1)", turn > 3);
   } };
 
-const reelOut = { back: side + text(366, 138, "the tether runs out,") + text(366, 154, "the drum makes power"), rest: 3,
+const reelOut = { back: side + text(366, 138, "the tether reels out,") + text(366, 154, "the drum makes power"), rest: 3,
   time: 5.6, move: repeating(5.6, 4.6, (k, t) => { const w = Math.sin(2 * Math.PI * k * 2); const r = 75 + 145 * k, el = 27 + 2.5 * w; return flown(r, el, 9 * w) + along(el, 0.5 * r - 20, 0.5 * r + 24, 13); }) };
-const reelIn = { back: side + text(330, 138, "the winch pulls the kite back") + text(330, 154, "with little force"), rest: 2.6,
+const reelIn = { back: side + text(330, 138, "the winch pulls the kite back") + text(330, 154, "with less force"), rest: 2.6,
   time: 5.6, move: repeating(5.6, 4.4, (k) => { const r = 205 - 120 * k, el = 27 + 31 * k ** 1.3; return flown(r, el) + along(el, 0.5 * r + 24, 0.5 * r - 18, 13); }) };
 
 // power over two cycles, as it is flown: a lot generated reeling out, a little consumed reeling in
@@ -125,19 +125,19 @@ function again(s, m) {
     m.long = false;
   }
   m.long ||= !s.launching && s.length >= s.longest - 1;
-  if (!m.long) return { k: 0.5 * part(s.length, s.shortest, s.longest), say: s.phase === "in" ? "Let go of [Space] to reel out" : `Reel out to ${s.longest.toFixed(0)} m` };
-  return { k: 0.5 + 0.5 * part(s.length, s.longest, s.shortest), say: s.length > s.shortest ? `Hold [Space], back to ${s.shortest.toFixed(0)} m` : "Let go of [Space] to finish the cycle" };
+  if (!m.long) return { k: 0.5 * part(s.length, s.shortest, s.longest), say: s.phase === "in" ? "Release [Space] to reel out" : `Reel out to ${s.longest.toFixed(0)} m` };
+  return { k: 0.5 + 0.5 * part(s.length, s.longest, s.shortest), say: s.length > s.shortest ? `Hold [Space], back to ${s.shortest.toFixed(0)} m` : "Release [Space] to finish the cycle" };
 }
 
 export const LESSONS = [
-  { title: "Take off", text: "The winch pulls the kite up by itself. Nothing to press yet.", picture: takeOff, step: climb,
-    flight: "The winch pulls the kite up by itself. Nothing to press yet: watch Elevation on the left." },
-  { title: "Steer", text: "[←] [→] Fly figure eights across the wind. A fast kite pulls hard.", picture: steer, step: eights,
+  { title: "Take off", text: "The winch pulls the kite up. No keys needed yet.", picture: takeOff, step: climb,
+    flight: "The winch pulls the kite up. No keys needed yet. Watch Elevation on the left." },
+  { title: "Steer", text: "[←] [→] Fly figure eights across the wind. The faster the kite flies, the harder it pulls.", picture: steer, step: eights,
     flight: "Press [←] and [→] to fly figure eights across the wind. Watch Tether force on the right: it rises as the kite speeds up." },
-  { title: "Reel out", text: "The kite pulls the tether off the drum. This makes the power.", picture: reelOut, step: out,
-    flight: "Keep flying figure eights. The kite pulls the tether off the drum, and this makes the power." },
-  { title: "Reel in", text: "Hold [Space] to pull the kite back. This costs a little power.", picture: reelIn, step: back,
-    flight: "Hold [Space] to pull the kite back. This costs a little power. Keep steering while the tether gets shorter." },
-  { title: "Repeat", text: "Out and in is one cycle. Generate more than you consume.", picture: repeat, step: again,
-    flight: "Let go of [Space] to reel out, then reel in once more. Out and in is one cycle: generate more than you consume." },
+  { title: "Reel out", text: "The kite pulls the tether off the drum, and the drum drives the generator.", picture: reelOut, step: out,
+    flight: "Keep flying figure eights. The kite pulls the tether off the drum, and the drum drives the generator." },
+  { title: "Reel in", text: "Hold [Space] to pull the kite back. This uses part of the generated energy.", picture: reelIn, step: back,
+    flight: "Hold [Space] to pull the kite back, and keep steering. This uses part of the generated energy." },
+  { title: "Repeat", text: "One reel-out and one reel-in make a cycle. Aim to generate more energy than is consumed.", picture: repeat, step: again,
+    flight: "Release [Space] to reel out, then hold it to reel in again. That is one full cycle. Aim to generate more energy than is consumed." },
 ];

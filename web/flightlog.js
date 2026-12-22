@@ -5,6 +5,7 @@
 //                      storage is full, before any line goes; true if it freed something
 //   clearFlights()     removes them all
 //   flightDate(ms)     "Today 16:42", "Yesterday 21:08", "19 Dec 18:14"
+//   statusWord(result) how the flight ended, as shown: flights saved before 22 Dec 2026 hold two older words
 //   a flight: { at [ms], kite, pilot, wind [m/s], result, time [s], optimum [%] or null, energy [J], power [W], best [W], cycles, highest [m], force [N] }
 const KEY = "awesim-log", VERSION = 1, KEEP = 100;
 let unsaved = null;                                    // the list when the browser won't store it: kept until the page closes
@@ -28,6 +29,7 @@ export function clearFlights() {
   unsaved = null;
   try { localStorage.removeItem(KEY); } catch (e) { /* storage off */ }
 }
+export const statusWord = (result) => ({ "Run complete": "Complete", "Crash report": "Crashed" })[result] ?? result;
 export function flightDate(ms, now = new Date()) {
   const d = new Date(ms), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const ago = Math.round((day(now) - day(d)) / 864e5), clock = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
