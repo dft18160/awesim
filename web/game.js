@@ -1327,7 +1327,7 @@ function liftVeil(then = null, n = 0) {
   veilEl.classList.remove("now"); void veilEl.offsetWidth; veilEl.classList.remove("on");
   if (then) then();
 }
-function reloadPicked(into = "count", at = null) {        // at: the flight to replay, by its time in the log
+function reloadPicked(into = "count", at = null) {        // at: the flight to replay or review, by its time in the log
   const q = new URLSearchParams(location.search);
   ["model", "rigid", "mode", "warm", "run"].forEach((p) => q.delete(p));
   q.set("flight", flightParam());                       // the form, over the reload
@@ -1576,8 +1576,9 @@ function menuKey(e) {
   if (veilEl.classList.contains("on")) return;          // going dark for a reload: no more keys
   const k = e.key.toLowerCase();
   if (readyOpen()) { readyKey(k); return; }
-  if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage === "log") watchLogged(); else if (menuPage !== "credits") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
+  if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage === "log") openLogged("replay"); else if (menuPage !== "credits") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
   if (k === "escape") { if (menuPage) openPage(null); return; }
+  if (menuPage === "log" && k === "f") { openLogged("review"); return; }
   if (MENU_KEYS[k]) { openPage(MENU_KEYS[k]); return; }
   if (menuPage === "tutorial" && (k === "arrowup" || k === "arrowdown")) { selectLesson(lesson + (k === "arrowup" ? -1 : 1)); return; }
   if (menuPage === "log" && (k === "arrowup" || k === "arrowdown")) { selectFlight(flight + (k === "arrowup" ? -1 : 1)); return; }
@@ -1615,7 +1616,8 @@ menu.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", ()
   const g = b.dataset.go;
   if (g === "fly") fly();
   else if (g === "back") openPage(null);
-  else if (g === "replay") watchLogged();
+  else if (g === "replay") openLogged("replay");
+  else if (g === "review") openLogged("review");
   else if (g === "more") return;                        // Read more: no target yet (Background is a placeholder)
   else openPage(menuPage === g ? null : g);
 }));
@@ -1655,18 +1657,18 @@ function readLog() {
   const all = recorded(), kept = recorded(true);       // another kite's flight plays after a reload, so it has to be stored
   played = logged.filter((f) => (f.kite === KITE ? all : kept).includes(f.at)).map((f) => f.at);
 }
-function watchLogged() {
+function openLogged(how) {                             // the selected flight: "replay" or "review"
   const f = logged[flight];
   if (!f || !played.includes(f.at)) return;
-  if (f.kite !== KITE) { pickedKite = f.kite; reloadPicked("replay", f.at); return; }
+  if (f.kite !== KITE) { pickedKite = f.kite; reloadPicked(how, f.at); return; }
   const r = recording(f.at);
-  if (r) startReplay(r, "log");
+  if (r) how === "replay" ? startReplay(r, "log") : openReview(r, "log");
 }
 function selectFlight(i) {
   flight = Math.max(0, Math.min(logged.length - 1, i));
   const page = menu.querySelector('[data-page="log"]'), list = page.querySelector(".llist"), f = logged[flight];
   page.classList.toggle("none", !f); askClear(false);
-  page.querySelector('[data-go="replay"]').disabled = !f || !played.includes(f.at);
+  page.querySelectorAll('[data-go="replay"], [data-go="review"]').forEach((b) => { b.disabled = !f || !played.includes(f.at); });
   if (!f) return;
   const row = (l) => `<div class="lrow">${[played.includes(l.at) ? TRIANGLE : "", flightDate(l.at), KITE_CARD[l.kite]?.[0] ?? l.kite, PILOT_TEXT[l.pilot], `${l.wind} m/s`, l.result, fmtTime(l.time), l.optimum === null ? "–" : `${signed(l.optimum, 0)} %`].map((t) => `<span>${t}</span>`).join("")}</div>`;
   list.innerHTML = logged.map(row).join("");
@@ -1684,7 +1686,7 @@ clearEl.addEventListener("click", (e) => {
   if (c === "yes") { clearFlights(); clearRecordings(); readLog(); selectFlight(0); }
   else if (c) askClear(c === "ask");
 });
-menu.querySelector(".llist").addEventListener("click", (e) => { const r = e.target.closest(".lrow"); if (!r) return; const onIt = e.target.closest(".rt"); selectFlight([...r.parentElement.children].indexOf(r)); if (onIt) watchLogged(); });
+menu.querySelector(".llist").addEventListener("click", (e) => { const r = e.target.closest(".lrow"); if (!r) return; const onIt = e.target.closest(".rt"); selectFlight([...r.parentElement.children].indexOf(r)); if (onIt) openLogged("replay"); });
 // ---- Credits: its two views; the references are drawn from the one list (references.js) ----
 function referenceText(r) {
   const at = r.doi ? [`https://doi.org/${r.doi}`, `doi:${r.doi}`] : r.url ? [r.url, r.url.replace("https://", "")] : null;
@@ -3502,7 +3504,7 @@ function updateHud(o) {
 // ---------------- the flight review (issue 16) ----------------
 // The plots of a whole flight (review.js), from its recording: over the stop card or the Paused card it came from, and back to it.
 const reviewEl = document.getElementById("review");
-let reviewFrom = null;                                 // "card" or "pause"
+let reviewFrom = null;                                 // "card", "pause" or "log"
 // the auto winch's laws under the settings of then: as sim.step() sets them for the wind
 function settingsOf(s) {                               // [t, wind, scaleOut, scaleIn, inMode, ...] (recorder.js changes), as cmd.pump's fields
   const w = s[1], opt = sim.optimum;
@@ -3528,31 +3530,32 @@ const review = buildReview(reviewEl, {
 function openReview(rec, from) {
   if (!rec) return;
   reviewFrom = from;
-  if (from === "card") hideResults();
-  review.show(openRecording(rec), { back: from === "card" ? "Back to results" : "Back", kite: KITE_CARD[rec.kite][0], pilot: PILOT_TEXT[rec.pilot] });
+  if (from === "card") hideResults(); else if (from === "log") setShown(menu, false);
+  review.show(openRecording(rec), { back: { card: "Back to results", log: "Back to the log", pause: "Back" }[from], next: from === "log" ? ["t", "Watch replay", "T"] : ["r", "Restart run", "R"], kite: KITE_CARD[rec.kite][0], pilot: PILOT_TEXT[rec.pilot] });
   fillLogos(); setShown(reviewEl, true, OV_OUT); review.draw();
 }
 const reviewFlight = () => run.over ? openReview(flown, "card") : openReview(recordingNow("In flight"), "pause");
 function closeReview(back = true) {
   review.open = false; setShown(reviewEl, false);
-  if (back && reviewFrom === "card") setShown(results, true, OV_OUT);
+  if (back && reviewFrom !== "pause") setShown(reviewFrom === "card" ? results : menu, true, OV_OUT);
 }                                                      // (the Paused card comes back by itself: updateHud)
 function reviewDo(act) {
   if (act === "esc") closeReview();
   else if (act === "r") { closeReview(false); relaunch(); }
+  else if (act === "t") { closeReview(false); openLogged("replay"); }
 }
 function reviewKey(e) {
   const k = e.key.toLowerCase();
   if (k === "escape") { if (!review.closeList()) closeReview(); }
-  else if (k === "r") { if (!e.repeat) reviewDo("r"); }
+  else if (k === (reviewFrom === "log" ? "t" : "r")) { if (!e.repeat) reviewDo(k); }
   else if (k === "arrowup" || k === "arrowdown") review.step(k === "arrowup" ? -1 : 1);
   else if (k === "arrowleft" || k === "arrowright") review.range(k === "arrowleft" ? -1 : 1);
   else if (k === "enter" || k === " ") review.closeList();
 }
 
-if (menuParam === "replay") {                          // a flight of another kite, picked in the log (after everything above is set up)
+if (menuParam === "replay" || menuParam === "review") {   // a flight of another kite, picked in the log (after everything above is set up)
   openPage("log", true); selectFlight(logged.findIndex((f) => f.at === +params.get("replay")));
-  watchLogged();
+  openLogged(menuParam);
 }
 requestAnimationFrame(frame);
 prepare();

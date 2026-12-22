@@ -3,7 +3,7 @@
 // index.html (.rvw); game.js opens and closes it, and gives what it needs of the kite and the optimum (kit).
 //
 //   const review = buildReview(el, kit)
-//   review.show(rec, { back, kite, pilot })   rec: as openRecording gives it; back: the button's words
+//   review.show(rec, { back, next, kite, pilot })   rec: as openRecording gives it; back, next: the two buttons (words; [act, words, key])
 //   review.draw()                     (again, when the window's size changed)
 //   review.step(d), .range(d)         the next plot; the next cycle
 //   review.closeList()                true if the drop-down was open
@@ -277,7 +277,7 @@ export function buildReview(el, kit) {
 <div class="rvlist">${PLOTS.map(([head, ...ps]) => `<div>${head}</div>${ps.map(([k, name]) => `<button data-plot="${k}">${name}</button>`).join("")}`).join("")}</div>
 <div class="rvrng"><button data-cycle="">Whole flight</button>${n > MANY ? "<span>Cycle</span>" : ""}${rec.cycles.map((c, k) => `<button data-cycle="${k}">${n > MANY ? "" : "Cycle "}${c.n}</button>`).join("")}<button class="rvall">Zoom out</button></div><div class="rvkey"></div></div>
 <div class="rvplot"></div><div class="rvnum"></div>
-<div class="rvfoot"><button class="mb" data-rv="esc">${info.back} ${keycap("Esc")}</button><button class="mb on" data-rv="r">Restart run ${keycap("R")}</button>
+<div class="rvfoot"><button class="mb" data-rv="esc">${info.back} ${keycap("Esc")}</button><button class="mb on" data-rv="${info.next[0]}">${info.next[1]} ${keycap(info.next[2])}</button>
 <div class="rvfacts">${boxes([["Result", rec.result === "Crash report" ? "Crashed" : rec.result], ["Kite", info.kite], ["Pilot", info.pilot], ["Wind", `${w} m/s`], ["Run", rec.run > 0 ? fmtTime(rec.run) : "Free flight"]])}${rec.strikes?.length ? `<span><span class="lab">Strikes</span>${kit.strikeBlocks(rec.strikes.length)}</span>` : ""}</div></div></div>`;
   }
   function draw() {

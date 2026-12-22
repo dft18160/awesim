@@ -371,7 +371,7 @@
   .win .sec { display: flex; align-items: center; gap: 8px; height: 24px; margin: 18px 0 8px; font: 600 17px var(--font-b); }
   .win .sec .kc { transform: translateY(1px); }
   .wact { display: flex; gap: 8px; margin-top: auto; padding-top: 20px; }
-  .wact .mb { flex: 1; }
+  .wact .mb { flex: 1; } [data-page="log"] .wact .mb { flex: 1 1 auto; white-space: nowrap; }
   /* Flight setup */
   #m-kites { display: flex; gap: 8px; }
   /* the cards share the row; the picked one grows to ~1.6 x and shows its details, the height fixed so nothing below moves */
@@ -769,7 +769,7 @@
       <div class="llist"></div>
       <div class="lsel"><div class="sec">Selected flight</div><div class="lnum"></div></div>
       <p class="lnone">No flights yet. Your flights show up here.</p>
-      <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="review">Review flight <span class="kc"><span>F</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="credits">
       <h2>Credits</h2>
