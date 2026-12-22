@@ -417,10 +417,13 @@
   .mstp .fv { min-width: 86px; justify-content: center; border-left: none; border-right: none; border-radius: 0; }
   /* Tutorial and Background (placeholder content) */
   /* the steps (06 step 77, option C): plain grey numbers, no bubbles; the selected step in a white box with a grey line, like a field.
-     Every step has the same padding and a clear border, so nothing moves when the selection does */
-  .tstep { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; padding: 8px 12px; box-sizing: border-box;
+     The box (.thl) is one for all steps, behind them: it slides to the selected one (game.js placeLesson) */
+  .tstep { position: relative; display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; padding: 8px 12px; box-sizing: border-box;
            border: 1px solid transparent; border-radius: 2px; font: 600 17px var(--font-b); }
-  .tstep.on { background: #fff; border-color: var(--b-field-line); }
+  .tsteps { position: relative; }
+  .thl { position: absolute; left: 0; right: 0; top: 0; box-sizing: border-box; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px;
+         transition: transform .35s ease-in-out, height .35s ease-in-out; }
+  .thl.now { transition: none; } @media (prefers-reduced-motion: reduce) { .thl { transition: none; } }
   .tstep .n { flex: none; min-width: 12px; color: var(--b-label); font: 600 17px var(--font-b); font-variant-numeric: tabular-nums; }
   .tstep .lab { font: 500 15px var(--font-b); color: var(--b-label); }
   .tsteps .tstep { margin-bottom: 0; padding: 5px 12px; cursor: pointer; }

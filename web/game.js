@@ -1624,31 +1624,39 @@ menu.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", ()
   else if (g !== menuPage) openPage(g);                // (its own page's button does nothing: Back closes the page)
 }));
 // ---- Tutorial: the five lessons, and a picture of the selected one (tutorial.js) ----
-// The page opens on the first and plays through them, each for one run of its picture; choosing one stops that.
+// The page opens on the first and plays through them, each for two runs of its picture; choosing one stops that.
+const PIC_RUNS = 2;
 let lesson = 0, picT0 = 0, playing = false;            // the selected one; when its picture started [ms]
 function selectLesson(i, byHand = true) {
   if (byHand) playing = false;
   lesson = Math.max(0, Math.min(LESSONS.length - 1, i));
   const page = menu.querySelector('[data-page="tutorial"]');
-  page.querySelectorAll(".tstep").forEach((s, k) => s.classList.toggle("on", k === lesson));
+  placeLesson();
   page.querySelector('[data-lesson="-1"]').disabled = lesson === 0; page.querySelector('[data-lesson="1"]').disabled = lesson === LESSONS.length - 1;
   page.querySelector(".tpic").innerHTML = LESSONS[lesson].picture.back + "<g></g>";
   picT0 = performance.now(); drawLesson(picT0);
 }
+// the white box behind the selected lesson: it slides there, or is there at once (now: the list was just shown or resized)
+function placeLesson(now = false) {
+  const box = menu.querySelector(".thl"), step = menu.querySelectorAll(".tstep")[lesson];
+  box.classList.toggle("now", now);
+  box.style.transform = `translateY(${step.offsetTop}px)`; box.style.height = `${step.offsetHeight}px`;
+}
 function drawLesson(now) {                             // the picture's moving part: called every frame while the page is open
-  if (playing && now - picT0 >= 1000 * LESSONS[lesson].picture.time) {
+  if (playing && now - picT0 >= 1000 * PIC_RUNS * LESSONS[lesson].picture.time) {
     if (lesson < LESSONS.length - 1) { selectLesson(lesson + 1, false); return; }
     playing = false;
   }
   const p = LESSONS[lesson].picture;
-  menu.querySelector(".tbar").style.transform = `scaleX(${playing ? Math.min(1, Math.max(0, now - picT0) / 1000 / p.time) : 0})`;
+  menu.querySelector(".tbar").style.transform = `scaleX(${playing ? Math.min(1, Math.max(0, now - picT0) / 1000 / (PIC_RUNS * p.time)) : 0})`;
   menu.querySelector(".tpic > g:last-child").innerHTML = p.move(motionOff ? p.rest : Math.max(0, now - picT0) / 1000);
 }
 {
   const steps = menu.querySelector(".tsteps");
-  steps.innerHTML = LESSONS.map((l, i) => `<div class="tstep"><span class="n">${i + 1}</span><div>${l.title}<div class="lab">${l.text.replace(/\[(.+?)\]/g, (_, k) => keycap(k))}</div></div></div>`).join("");
+  steps.innerHTML = `<div class="thl"></div>` + LESSONS.map((l, i) => `<div class="tstep"><span class="n">${i + 1}</span><div>${l.title}<div class="lab">${l.text.replace(/\[(.+?)\]/g, (_, k) => keycap(k))}</div></div></div>`).join("");
   steps.querySelectorAll(".tstep").forEach((s, i) => s.addEventListener("click", () => selectLesson(i)));
   menu.querySelectorAll("[data-lesson]").forEach((b) => b.addEventListener("click", () => selectLesson(lesson + +b.dataset.lesson)));
+  new ResizeObserver(() => placeLesson(true)).observe(steps);   // (hidden, the list has no size)
   selectLesson(lesson);
 }
 // ---- Flight log: a line per flight, and the selected one's numbers ----
