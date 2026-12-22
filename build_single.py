@@ -48,6 +48,7 @@ def main() -> None:
                  f'    "awesim/station": "{data_url(WEB / "station.js")}",\n'
                  f'    "awesim/kite": "{data_url(WEB / "kite.js")}",\n'
                  f'    "awesim/trails": "{data_url(WEB / "trails.js")}",\n'
+                 f'    "awesim/views": "{data_url(WEB / "views.js")}",\n'
                  f'    "awesim/layout": "{data_url(WEB / "scenery" / "layout.js")}"\n'
                  '} }\n</script>')
     # the images the scenery loads (asset("...") in scenery.js; a larger land image for recording stays out)

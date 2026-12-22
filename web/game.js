@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildScenery, SCENERY_LAYER } from "awesim/scenery";
 import { buildStation, buildMast, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
+import { applyView, pilotView } from "awesim/views";
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
@@ -473,7 +474,7 @@ const MODEL = (() => {
   else console.warn(`&rigid=${name}: no such rigid_body_variants entry, flying the file's rigid body`);
 })();
 const sim = new KiteSim(DATA, { windRef: PLANE_TEXT ? PLANE_TEXT.windDefault : 8, launch: true, model: MODEL });
-let paused = false, leaveAsk = false, camMode = 1;       // leaveAsk: Esc mid-run, the "Leave this run?" card (06 step 107)                       // default: pilot wide
+let paused = false, leaveAsk = false, camMode = 0;       // leaveAsk: Esc mid-run, the "Leave this run?" card (06 step 107); camMode: the Pilot view
 // game modes: the winch is automatic in both (force curve on the reel-out,
 // tension on the reel-in, trip after a break); the player holds Space to reel
 // in and releases it to reel out. "easy" = the depower is automatic too,
@@ -481,6 +482,7 @@ let paused = false, leaveAsk = false, camMode = 1;       // leaveAsk: Esc mid-ru
 let mode = "easy", inMenu = true;
 let viewBuilt = false;                                 // layoutView needs the sidebar and the drum inset, built further down
 const CAM_MODES = ["pilot", "pilot wide", "chase", "orbit"];
+const viewPilot = pilotView();
 let firstFrame = true, orbitInit = false, zbCentre = [0, 0, 1];
 // the camera's distances scale with the aircraft (MegAWES: ~5x the V3's span)
 const VIEW = PLANE ? Math.max(1, PLANE.b / 8.3) : 1;
@@ -583,10 +585,20 @@ function sideStopped() {
   if (!document.body.classList.contains("side-on")) setShrink(false);   // the sidebar gone: the heads, rows and picture grow back
   if (undockOnSide && !sideOn()) { undockOnSide = false; stacksDocked = rowsOn() && !inMenu; }   // the messages to the corners, the switch over
 }
-let viewSize = "", viewOff = 0;
+let viewSize = "", viewOff = 0, clearShift = 0;        // clearShift: 0..1, how far the scene moves right, clear of the left column
+// On a narrow window the kite's column covers the ground station in the Pilot view: there the scene moves right
+const CLEAR = 140, NARROW = [1420, 1780];              // [page px] the shift: clear of the left column, and the kite not under the right one; whole up to the first width, none from the second
+// the picture between the columns: from the scene's centre to the nearest one, as a share of half the height
+const COLUMN = 244;                                    // [page px] a column with its margin (index.html .l2col)
+const freeSide = () => Math.max(viewW() / 2 - (rowsOn() ? COLUMN * insetScale() : 0) - CLEAR * clearShift, 80) / (pageH() / 2);
+function clearColumn(on, dt, now) {
+  const to = on ? THREE.MathUtils.clamp((NARROW[1] - viewW()) / (NARROW[1] - NARROW[0]), 0, 1) : 0;
+  clearShift = now || Math.abs(to - clearShift) < 0.002 ? to : to + (clearShift - to) * Math.exp(-dt / 0.25);
+  sizeView();
+}
 function sizeView() {
   const W = Math.round(pageW()), H = Math.round(pageH());
-  const off = Math.round(SIDE_W * sideFrac() / 2);    // [px] the projection's centre this far left of the canvas's
+  const off = Math.round(SIDE_W * sideFrac() / 2 - CLEAR * clearShift);    // [px] the projection's centre this far left of the canvas's
   if (viewSize !== `${W}x${H}@${UI}`) {
     viewSize = `${W}x${H}@${UI}`;
     renderer.setSize(W, H);
@@ -1902,14 +1914,15 @@ function frame(now) {
   // camera
   const mode = CAM_MODES[camMode];
   const kiteCentre = p.clone().addScaledVector(V(zbCentre), PLANE ? 0 : 9);   // the wing, not the KCU (aircraft: the CoM)
+  clearColumn(!inMenu && mode === "pilot" && rowsOn(), elapsed, firstFrame);
+  const seen = { t: o.t, wing: kiteCentre, free: freeSide() };   // what the views need (views.js)
   if (inMenu) menuCamera(elapsed, o, p, kiteCentre);
-  else if (mode === "pilot" || mode === "pilot wide") {
+  else if (mode === "pilot") applyView(camera, viewPilot(seen, elapsed, firstFrame));
+  else if (mode === "pilot wide") {
     camera.position.set(-14, -6, 1.8);          // beside the ground station, upwind
     camLook.copy(firstFrame ? kiteCentre : camLook.lerp(kiteCentre, 0.25));
     camera.lookAt(camLook);
-    // pilot: zoom so the kite spans ~1/6 of the view; wide: the whole window
-    const dist = camera.position.distanceTo(kiteCentre);
-    camera.fov = mode === "pilot" ? THREE.MathUtils.clamp(2 * Math.atan(26 * VIEW / dist) * 180 / Math.PI, 8, 60) : 70;
+    camera.fov = 70;                            // the whole window
     camera.updateProjectionMatrix();
   } else if (mode === "chase") {
     const h = V(o.heading), er = V(o.er);
