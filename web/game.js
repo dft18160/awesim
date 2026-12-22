@@ -2194,7 +2194,7 @@ function frame(now) {
   updateHud(o);
   updatePhaseRing(o, paused || inMenu || run.over ? 0 : elapsed);
   updateMessages(o, paused || inMenu || run.over ? 0 : elapsed);
-  scenery.beforeRender();
+  scenery.beforeRender(live ? elapsed : 0, sim.cmd.windRef);
   renderer.render(scene, camera); sceneDrawn = true;
   renderInset();
   if (inMenu && (menuPage === "setup" || readyOpen())) drawKiteCards(elapsed);   // the kite cards (and the Ready card's)   // the kite cards, on their own renderer

@@ -3,7 +3,9 @@
 //
 //   const scenery = buildScenery({ scene, renderer, camera });
 //   scenery.ready                   resolves when the images are in (until then plain colours)
-//   scenery.beforeRender()          once a frame, before the main view: the sun's shadow map, the grass only from close by
+//   scenery.beforeRender(dt, wind)  once a frame, before the main view: what moves (dt = 0 stands still, wind in m/s),
+//                                   the sun's shadow map, the grass only from close by
+//   scenery.birds                   the flock: { flying, position, radius [m] }. Only to look at; for a later game of avoiding it
 //
 // The land is one image, 4 km wide, with the trees' and buildings' shadows painted in, so the sun may not move
 // without a new image. Where things stand is in scenery/layout.js.
@@ -18,6 +20,9 @@ const SKY_SUN_U = 0.59;                                // where the sun is in th
 const TREE_NEAR = 700, TREE_MID = 1500, TREE_FAR = 3500;    // [m] from the station: full trees, simpler ones, one shape each, none (in the haze)
 const GRASS_AT = [-17, -6], GRASS_R = 35;              // [m] 3D grass round the pilot's spot
 const GRASS_N = 30000;                                 // tufts
+const CLOUD_TILE = 3200, CLOUD_AT = [120, 0];    // [m] the cloud shadows' repeat; where it starts: a cloud soon crosses the field, the station mostly in the sun
+const ROTOR_FULL = 9;                                  // [m/s] the wind from which the turbines and mills turn at full speed
+const BIRDS = 13, BIRDS_EVERY = 95, BIRDS_FIRST = 25;  // a flock: how many, a pass every so many seconds, the first one
 const SHADOW_HALF = 11, SHADOW_PX = 2048;              // [m] half the side of the sun's shadow map (station and windsock); its pixels
 
 // an image's address: a file beside the page, or its data URL in the single-file build (build_single.py)
@@ -41,7 +46,7 @@ function merged(parts) {
     for (const g of gs) { a.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
     out.setAttribute(name, new THREE.BufferAttribute(a, 3));
   }
-  return shared(out);
+  return out;
 }
 
 // the same corners used once, with an index: the graphics card then works each one out once, not per triangle (most of a tree's cost)
@@ -95,15 +100,39 @@ export function buildScenery({ scene, renderer, camera }) {
 
   // ---- the land: one image, mirrored outwards to the horizon; two noise scales near the eye hide its 1 m pixels ----
   const detail = { value: null };
+  // the clouds' shadows drift over it with the wind: one repeating image (white is shadow) that slides downwind
+  const cloudMap = { value: null }, cloudShift = { value: 0 };
+  load("cloud.png", (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; cloudMap.value = t; });
+  const CLOUD_GLSL = `uniform sampler2D uCloud; uniform float uShift;
+    vec3 underCloud(vec2 at) { return mix(vec3(1.0), vec3(0.60, 0.64, 0.72), texture2D(uCloud, (at - vec2(uShift, 0.0) + vec2(${LAND / 2 + CLOUD_AT[0]}.0, ${LAND / 2 + CLOUD_AT[1]}.0)) / ${CLOUD_TILE}.0).r); }`;
+  // the same shadows on what stands on the land, worked out per corner (cheap); own: the material's own changes, if any
+  const clouded = (m, key, own) => {
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uCloud: cloudMap, uShift: cloudShift });
+      s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vCloud; ${CLOUD_GLSL}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vCloud = underCloud((modelMatrix * instanceMatrix * vec4(position, 1.0)).xy);
+          #else
+            vCloud = underCloud((modelMatrix * vec4(position, 1.0)).xy);
+          #endif`);
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCloud;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vCloud;");
+      own?.(s);
+    };
+    m.customProgramCacheKey = () => key;                // three.js tells changed shaders apart by the function's text, the same for all of these
+    return m;
+  };
   const landMat = mat(0x5d7a3f, { roughness: 1 });
   landMat.onBeforeCompile = (s) => {
-    s.uniforms.uDetail = detail;
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uDetail;")
+    Object.assign(s.uniforms, { uDetail: detail, uCloud: cloudMap, uShift: cloudShift });
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uDetail; ${CLOUD_GLSL}`)
       .replace("#include <map_fragment>", `#include <map_fragment>
       #ifdef USE_MAP
         vec2 m = vMapUv * ${LAND}.0; float dist = length(vViewPosition);
         float n1 = texture2D(uDetail, m / 5.3).r * 2.0, n2 = texture2D(uDetail, m.yx / 37.0).r * 2.0, n3 = texture2D(uDetail, m / 0.9).r * 2.0;
         diffuseColor.rgb *= mix(1.0, n1, 0.6 * clamp(1.0 - dist / 300.0, 0.0, 1.0)) * mix(1.0, n2, 0.45) * mix(1.0, n3, 0.7 * clamp(1.0 - dist / 40.0, 0.0, 1.0));
+        diffuseColor.rgb *= underCloud(m - ${LAND / 2}.0);
       #endif`);
   };
   const landTex = (t) => { t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = aniso; };
@@ -120,8 +149,7 @@ export function buildScenery({ scene, renderer, camera }) {
 
   // ---- trees: a few shapes per kind and distance, drawn as instances ----
   // leaves: the noise image breaks the crown's colour up and nibbles its edge
-  const treeMat = mat(0xffffff, { vertexColors: true, roughness: 1, envMapIntensity: 0.8 });
-  treeMat.onBeforeCompile = (s) => {
+  const treeMat = clouded(mat(0xffffff, { vertexColors: true, roughness: 1, envMapIntensity: 0.8 }), "tree", (s) => {
     s.uniforms.uDetail = detail;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLeaf;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLeaf = (instanceMatrix * vec4(position, 1.0)).xyz;");
@@ -131,7 +159,7 @@ export function buildScenery({ scene, renderer, camera }) {
         float leaf = (texture2D(uDetail, lp / 80.0).r - 0.5) * 4.0 + (texture2D(uDetail, lp.yx / 260.0).r - 0.5) * 3.0;
         if (abs(dot(normalize(vNormal), normalize(vViewPosition))) < 0.36 + 0.5 * leaf) discard;
         diffuseColor.rgb *= clamp(1.0 + 0.6 * leaf, 0.35, 1.8);`);
-  };
+  });
   const BARK = [0.16, 0.13, 0.10];
   // per kind: leaf colour, trunk [radius, height], and the crown's lobes [x, y, z, radius, how much taller than wide]; unit height
   const KINDS = [
@@ -159,9 +187,9 @@ export function buildScenery({ scene, renderer, camera }) {
   function treeShape(kind, seed, level) {               // level 0 near, 1 middle, 2 far
     const K = KINDS[kind], r = randomFrom(seed), F = FAR[kind];
     const trunk = new THREE.CylinderGeometry(K.trunk[0] * 0.7, K.trunk[0], K.trunk[1], level ? 3 : 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, K.trunk[1] / 2);
-    if (level === 2) return merged([lobe([0, 0, ...F], K.leaf, 0, 9 * r())]);   // 20 triangles: 10 pixels tall from the station
+    if (level === 2) return shared(merged([lobe([0, 0, ...F], K.leaf, 0, 9 * r())]));   // 20 triangles: 10 pixels tall from the station
     const lobes = K.lobes(r).slice(0, level ? 5 : 99);
-    return merged([[trunk, BARK], ...lobes.map((l) => lobe(level ? [l[0], l[1], l[2], l[3] * 1.25, l[4]] : l, K.leaf, level ? 0 : 1, 9 * r()))]);
+    return shared(merged([[trunk, BARK], ...lobes.map((l) => lobe(level ? [l[0], l[1], l[2], l[3] * 1.25, l[4]] : l, K.leaf, level ? 0 : 1, 9 * r()))]));
   }
   const UP = new THREE.Vector3(0, 0, 1), Q = new THREE.Quaternion(), M4 = new THREE.Matrix4(), tint = new THREE.Color();
   const place = (im, i, x, y, z, turn, sx, sy, sz) => im.setMatrixAt(i, M4.compose(new THREE.Vector3(x, y, z), Q.setFromAxisAngle(UP, turn), new THREE.Vector3(sx, sy, sz)));
@@ -198,21 +226,19 @@ export function buildScenery({ scene, renderer, camera }) {
   const onGravel = (u, v) => (u > -8 && u < 9 && v > -10 && v < 8) || (u > -20 && u < -5 && v > -32 && v < -2) || (u > -39 && u < -15 && v > -31 && v < -13)
     || (Math.abs(u + 41) < 2.2 && v < -4) || (Math.abs(v + 6) < 2.2 && u > -42 && u < -6);   // the pad, the hangar's apron and the track, as in the land's image
   const patchy = (x, y) => Math.sin(x * 0.21 + 1.3) * Math.cos(y * 0.17) + 0.6 * Math.sin(x * 0.07 - y * 0.09 + 2);   // where the grass is thicker
+  // a tuft: n thin triangles of about height h, half as wide as w, over a patch, leaning a little
+  const tuft = (n, h, w, patch, lean) => merged(Array.from({ length: n }, (_, i) => {
+    const c = Math.cos(Math.PI * i / n), s = Math.sin(Math.PI * i / n), ox = (rnd() - 0.5) * patch, oy = (rnd() - 0.5) * patch, l = (rnd() - 0.5) * lean;
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([ox - c * w, oy - s * w, 0, ox + c * w, oy + s * w, 0, ox + c * l, oy + s * l, h * (0.6 + 0.5 * rnd())], 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));   // lit as the ground it stands on
+    g.setAttribute("color", new THREE.Float32BufferAttribute([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.25, 1.25, 1.25], 3));   // darker at the root
+    return [g, null];
+  }));
+  const bladeMat = clouded(mat(0xffffff, { vertexColors: true, roughness: 1, side: THREE.DoubleSide }), "blade",
+    (s) => { s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);"); });   // the same light on both sides
   const grass = new THREE.Group();
   {
-    const blades = [];
-    for (let i = 0; i < 8; i++) {
-      const h = 0.07 * (0.6 + 0.5 * rnd()), lean = (rnd() - 0.5) * 0.06, w = 0.007;
-      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-w, 0, 0, w, 0, 0, lean, 0, h], 3));
-      g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));   // lit as the ground it stands on
-      g.setAttribute("color", new THREE.Float32BufferAttribute([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1.25, 1.25, 1.25], 3));   // darker at the root
-      const p = g.attributes.position, c = Math.cos(Math.PI * i / 8), s = Math.sin(Math.PI * i / 8), ox = (rnd() - 0.5) * 0.2, oy = (rnd() - 0.5) * 0.2;
-      for (let k = 0; k < 3; k++) { const x = p.getX(k); p.setXY(k, ox + c * x, oy + s * x); }
-      blades.push([g, null]);
-    }
-    const bladeMat = mat(0xffffff, { vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    bladeMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);"); };   // the same light on both sides
-    const tufts = new THREE.InstancedMesh(merged(blades), bladeMat, GRASS_N);
+    const tufts = new THREE.InstancedMesh(tuft(8, 0.07, 0.007, 0.2, 0.06), bladeMat, GRASS_N);
     let k = 0;
     for (let i = 0; i < 4 * GRASS_N && k < GRASS_N; i++) {
       const r = GRASS_R * Math.pow(rnd(), 0.75), t = 2 * Math.PI * rnd(), x = GRASS_AT[0] + r * Math.cos(t), y = GRASS_AT[1] + r * Math.sin(t), edge = Math.min(1, (GRASS_R - r) / 14);
@@ -235,12 +261,256 @@ export function buildScenery({ scene, renderer, camera }) {
     add(grass);
   }
 
+  // ---- what stands on the land. Everything of one matt colour goes into one mesh (solid) ----
+  const moving = [];                                    // (dt, wind) => what moves, each keeps its own clock
+  const lin = (hex) => new THREE.Color(hex).toArray();
+  const solid = [];
+  const put = (g, c, x = 0, y = 0, z = 0, list = solid) => list.push([g.translate(x, y, z), typeof c === "number" ? lin(c) : c]);
+  const box = (l, w, h) => new THREE.BoxGeometry(l, w, h);
+  const post = (r1, r0, h, n) => new THREE.CylinderGeometry(r1, r0, h, n).rotateX(Math.PI / 2);        // upright, r1 at the top
+  // a flat outline [[across, up], ...] pulled along x over a length, centred
+  const pulled = (pts, length) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([u, v]) => new THREE.Vector2(u, v))), { depth: length, bevelEnabled: false })
+    .rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(-length / 2, 0, 0);
+  const moved = (parts, x, y, turn) => parts.forEach(([g, c]) => solid.push([g.rotateZ(turn).translate(x, y, 0), c]));
+  const solidMat = clouded(mat(0xffffff, { vertexColors: true, roughness: 0.9 }), "solid");
+
+  // farms, barns, silos: walls and a pitched roof
+  const WALL = [[0.20, 0.095, 0.065], [0.07, 0.07, 0.065], [0.075, 0.105, 0.08], [0.45, 0.43, 0.38]];
+  const ROOF = [[0.27, 0.095, 0.055], [0.085, 0.085, 0.095], [0.27, 0.28, 0.275], [0.50, 0.52, 0.53]];
+  function house(x, y, turn, l, w, eave, ridge, wall, roof) {
+    const parts = [];
+    put(box(l, w, eave), wall, 0, 0, eave / 2, parts);
+    put(pulled([[-w / 2 - 0.4, eave], [w / 2 + 0.4, eave], [0, ridge]], l + 0.6), roof, 0, 0, 0, parts);
+    moved(parts, x, y, turn);
+  }
+  for (const t of TILES) for (const [x0, y0, turn0, l, w, eave, ridge, roof, kind] of LAYOUT.buildings) {
+    const [x, y] = mirror(x0, y0, t), turn = (t[0] ? Math.PI - turn0 : turn0) * (t[1] ? -1 : 1), wall = kind === 0 ? WALL[0] : WALL[1 + Math.floor(3 * rnd())];
+    if (Math.hypot(x, y) > TREE_FAR) continue;
+    if (kind === 2) put(post(l / 2, l / 2, eave, 14), ROOF[3], x, y, eave / 2);
+    else house(x, y, turn, l, w, eave, ridge, wall, ROOF[roof]);
+  }
+
+  // a village on the horizon: a church with a spire, houses, trees
+  {
+    const X = 2350, Y = 620, brick = 0x7a4a38, slate = 0x3c4046;
+    put(box(8, 8, 30), brick, X, Y, 15); put(new THREE.ConeGeometry(5.8, 24, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), slate, X, Y, 42);
+    put(box(26, 11, 10), brick, X + 17, Y, 5); put(pulled([[-6, 10], [6, 10], [0, 17]], 27), slate, X + 17, Y);
+    const homes = [[X, Y], [X + 17, Y]];                 // none on top of another
+    for (let i = 0; i < 400 && homes.length < 70; i++) {
+      const a = 2 * Math.PI * rnd(), r = 30 + 230 * Math.sqrt(rnd()), hx = X + 1.6 * r * Math.cos(a), hy = Y + r * Math.sin(a), eave = 3 + 2.5 * rnd();
+      if (homes.some(([ox, oy]) => Math.hypot(hx - ox, hy - oy) < 20)) continue;
+      homes.push([hx, hy]);
+      house(hx, hy, Math.floor(2 * rnd()) * Math.PI / 2 + 0.3 * (rnd() - 0.5), 9 + 6 * rnd(), 7 + 2 * rnd(), eave, eave + 3 + 1.5 * rnd(), WALL[rnd() < 0.7 ? 0 : 3], ROOF[rnd() < 0.65 ? 0 : 1]);
+    }
+    const trees = new THREE.InstancedMesh(treeShape(0, 99, 1), treeMat, 130);
+    for (let i = 0; i < 130; i++) {
+      const a = 2 * Math.PI * rnd(), r = 20 + 280 * Math.sqrt(rnd()), h = 9 + 12 * rnd(), b = 0.85 + 0.3 * rnd();
+      place(trees, i, X + 1.7 * r * Math.cos(a), Y + r * Math.sin(a), 0, 2 * Math.PI * rnd(), h, h, h); trees.setColorAt(i, tint.setRGB(b, b, b));
+    }
+    add(trees);
+  }
+
+  // greenhouses: long glass ridges, light bars on top
+  {
+    const glass = [];
+    for (const [x, y, n, length, turn] of [[1480, -420, 14, 120, 0.12], [1650, -330, 9, 90, 0.12], [-1750, 250, 12, 110, 1.5]]) for (let i = 0; i < n; i++) {
+      const c = Math.cos(turn), s = Math.sin(turn), gx = x + 8 * i * c, gy = y + 8 * i * s;
+      glass.push([pulled([[-4, 0], [4, 0], [4, 4.2], [0, 5.6], [-4, 4.2]], length).rotateZ(turn + Math.PI / 2).translate(gx, gy, 0), lin(0xb9cfd4)]);
+      moved([[box(length, 0.25, 0.25).translate(0, 0, 5.65), lin(0xe8ecec)]], gx, gy, turn + Math.PI / 2);
+    }
+    add(new THREE.Mesh(merged(glass), clouded(mat(0xffffff, { vertexColors: true, roughness: 0.25, metalness: 0.3 }), "solid")));
+  }
+
+  // the bridge over the river: a white bowstring arch with ramps
+  {
+    const X = LAYOUT.bridge.x, Y = LAYOUT.bridge.y, SPAN = 80, H = 7, RAMP = 70, W = 9, deck = 0xb8b4aa, white = 0xe8e8e4;
+    const arch = (t) => 16 * 4 * t * (1 - t), along = (t) => X - SPAN / 2 + 3 + t * (SPAN - 6);
+    put(box(SPAN, W, 1.2), deck, X, Y, H); put(box(SPAN, W - 1.2, 0.05), 0x4a4b4d, X, Y, H + 0.62);
+    for (const s of [-1, 1]) {
+      put(box(Math.hypot(RAMP, H), W, 1.2).rotateY(s * Math.atan2(H, RAMP)), deck, X + s * (SPAN + RAMP) / 2, Y, H / 2);
+      put(box(Math.hypot(RAMP, H), W - 1.2, 0.05).translate(0, 0, 0.62).rotateY(s * Math.atan2(H, RAMP)), 0x4a4b4d, X + s * (SPAN + RAMP) / 2, Y, H / 2);
+      const bank = new THREE.Shape([[0, 0], [s * RAMP, 0], [0, H - 0.6]].map(([u, v]) => new THREE.Vector2(u, v)));
+      put(new THREE.ExtrudeGeometry(bank, { depth: W + 6, bevelEnabled: false }).rotateX(Math.PI / 2), 0x6f8c48, X + s * SPAN / 2, Y + (W + 6) / 2);
+      put(box(3, W + 1, H - 0.6), deck, X + s * (SPAN / 2 - 2), Y, (H - 0.6) / 2);
+      const side = Y + s * (W / 2 + 0.3), pts = Array.from({ length: 21 }, (_, i) => new THREE.Vector3(along(i / 20), side, H + 0.6 + arch(i / 20)));
+      put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.55, 6), white);
+      for (let k = 1; k < 12; k++) put(post(0.06, 0.06, arch(k / 12), 4), white, along(k / 12), side, H + 0.6 + arch(k / 12) / 2);
+      put(box(SPAN, 0.12, 1.1), white, X, Y + s * (W / 2 - 0.1), H + 1.2);
+    }
+    for (let k = 1; k < 6; k++) put(box(0.4, W + 0.6, 0.4), white, along(k / 6), Y, H + 0.6 + arch(k / 6));
+  }
+
+  // wind turbines on the horizon, facing the wind
+  const turned = (dt, wind) => dt * Math.min(1, wind / ROTOR_FULL);
+  {
+    const white = lin(0xdfe2e4), blades = [];
+    for (let b = 0; b < 3; b++) blades.push([new THREE.CylinderGeometry(0.35, 1.5, 62, 6).scale(0.35, 1, 1).rotateX(Math.PI / 2).translate(0, 0, 31).rotateX(b * 2 * Math.PI / 3), white]);
+    const rotor = merged(blades);
+    for (const [x, y, start] of [[2250, -1050, 0.3], [2480, -760, 1.4], [2710, -480, 2.2], [2950, -190, 0.9], [3180, 110, 1.9]]) {
+      put(post(1.5, 2.4, 105, 10), white, x, y, 52.5); put(box(9, 3.4, 3.6), white, x + 1, y, 106);
+      const hub = new THREE.Mesh(rotor, solidMat); hub.position.set(x - 4, y, 106); hub.rotation.x = start; add(hub);
+      moving.push((dt, wind) => { hub.rotation.x += 1.15 * turned(dt, wind); });          // 11 turns a minute
+    }
+  }
+
+  // polder windmills: brick base, thatched body, white band, cap; four lattice sails, two with their cloth set
+  const sailMat = clouded(mat(0xffffff, { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), "solid");
+  function windmill(x, y, face, start) {
+    const thatch = 0x4a3f33, wood = lin(0x2c2a28), parts = [], sails = [];
+    put(post(4.6, 4.9, 3, 8), 0x7c5240, 0, 0, 1.5, parts); put(post(2.7, 4.6, 9.5, 8), thatch, 0, 0, 7.75, parts);
+    put(new THREE.SphereGeometry(3.1, 10, 6, 0, 2 * Math.PI, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1.25, 1, 0.9), thatch, 0, 0, 12.4, parts);
+    put(post(3.15, 3.15, 0.35, 10), 0xe6e4dc, 0, 0, 12.45, parts); put(box(0.2, 1.3, 2.1), 0x2f5d3a, 4.75, 0, 1.2, parts);
+    put(box(9, 0.25, 0.25).rotateY(-0.75), wood, -5.5, 0, 9, parts);
+    moved(parts, x, y, face);
+    for (let b = 0; b < 4; b++) {
+      const arm = [];
+      put(box(0.28, 0.28, 12.5), wood, 0, 0, 6.25, arm); put(box(0.07, 0.07, 10), wood, 0, 2.1, 7.2, arm);
+      for (let k = 0; k < 9; k++) put(box(0.07, 2.1, 0.07), wood, 0, 1.05, 2.3 + 1.2 * k, arm);
+      if (b % 2 === 0) put(new THREE.PlaneGeometry(9.6, 1.9).rotateY(Math.PI / 2), 0xd8d2c2, -0.05, 1.1, 7.2, arm);
+      for (const [g, c] of arm) sails.push([g.rotateX(b * Math.PI / 2), c]);
+    }
+    const head = new THREE.Group(), hub = new THREE.Mesh(merged(sails), sailMat);
+    head.position.set(x + 4 * Math.cos(face), y + 4 * Math.sin(face), 13); head.rotation.set(0, -0.2, face, "ZYX"); hub.rotation.x = start; head.add(hub); add(head);
+    moving.push((dt, wind) => { hub.rotation.x += 0.8 * turned(dt, wind); });
+  }
+  windmill(LAYOUT.river.find((p) => p[1] > 255)[0] + 75, 255, 0.9 * Math.PI, 0.5);      // both face the wind, about
+  windmill(-1300, 900, 1.06 * Math.PI, 1.1);
+
+  // cows: herds in the meadows round the field
+  {
+    const parts = [], cow = [1, 1, 1], HERDS = [[820, 170, 22], [-180, -250, 14], [620, -200, 26], [900, 250, 30], [-300, 330, 18], [560, 330, 16], [-900, 100, 25], [1100, -500, 20]];
+    put(box(2.1, 0.72, 0.85), cow, 0, 0, 1.08, parts); put(box(0.55, 0.3, 0.4).rotateY(0.5), cow, 1.35, 0, 1.05, parts); put(box(0.5, 0.26, 0.45), cow, 1.02, 0, 1.2, parts);
+    for (const x of [-0.85, 0.75]) for (const y of [-0.24, 0.24]) put(box(0.16, 0.16, 0.7), cow, x, y, 0.35, parts);
+    const cows = new THREE.InstancedMesh(merged(parts), solidMat, HERDS.reduce((n, h) => n + h[2], 0));
+    let k = 0;
+    for (const [hx, hy, n] of HERDS) for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * rnd(), r = 45 * Math.sqrt(rnd()), c = rnd(), s = 0.9 + 0.2 * rnd();
+      place(cows, k, hx + 1.6 * r * Math.cos(a), hy + r * Math.sin(a), 0, 2 * Math.PI * rnd(), s, s, s);
+      cows.setColorAt(k++, c < 0.5 ? tint.setRGB(0.06, 0.06, 0.06) : c < 0.8 ? tint.setRGB(0.55, 0.53, 0.49) : tint.setRGB(0.15, 0.06, 0.03));
+    }
+    cows.frustumCulled = false; add(cows);
+  }
+
+  // reeds along the ditches round the field, and the gate where the track leaves it
+  const fromField = (u, v) => [ct * v - st * u, st * v + ct * u];
+  {
+    const [u0, u1] = LAYOUT.zone.u, [v0, v1] = LAYOUT.zone.v, spots = [];
+    for (const [ua, va, ub, vb] of [[u0, v0, u0, v1], [u1, v0, u1, v1], [u0, v0, u1, v0], [u0, v1, u1, v1]]) {
+      const len = Math.hypot(ub - ua, vb - va);
+      for (let d = 0; d < len; d += 0.6 + 0.8 * rnd()) {
+        const u = ua + (ub - ua) * d / len, v = va + (vb - va) * d / len;
+        if (Math.sin(0.11 * d) + Math.sin(0.037 * d + ua) < -0.9 || (Math.abs(u + 41) < 3 && Math.abs(v + 140) < 3)) continue;   // gaps, and the gate
+        spots.push(fromField(u + 1.4 * (rnd() - 0.5), v + 1.4 * (rnd() - 0.5)));
+      }
+    }
+    const reeds = new THREE.InstancedMesh(tuft(10, 1.3, 0.03, 0.7, 0.5), bladeMat, spots.length);
+    spots.forEach(([x, y], i) => {
+      const s = 0.5 + 0.8 * rnd(), b = 0.8 + 0.4 * rnd();
+      place(reeds, i, x, y, -0.1, 2 * Math.PI * rnd(), s, s, s); reeds.setColorAt(i, rnd() < 0.5 ? tint.setRGB(0.45 * b, 0.42 * b, 0.22 * b) : tint.setRGB(0.24 * b, 0.33 * b, 0.12 * b));
+    });
+    reeds.frustumCulled = false; add(reeds);
+    const gate = [];
+    for (const z of [0.35, 0.6, 0.85, 1.1]) put(box(4, 0.04, 0.05), 0x9aa0a2, 0, 0, z, gate);
+    for (const x of [-2.1, 2.1]) put(box(0.16, 0.16, 1.4), 0x6b5a48, x, 0, 0.7, gate);
+    moved(gate, ...fromField(-41, -140), LAYOUT.field.theta + Math.PI / 2);
+  }
+
+  // ---- the workshop beside the station, with the AWESim sign, and the TU Delft flag ----
+  // a picture drawn in code; draw(ctx, w, h)
+  const drawn = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
+  // the page's own logo (a <template> in index.html) on white, filling at most fw by fh of it
+  function logoSign(id, color, w, h, fw, fh) {
+    const svg = document.getElementById(id).content.querySelector("svg").cloneNode(true), [, , vw, vh] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
+    for (const [k, v] of Object.entries({ xmlns: "http://www.w3.org/2000/svg", width: 2 * vw, height: 2 * vh, color })) svg.setAttribute(k, v);
+    const t = drawn(w, h, (c) => { c.fillStyle = "#ffffff"; c.fillRect(0, 0, w, h); }), img = new Image();
+    waiting.push(new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error(`logo ${id}`)); }).then(() => {
+      const k = Math.min(w * fw / vw, h * fh / vh); t.image.getContext("2d").drawImage(img, (w - vw * k) / 2, (h - vh * k) / 2, vw * k, vh * k); t.needsUpdate = true;
+    }));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.outerHTML)}`;
+    return t;
+  }
+  {
+    const { x: hx, y: hy, ang, l: L, w: W, eave: E, ridge: R } = LAYOUT.hangar, hangar = new THREE.Group();   // its x: the long side, the door at +x, towards the station
+    hangar.position.set(hx, hy, 0); hangar.rotation.z = ang;
+    const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); hangar.add(o); return o; };
+    // profiled sheet: one rib every 0.15 m, standing up
+    const sheet = (base, line, o) => { const t = drawn(256, 8, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 16) { c.fillStyle = line; c.fillRect(i, 0, 2, h); c.fillStyle = "rgba(255,255,255,0.05)"; c.fillRect(i + 6, 0, 4, h); } }); t.wrapS = t.wrapT = THREE.RepeatWrapping; return mat(0xffffff, { map: t, ...o }); };
+    const ribs = (g) => { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.abs(n.getX(i)) > 0.5 ? p.getY(i) : p.getX(i)) / 2.4, 0.5); return g; };
+    const wall = sheet("#3d4347", "#2f3438", { roughness: 0.7, metalness: 0.2 }), roof = sheet("#9aa0a2", "#858b8e", { roughness: 0.6, metalness: 0.3 });
+    mesh(ribs(pulled([[-W / 2, 0], [W / 2, 0], [W / 2, E], [0, R], [-W / 2, E]], L)), wall);
+    const slope = Math.atan2(R - E, W / 2), sl = Math.hypot(R - E, W / 2) + 0.5, parts = [];
+    for (const s of [-1, 1]) {
+      mesh(ribs(box(L + 1, sl, 0.12)), roof, 0, s * (W / 4 + 0.12), (E + R) / 2 + 0.1).rotation.x = -s * slope;
+      for (const x of [-4.5, 0, 4.5]) put(box(1.2, 0.6 * sl, 0.14).rotateX(-s * slope), 0xd4e0e2, x, s * (W / 4 + 0.12), (E + R) / 2 + 0.12, parts);   // skylights
+      for (const x of [-L / 2 + 0.2, L / 2 - 0.2]) put(box(0.12, 0.12, E), 0x8f9698, x, s * (W / 2 + 0.08), E / 2, parts);                                  // downpipes
+    }
+    put(box(1, 0.06, 2.1), 0xc9cdce, 6.5, W / 2 + 0.03, 1.05, parts);                    // a side door and two windows
+    for (const x of [-7.5, 4]) put(box(2.2, 0.06, 1), 0x2c3a44, x, W / 2 + 0.03, 3.6, parts);
+    mesh(merged(parts), mat(0xffffff, { vertexColors: true, roughness: 0.6 }));
+    const doorMap = drawn(512, 420, (c, w, h) => {
+      c.fillStyle = "#c9cdce"; c.fillRect(0, 0, w, h); c.strokeStyle = "#a9aeb0"; c.lineWidth = 3;
+      for (let i = 1; i < 8; i++) { c.beginPath(); c.moveTo(0, i * h / 8); c.lineTo(w, i * h / 8); c.stroke(); }
+      c.fillStyle = "#2c3a44"; for (let i = 0; i < 6; i++) c.fillRect(22 + i * 82, h / 4 + 10, 58, h / 8 - 20);
+    });
+    mesh(new THREE.PlaneGeometry(5.6, 4.4), mat(0xffffff, { map: doorMap, roughness: 0.6 }), L / 2 + 0.03, 0, 2.2).rotation.set(0, Math.PI / 2, Math.PI / 2);
+    const sign = mat(0xffffff, { map: logoSign("logo-src", "#1a1d21", 1024, 300, 0.8, 0.72), roughness: 0.5 });
+    mesh(new THREE.PlaneGeometry(4.1, 1.2), sign, L / 2 + 0.04, 0, 5.25).rotation.set(0, Math.PI / 2, Math.PI / 2);     // over the door
+    mesh(new THREE.PlaneGeometry(7.5, 2.2), sign, -1.5, W / 2 + 0.04, 3.3).rotation.set(Math.PI / 2, Math.PI, 0);       // on the long wall
+    add(hangar);
+
+    // the flag: a strip of small panels; a wave runs along it, larger towards the free end. It shows mirrored on the back, as a printed flag does
+    const pole = new THREE.Group(), cloth = new THREE.PlaneGeometry(1.8, 1.2, 24, 8).rotateX(Math.PI / 2).translate(0.95, 0, 6.35), rest = cloth.attributes.position.array.slice();
+    pole.position.set(hx + 11.5 * Math.cos(ang) - 8 * ct, hy + 11.5 * Math.sin(ang) - 8 * st, 0);
+    pole.add(new THREE.Mesh(post(0.05, 0.06, 7, 8).translate(0, 0, 3.5), mat(0xe6e6e6)));
+    const flagMap = logoSign("tud-src", "#00a6d6", 600, 400, 0.86, 0.8);
+    pole.add(new THREE.Mesh(cloth, mat(0xffffff, { map: flagMap, side: THREE.DoubleSide, roughness: 0.9 }))); add(pole);
+    let t = 0;
+    const wave = (dt, wind) => {
+      t += dt * Math.min(1.3, 0.3 + wind / 12);
+      const p = cloth.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = rest[3 * i] - 0.05, z = rest[3 * i + 2], a = 0.11 * Math.min(1, x / 0.5) + 0.05 * x;
+        p.setY(i, a * Math.sin(5.2 * x - 11 * t + 1.3 * (z - 6.35)) + 0.4 * a * Math.sin(9.1 * x - 17 * t + 2)); p.setZ(i, z - 0.05 * x * x + 0.025 * x * Math.sin(3 * x - 7 * t));
+      }
+      p.needsUpdate = true; cloth.computeVertexNormals();
+    };
+    wave(0, 8); moving.push(wave);
+  }
+  add(new THREE.Mesh(merged(solid), solidMat));
+
+  // ---- a flock of birds now and then, low across the field, well under the kite ----
+  const birds = { flying: false, position: new THREE.Vector3(), radius: 14 };
+  {
+    // two wings, their tips 1 up; the beat scales that height
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([0.22, 0, 0, -0.2, 0, 0, -0.12, 0.62, 1, 0.22, 0, 0, -0.12, -0.62, 1, -0.2, 0, 0], 3)); g.computeVertexNormals();
+    const flock = new THREE.InstancedMesh(g, mat(0x4a4d50, { side: THREE.DoubleSide, roughness: 1 }), BIRDS); flock.frustumCulled = false; flock.visible = false; add(flock);
+    const each = Array.from({ length: BIRDS }, () => ({ x: -9 + 18 * rnd(), y: -8 + 16 * rnd(), z: -3 + 6 * rnd(), beat: 6.28 * rnd(), rate: 17 + 5 * rnd() }));
+    let clock = BIRDS_EVERY - BIRDS_FIRST, t = 0, pass = 0, from = [0, 0], turn = 0;
+    moving.push((dt) => {
+      clock += dt; t += dt;
+      if (clock >= BIRDS_EVERY) { clock = 0; pass++; const left = pass % 2 ? 1 : -1; from = [130 + 60 * rnd(), 420 * left]; turn = -left * Math.PI / 2 + 0.5 * (rnd() - 0.5); }
+      const d = 13 * clock;                              // [m] at 13 m/s
+      birds.flying = flock.visible = pass > 0 && d < 850;
+      if (!birds.flying) return;
+      birds.position.set(from[0] + d * Math.cos(turn), from[1] + d * Math.sin(turn), 26 + 5 * Math.sin(0.02 * d));
+      each.forEach((b, i) => {
+        const x = b.x + Math.sin(0.4 * t + b.beat), y = b.y + Math.sin(0.33 * t + 2 * b.beat);
+        place(flock, i, birds.position.x + x * Math.cos(turn) - y * Math.sin(turn), birds.position.y + x * Math.sin(turn) + y * Math.cos(turn), birds.position.z + b.z, turn, 1, 1, 0.1 + 0.32 * Math.sin(b.rate * t + b.beat));
+      });
+      flock.instanceMatrix.needsUpdate = true;
+    });
+  }
+  moving.push((dt, wind) => { cloudShift.value = (cloudShift.value + wind * dt) % CLOUD_TILE; });
+
   const grassAt = new THREE.Vector3(...GRASS_AT, 0);
   let frame = 0;
   return {
+    birds,
     ready: Promise.all(waiting),
     sunDir,
-    beforeRender() {
+    beforeRender(dt, wind) {
+      if (dt > 0) for (const m of moving) m(dt, wind);
       renderer.shadowMap.needsUpdate = frame++ % 2 === 0;   // every other frame is enough for the drum and the windsock
       grass.visible = camera.position.distanceTo(grassAt) < 80;   // from afar it would be a patch of specks
     },
