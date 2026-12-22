@@ -576,7 +576,7 @@ window.addEventListener("keydown", (e) => {
     case "g": ghostOn = !ghostOn; keyNote("G", ghostOn ? "Ghost on" : "Ghost off"); break;
     case "i": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1;   // on -> off (with view 2: 1 -> 2 -> off)
       if (insetView < 0) insetBig = false; break;
-    case "u": if (kcuCam && rowsOn()) { setKcu(!kcuOn); keyNote("U", kcuOn ? "KCU camera" : "Kite position"); } break;
+    case "u": toggleKcu(); break;
     case "l": setLayer(infoLayer % 3 + 1); keyNote("L", `Info: ${LAYER_TEXT[infoLayer]}`); break;
     case "1": case "2": case "3": setLayer(+e.key); keyNote(e.key, `Info: ${LAYER_TEXT[infoLayer]}`); break;   // straight to a layer
     case "h": setHelpOpen(!helpOpen); break;
@@ -783,6 +783,7 @@ function setUI(v) {
 function setLayer(n) {
   const had = rowsOn();
   infoLayer = n;
+  if (had !== rowsOn()) layerAt = performance.now();   // (the bottom bar's fields slide)
   if (replay && had !== rowsOn()) { insetView = rowsOn() ? 0 : -1; insetK = 0; insetBig = false; }   // the drum view comes and goes with the numbers
   if (replay) refill();
   layoutView();                                        // layer 2 opens the sidebar
@@ -2038,10 +2039,10 @@ function startReplay(r, from) {                        // r: a recording; from: 
   sceneFade();
   const play = openRecording(r), pick = (o, ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
   replay = { rec: play, from, t: play.t0, speed: 1, playing: true, moved: performance.now(), jumped: false, rover: !!rover && play.flag(0, "launching") && play.t0 < 1,
-    kept: { sim: pick(sim, SIM_KEPT), wind: sim.cmd.windRef, rate: sim.cmd.rateScale, pump: { ...sim.cmd.pump }, run: { ...run }, mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, kcuOn, paused, inMenu, tab: sideTab,
+    kept: { sim: pick(sim, SIM_KEPT), wind: sim.cmd.windRef, rate: sim.cmd.rateScale, pump: { ...sim.cmd.pump }, run: { ...run }, mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, kcuOn, kcuMini, paused, inMenu, tab: sideTab,
             rover: rover && [rover.group.visible, rover.tracks.visible], side: { ...rec }, dome: [domePts, domePtsT] } };
   Object.assign(run, { over: false, strikes: 0, strikeLog: [], lastCycleEnd: null, breakWhat: play.breakWhat || "", breakDetail: "" });
-  mode = play.pilot; runLength = play.run; paused = inMenu = freeLook = false; camMode = 0; infoLayer = 3; insetView = -1; insetK = 0; insetBig = false; setKcu(false); setHelpOpen(false);
+  mode = play.pilot; runLength = play.run; paused = inMenu = freeLook = false; camMode = 0; infoLayer = 3; insetView = -1; insetK = 0; insetBig = false; setKcu(false); kcuMini = false; setHelpOpen(false);
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // no message of the flight before
   if (rover) { if (replay.rover) { placeRover(); rover.release(1); } else rover.group.visible = rover.tracks.visible = false; }
   hideResults(); setShown(menu, false); document.body.classList.remove("in-menu"); windWindow.group.visible = true;
@@ -2059,7 +2060,7 @@ function closeReplay() {
   if (rover) [rover.group.visible, rover.tracks.visible] = k.rover;
   replay = null;
   document.body.classList.remove("replay", "num", "drum", "idle");
-  Object.assign(rec, k.side); [domePts, domePtsT] = k.dome; setKcu(k.kcuOn); setTab(k.tab); setHelpOpen(false);
+  Object.assign(rec, k.side); [domePts, domePtsT] = k.dome; setKcu(k.kcuOn); kcuMini = k.kcuMini; setTab(k.tab); setHelpOpen(false);
   helpKeys.innerHTML = HELP[mode]; firstFrame = true; glide.T = 0;
   if (from === "log") { showMenu("log"); selectFlight(Math.max(logged.findIndex((f) => f.at === play.at), 0)); return; }
   layoutView(); setShown(results, true);
@@ -2113,7 +2114,7 @@ function replayKey(e) {
     case "tab": if (sideOn()) setTab(SIDE_TABS[(SIDE_TABS.indexOf(sideTab) + (e.shiftKey ? SIDE_TABS.length - 1 : 1)) % SIDE_TABS.length]); break;
     case "g": ghostOn = !ghostOn; keyNote("G", ghostOn ? "Ghost on" : "Ghost off"); break;
     case "i": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1; if (insetView < 0) insetBig = false; break;
-    case "u": if (kcuCam && rowsOn()) { setKcu(!kcuOn); keyNote("U", kcuOn ? "KCU camera" : "Kite position"); } break;
+    case "u": toggleKcu(); break;
     case "h": setHelpOpen(!helpOpen); break;
     case "escape": replayDo("close"); break;
   }
@@ -2161,7 +2162,7 @@ if (insetViewBtns.length) insetTab.append(...insetViewBtns);
 else insetTab.insertAdjacentHTML("beforeend", keycap("I"));
 const insetBar = document.createElement("div");
 insetBar.className = "inset-bts";
-const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; if (insetBig && kcuBig) setKcu(true); });
+const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; if (insetBig && kcuBig) kcuSmaller(); });
 insetBar.append(insetBigBtn);                            // (no ✕: the Ground station bar hides it)
 insetFrame.append(...(insetViewBtns.length ? [insetTab] : []), insetBar);   // one view: no tab ("Ground station [I]" is with Info / Help)
 // the Ground station bar (06 step 103): always at the top right, the inset's width; a click (or I) opens the
@@ -2343,6 +2344,7 @@ function frame(now) {
   if (windWindow.group.visible) windWindow.update(p, camera, canvas3d.clientWidth, canvas3d.clientHeight);
   scenery.beforeRender(windDt, sim.cmd.windRef);
   renderer.render(scene, camera); sceneDrawn = true;
+  placeStrip();
   renderKcu();
   renderInset();
   if (inMenu && (menuPage === "setup" || readyOpen())) drawKiteCards(elapsed);   // the kite cards (and the Ready card's)   // the kite cards, on their own renderer
@@ -2665,6 +2667,33 @@ roStrikes.f.innerHTML = "<i></i>".repeat(STRIKES_MAX);
 const pipEls = [...roStrikes.f.querySelectorAll("i")];
 stripEl.insertBefore(roStrikes.el, roTime.el);
 stripEl.append(hudLogo);                               // last, after every field (Strikes is made here, after the others)
+// The fields only Minimal has: show() says whether one is wanted, placeStrip() puts it there. With the layer they slide in
+// from the right one after another, and leave the other way round; at any other time they are just there or not.
+const MOVERS = [roReel, roTension, roDepower, roLength, roStrikes], stripGap = stripEl.querySelector(".gap");
+for (const m of MOVERS) { m.want = m.on = true; m.show = (on) => { m.want = on; }; }
+const STRIP_STEP = 80, STRIP_SLIDE = 350, STRIP_FROM = 200;   // [ms] from one field to the next, a field's slide; [px] how far it comes, if there is room
+let layerAt = -Infinity, slides = [], sliding = [];    // when the layer last changed [ms]; the animations running, and their fields
+function endSlides() { for (const a of slides) { a.onfinish = null; a.cancel(); } slides = []; sliding = []; for (const m of MOVERS) m.el.style.display = m.on ? "" : "none"; }
+function placeStrip() {
+  const changed = MOVERS.filter((m) => m.want !== m.on);
+  if (!changed.length) return;
+  for (const m of changed) m.on = m.want;
+  if (performance.now() - layerAt > 250 || motionOff || inMenu || replay) { endSlides(); return; }
+  if (changed.length === sliding.length && changed.every((m) => sliding.includes(m))) { for (const a of slides) a.reverse(); return; }   // the layer changed back: turn round where they are
+  const on = changed[0].on;
+  endSlides(); sliding = changed;
+  for (const m of changed) m.el.style.display = "";    // (while they leave too)
+  const all = (changed.length - 1) * STRIP_STEP, far = Math.min(STRIP_FROM, stripGap.offsetWidth), lastLeft = changed.filter((m) => m !== roStrikes).pop();
+  const slide = (el, i, frames) => slides.push(el.animate(frames, { duration: STRIP_SLIDE, delay: i * STRIP_STEP, endDelay: all - i * STRIP_STEP, fill: "both", easing: "cubic-bezier(.2,.7,.2,1)" }));
+  const across = [{ transform: `translateX(${far}px)`, opacity: 0 }, { opacity: 1, offset: 0.5 }, { transform: "none", opacity: 1 }];
+  changed.forEach((m, i) => {
+    const w = m.el.offsetWidth;                        // Strikes, at the right: out from behind Time's left edge
+    slide(m.el, i, m === roStrikes ? [{ transform: `translateX(${w}px)`, clipPath: `inset(0 ${w}px 0 0)` }, { transform: "none", clipPath: "inset(0)" }] : across);
+    if (m === lastLeft) slide(stripGap, i, across);    // the line after the last field comes with it
+  });
+  slides[0].onfinish = endSlides;                      // (they all last equally long, with their waits)
+  if (!on) for (const a of slides) { a.currentTime = all + STRIP_SLIDE; a.reverse(); }
+}
 let pipsShown = -1;
 function updateStrikes() {
   roStrikes.show(runLength > 0 && (mode === "hard" || run.strikes > 0) && !rowsOn());   // with the rows: on the Tether force row
@@ -2773,7 +2802,7 @@ const l2Kite = document.getElementById("l2kite"), l2Gs = document.getElementById
 // the kite's name above the position dome (06 step 103): the column's head, shown at every layer (the rows ladder in
 // from under it); in the column so it scales with it when the sidebar opens
 const kiteHead = document.createElement("div");
-kiteHead.className = "l2h"; kiteHead.innerHTML = `<b>${KITE_CARD[KITE][0]}</b><span class="lab">${READY_DESC[KITE] || ""}</span>`;
+kiteHead.className = "l2h"; kiteHead.innerHTML = `<b>${KITE_CARD[KITE][0]}</b><span class="lab">${READY_DESC[KITE] || ""}</span>${PLANE ? "" : `<span class="gsk"><span class="chev"></span>${keycap("U")}</span>`}`;   // (chevron and key: Minimal only, there it opens the KCU's picture)
 l2Kite.appendChild(kiteHead);
 // [px] 232 column - row padding (9 + 4) and lines - 72 number box - gap 6 - box lines and padding (4 + 4) = 129, less 1 px:
 // at UI 0.9 the 1 px lines round up to a whole screen pixel, and a 129 px bar pushed its row's number box 0.4 px right (06 step 70)
@@ -2836,11 +2865,11 @@ const domeRow = l2Row(l2Kite, "pos", (() => {
 const KCU_FRAME = 3;                                   // [CSS px] the white frame round the picture (.l2r.pos.kcu)
 const KCU_ASPECT = 226 / 90;
 const kcuCam = PLANE ? null : buildKcuCam(kiteModel, KCU_ASPECT);
-let kcuOn = false;
+let kcuOn = false, kcuMini = true;                     // the KCU's picture in the position window; and in Minimal, under the kite's head as the drum view under its bar
 // big: enlarged in the middle of the view, as the drum view (one of the two at a time); the window shows the half dome meanwhile
 function setKcu(on, big = false) {
   kcuOn = on && !!kcuCam; kcuBig = kcuOn && big;
-  if (kcuBig) insetBig = false;
+  if (kcuBig) { insetBig = false; kcuBigRows = true; }
   domeRow.el.classList.toggle("kcu", kcuOn && !kcuBig);
   posTabs.forEach((b, i) => b.classList.toggle("on", kcuOn === (i === 1)));
 }
@@ -2852,16 +2881,38 @@ const posTabs = PLANE ? [] : [["Position", "p"], ["KCU", "k"]].map(([text, cls],
   domeRow.el.append(b); return b;
 });
 const kcuFrame = document.createElement("div"), kcuBar = document.createElement("div");   // the enlarged picture's frame, as the drum view's
-kcuFrame.className = "inset-frame"; kcuBar.className = "inset-bts"; kcuFrame.style.display = "none";
-kcuBar.append(insetButton("⤡", "smaller", () => setKcu(true)));     // (no ✕: the Position tab hides it)
+kcuFrame.className = "inset-frame kcuf"; kcuBar.className = "inset-bts"; kcuFrame.style.display = "none";
+const kcuBigBtn = insetButton("⤡", "smaller", () => { if (kcuBig) kcuSmaller(); else { kcuBig = true; kcuBigRows = false; insetBig = false; } });
+kcuBar.append(kcuBigBtn);                              // (no ✕: the Position tab, and in Minimal the kite's head, hides it)
 kcuFrame.append(kcuBar); document.body.insertBefore(kcuFrame, insetFrame);
 if (kcuCam) { const b = insetButton("⤢", "enlarge", () => setKcu(true, true)); b.classList.add("kcu-big"); domeRow.el.append(b); }
 setKcu(false);
+const kcuSmaller = () => setKcu(kcuOn);
+function toggleKcu() {                                 // U, and in Minimal a click on the kite's head
+  if (!kcuCam) return;
+  if (rowsOn()) { setKcu(!kcuOn); keyNote("U", kcuOn ? "KCU camera" : "Kite position"); return; }
+  kcuMini = !kcuMini; if (!kcuMini && kcuBig) kcuSmaller();
+  keyNote("U", kcuMini ? "KCU camera" : "KCU camera off");
+}
+kiteHead.addEventListener("mousedown", (e) => e.preventDefault());
+kiteHead.addEventListener("click", () => { if (!rowsOn()) toggleKcu(); });
+let kcuBigRows = true, kcuK = 0, kcuT = 0, rowsT = 0;  // enlarged with the rows on?; the slide in Minimal, as insetK; its clock, when the rows were last on [ms]
 function renderKcu() {                                 // drawn in the canvas, where the window's frame is now
-  const seen = kcuOn && rowsOn() && !inMenu && !flying();
-  kcuFrame.style.display = seen && kcuBig ? "" : "none";
+  if (!kcuCam) return;
+  const rows = rowsOn(), now = performance.now(), dt = Math.min(now - kcuT, 50); kcuT = now;
+  if (rows) { rowsT = now; kcuK = 0; }
+  if (kcuBig && kcuBigRows !== rows) kcuSmaller();     // the layer changed: small again
+  kiteHead.classList.toggle("pick", !rows); kiteHead.classList.toggle("on", kcuMini);
+  if (!rows) {
+    if (flying()) kcuK = 0;
+    else kcuK = motionOff || kcuBig ? +kcuMini : Math.min(1, Math.max(0, kcuK + (kcuMini && now - rowsT > rowsOutMs ? 1 : -1) * dt / INSET_SLIDE));   // (once the rows have gone)
+  }
+  const seen = (rows ? kcuOn : kcuK > 0) && !inMenu && !flying();
+  kcuFrame.style.display = seen && (kcuBig || !rows) ? "" : "none";
   if (!seen) return;
+  if (!rows && !kcuBig) { kcuUnderHead(); return; }
   if (kcuBig) {
+    kcuFrame.style.clipPath = ""; kcuBigBtn.textContent = "⤡"; kcuBigBtn.title = "smaller";
     const r = bigRect(KCU_ASPECT);
     Object.assign(kcuFrame.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.w}px`, height: `${r.h}px`,
                                     boxShadow: "0 0 0 1px var(--b-field-line), 0 4px 30px rgba(0,0,0,0.5)" });
@@ -2873,9 +2924,19 @@ function renderKcu() {                                 // drawn in the canvas, w
   const x = Math.round((r.left + f - c.left) * k), y = H - Math.round((r.top + f - c.top) * k) - h;
   if (w >= 1 && h >= 1) drawKcu(x, y, w, h);
 }
-function drawKcu(x, y, w, h) {                         // [px] from the page's bottom left
+// Minimal: the drum view's mirror image, as wide, sliding down from under the kite's head
+function kcuUnderHead() {
+  const s = insetScale(), w = Math.round(INSET_W * s), h = Math.round(w / KCU_ASPECT), left = INSET_M + INSET_FRAME;
+  const top = INSET_M + insetTabH() + INSET_FRAME - Math.round((1 - kcuK) * (1 - kcuK) * (h + INSET_FRAME + 4)), under = gsBarBottom();
+  const clip = Math.max(0, under + 1 - (top - 3)), cut = Math.max(0, under + INSET_FRAME - top);   // [px] of the frame, of the picture still under the head
+  Object.assign(kcuFrame.style, { left: `${left - 3}px`, top: `${top - 3}px`, width: `${w}px`, height: `${h}px`, boxShadow: "0 0 0 1px var(--b-field-line)",
+                                  clipPath: clip ? `inset(${clip}px -40px -40px -40px)` : "" });
+  kcuBigBtn.textContent = "⤢"; kcuBigBtn.title = "enlarge";
+  if (cut < h) drawKcu(left, Math.round(pageH()) - top - h, w, h, h - cut);
+}
+function drawKcu(x, y, w, h, seen = h) {                         // [px] from the page's bottom left
   kcuCam.update();
-  renderer.setScissorTest(true); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+  renderer.setScissorTest(true); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, seen);
   renderer.render(scene, kcuCam.camera);
   renderer.setScissorTest(false); renderer.setViewport(0, 0, Math.round(pageW()), Math.round(pageH()));
 }

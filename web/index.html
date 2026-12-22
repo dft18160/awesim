@@ -51,7 +51,7 @@
           border: 1px solid rgba(154,161,170,0.9); border-radius: 2px; font: 500 15px var(--font-b); color: var(--b-ink); pointer-events: none; transition: opacity .3s; }
   #rwho b { font: 600 17px var(--font-b); }
   body.replay #rbar, body.replay:not(.num) #rwho { display: flex; } body.replay.num #rbar { bottom: var(--strip-h); } body.replay.num { --foot: calc(2 * var(--strip-h)); }
-  body.replay:not(.num) :is(#strip, #l2kite, #l2gs, .wstack), body.replay:not(.num):not(.drum) :is(.inset-frame, .gsbar), body.replay #keys-float button { display: none !important; }
+  body.replay:not(.num) :is(#strip, #l2kite, #l2gs, .wstack), body.replay:not(.num):not(.drum) :is(.inset-frame:not(.kcuf), .gsbar), body.replay #keys-float button { display: none !important; }
   body.replay.idle { cursor: none; } body.replay.idle :is(#rbar, #rwho) { opacity: 0; }
   #rbar > div { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-left: 1px solid var(--b-strip-line); } #rbar > div:first-child { border-left: 0; }
   #rbar button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
@@ -235,10 +235,11 @@
   .l2h .lab { font: 500 13px var(--font-b); color: var(--b-label); margin-right: auto; }
   #l2kite .l2h { justify-content: flex-start; }
   .gsbar { position: absolute; z-index: 2; transform-origin: top right; cursor: pointer; pointer-events: auto; text-align: left; }
-  .gsbar .gsk { display: flex; align-items: center; gap: 6px; }
-  .gsbar .chev { width: 7px; height: 7px; border: solid var(--b-label); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .2s, translate .2s; }
-  .gsbar.on .chev { rotate: -135deg; translate: 0 2px; }   /* down: closed (it opens downwards); up: open */
-  .gsbar:hover .kc { background: var(--b-strip); }
+  .l2h .gsk { display: flex; align-items: center; gap: 6px; } #l2kite .l2h:not(.pick) .gsk { display: none; }   /* the kite's head: a bar as this one in Minimal only */
+  #l2kite .l2h.pick { pointer-events: auto; cursor: pointer; }
+  .l2h .chev { width: 7px; height: 7px; border: solid var(--b-label); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .2s, translate .2s; }
+  .l2h.on .chev { rotate: -135deg; translate: 0 2px; }   /* down: closed (it opens downwards); up: open */
+  .gsbar:hover .kc, .l2h.pick:hover .kc { background: var(--b-strip); }
   .itab { position: absolute; right: -4px; bottom: calc(100% + 3px); height: 32px; box-sizing: border-box; display: flex; align-items: center;
           gap: 6px; padding: 0 7px 0 10px; background: var(--b-strip); border: 1px solid var(--b-field-line); border-bottom: none;
           font: 500 15px var(--font-b); color: var(--b-label); pointer-events: auto; }
