@@ -1,9 +1,10 @@
 // Rendering, input and HUD for the kite simulator. Physics lives in physics.js.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { buildScenery } from "awesim/scenery";
-import { buildStation } from "awesim/station";
+import { buildScenery, SCENERY_LAYER } from "awesim/scenery";
+import { buildStation, ROPE_R } from "awesim/station";
 import { buildKite } from "awesim/kite";
+import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -322,86 +323,6 @@ function updateStreaks(dt) {
   streakGeom.attributes.position.needsUpdate = true;
 }
 
-// tether (polyline, sags when slack)
-// After a break: two pieces, the drum's and the one the kite carries off.
-const TETHER_N = 120;   // smooth curve through the physics nodes
-const tetherMat = new THREE.LineBasicMaterial({ color: TETHER_COLOR });
-function makeTetherLine() {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * TETHER_N), 3));
-  const line = new THREE.Line(g, tetherMat);
-  line.frustumCulled = false;   // its points move every frame; never cull it
-  scene.add(line);
-  return line;
-}
-const tether = makeTetherLine(), tetherTop = makeTetherLine();
-function drawTether(line, nodes, start) {   // start: optional point to draw from instead of nodes[0]
-  line.visible = nodes.length >= 2;
-  if (!line.visible) return;
-  const tp = line.geometry.attributes.position.array;
-  const pts = new THREE.CatmullRomCurve3(nodes.map((n) => V(n))).getSpacedPoints(TETHER_N - 1);
-  // moving the start: shift each point by (start - first point), fading linearly to zero at the kite,
-  // so a straight tether stays straight and the kite end stays put
-  const shift = start ? V(start).sub(pts[0]) : null;
-  pts.forEach((q, i) => {
-    if (shift) q.addScaledVector(shift, 1 - i / (pts.length - 1));   // the points are evenly spaced along the curve
-    tp.set([q.x, q.y, q.z], 3 * i);
-  });
-  line.geometry.attributes.position.needsUpdate = true;
-}
-
-// trail
-const TRAIL_N = 2400;
-const trailGeom = new THREE.BufferGeometry();
-trailGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * TRAIL_N), 3));
-const trail = new THREE.Line(trailGeom, new THREE.LineBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.7 }));
-scene.add(trail);
-let trailCount = 0;
-
-// ---------------- ghost: AWETrim's optimal cycle at the nearest optimised wind ----------------
-// The path (reel-out green, reel-in blue) and a ghost KCU that flies it in
-// real time, restarted at each of the player's reel-out starts. G toggles.
-const GHOSTS = DATA.optimum?.ghost || [];
-let ghostOn = true, ghostIdx = -1, ghostT0 = 0, ghostPhase = null;
-const ghostGeom = new THREE.BufferGeometry();
-const ghostPath = new THREE.LineSegments(ghostGeom, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false }));
-ghostPath.frustumCulled = false;
-scene.add(ghostPath);
-const ghostKite = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12),
-  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false }));
-scene.add(ghostKite);
-function ghostWindIndex(w) {
-  let best = -1, dBest = Infinity;
-  DATA.optimum.wind.forEach((ww, k) => { if (Math.abs(ww - w) < dBest) { dBest = Math.abs(ww - w); best = k; } });
-  return best;
-}
-function buildGhostPath(k) {
-  const g = GHOSTS[k], n = g.out.length, pos = [], col = [];
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, c = g.out[i] ? [0.36, 0.81, 0.5] : [0.35, 0.63, 1];
-    pos.push(...g.xyz.slice(3 * i, 3 * i + 3), ...g.xyz.slice(3 * j, 3 * j + 3)); col.push(...c, ...c);
-  }
-  ghostGeom.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  ghostGeom.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  ghostGeom.computeBoundingSphere();
-}
-function updateGhost(o) {
-  const show = ghostOn && GHOSTS.length > 0 && !inMenu;
-  ghostPath.visible = ghostKite.visible = show;
-  if (!show) return;
-  const k = ghostWindIndex(sim.cmd.windRef);
-  if (k !== ghostIdx) { ghostIdx = k; buildGhostPath(k); }
-  // restart the ghost when the player's reel-out starts
-  const ph = o.launching ? null : o.phase;
-  if (ph === "out" && ghostPhase !== "out") ghostT0 = o.t;
-  ghostPhase = ph;
-  const g = GHOSTS[k], n = g.out.length;
-  const f = (((o.t - ghostT0) / g.dt) % n + n) % n, i = Math.floor(f), j = (i + 1) % n, a = f - i;
-  ghostKite.position.set(...[0, 1, 2].map((c) => g.xyz[3 * i + c] * (1 - a) + g.xyz[3 * j + c] * a));
-}
-
-// the tether span shown: AWETrim's optimum (V3), the aircraft's reference cycle (no optimum known)
-const SPAN = PLANE ? PLANE_TEXT.span : "recommended";
 // ---------------- kite model (kite.js: deformed shapes from the ROM identification sweep) ----------------
 // DATA.shapes: the coupled VSM + wireframe states on a (u_p, u_s) grid, every
 // node in the kite frame (KCU at the origin, z along the bridle resultant,
@@ -411,6 +332,63 @@ const kiteModel = buildKite({ shapes: SH, logo: await logoCanvas() });
 const kite = kiteModel.group;
 scene.add(kite);
 
+// tether (sags when slack), as thick as the rope in the station; from far away a faint line of one pixel (trails.js)
+// After a break: two pieces, the drum's and the one the kite carries off.
+const TETHER_N = 120;   // smooth curve through the physics nodes
+const tetherPoints = new Float32Array(3 * TETHER_N);
+function makeTetherLine() {
+  const line = buildTether({ max: TETHER_N, color: TETHER_COLOR, diameter: 2 * ROPE_R });
+  scene.add(line.mesh);
+  return line;
+}
+const tether = makeTetherLine(), tetherTop = makeTetherLine();
+function drawTether(line, nodes, start) {   // start: optional point to draw from instead of nodes[0]
+  line.mesh.visible = nodes.length >= 2;
+  if (!line.mesh.visible) return;
+  const pts = new THREE.CatmullRomCurve3(nodes.map((n) => V(n))).getSpacedPoints(TETHER_N - 1);
+  // moving the start: shift each point by (start - first point), fading linearly to zero at the kite,
+  // so a straight tether stays straight and the kite end stays put
+  const shift = start ? V(start).sub(pts[0]) : null;
+  pts.forEach((q, i) => {
+    if (shift) q.addScaledVector(shift, 1 - i / (pts.length - 1));   // the points are evenly spaced along the curve
+    q.toArray(tetherPoints, 3 * i);
+  });
+  line.set(tetherPoints, TETHER_N);
+}
+
+// the path flown; like all guides in the sky it is left out of the drum view (the scenery's layer)
+const outOfDrumView = (group) => { group.traverse((m) => m.layers.set(SCENERY_LAYER)); scene.add(group); };
+const trail = buildTrail();
+outOfDrumView(trail.group);
+
+// ---------------- ghost: AWETrim's optimal cycle at the nearest optimised wind ----------------
+// The path (reel-out magenta, reel-in violet) in its zone, and a ghost kite that flies it in
+// real time, restarted at each of the player's reel-out starts. G toggles.
+const GHOSTS = DATA.optimum?.ghost || [];
+let ghostOn = true, ghostIdx = -1, ghostT0 = 0, ghostPhase = null;
+const optimum = buildOptimum({ ghost: kiteModel.ghost(MAGENTA, 0.34) });
+outOfDrumView(optimum.group);
+function ghostWindIndex(w) {
+  let best = -1, dBest = Infinity;
+  DATA.optimum.wind.forEach((ww, k) => { if (Math.abs(ww - w) < dBest) { dBest = Math.abs(ww - w); best = k; } });
+  return best;
+}
+function updateGhost(o) {
+  const show = ghostOn && GHOSTS.length > 0 && !inMenu;
+  optimum.group.visible = show;
+  if (!show) return;
+  const k = ghostWindIndex(sim.cmd.windRef);
+  if (k !== ghostIdx) { ghostIdx = k; optimum.set(GHOSTS[k]); }
+  // restart the ghost when the player's reel-out starts
+  const ph = o.launching ? null : o.phase;
+  if (ph === "out" && ghostPhase !== "out") ghostT0 = o.t;
+  ghostPhase = ph;
+  const g = GHOSTS[k], n = g.out.length;
+  optimum.at((((o.t - ghostT0) / g.dt) % n + n) % n);
+}
+
+// the tether span shown: AWETrim's optimum (V3), the aircraft's reference cycle (no optimum known)
+const SPAN = PLANE ? PLANE_TEXT.span : "recommended";
 // ---------------- aircraft (body axes FRD: x forward, y starboard, z down) ----------------
 // AP2: simple boxes, the surfaces on their hinges; MegAWES: its own mesh (below)
 // Visual sizes: span, chord and areas from AP2_DATA, the rest a guess. Surfaces
@@ -650,7 +628,7 @@ function relaunch() {
   const wait = [results, pauseEl, leaveEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
   freshView();
   startSim(sim.cmd.windRef);
-  trailCount = 0; leaveAsk = false; stopCount();
+  trail.clear(); leaveAsk = false; stopCount();
   resetRun();
   // the new run held under a 3, 2, 1, as a resume (06 consistency, Dario); Esc in it: the pause card
   if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up
@@ -761,8 +739,9 @@ function msg(kind, key, head, sub = "") {
 // "Cycle 4 complete", then label-over-box columns; or "Cycle not counted" with an amber triangle and the reason.
 const ICON_NC = `<svg width="20" height="18" viewBox="0 0 20 18"><path d="M10 1.5 L19 17 H1 Z" fill="#f2b233" stroke="#1a1d21" stroke-width="1.5" stroke-linejoin="round"/><rect x="9.1" y="6.5" width="1.8" height="5.5" fill="#1a1d21"/><rect x="9.1" y="13.3" width="1.8" height="1.8" fill="#1a1d21"/></svg>`;
 // a result card: a title, then label-over-box columns (the cycle at the centre, the wind at the start: 06 step 66)
+const isOpt = (lab) => /optimum/i.test(lab) ? " opt" : "";   // the optimum's numbers are magenta everywhere (index.html .opt)
 const cardMsg = (key, head, items) => ({ kind: "result", key, html: `<span class="ct">${head}</span><span class="c3" style="--n:${items.length}">` +
-  items.map(([lab, num, unit]) => `<span><span class="cl">${lab}</span><span class="cv"><b>${num}</b><span class="u2">${unit}</span></span></span>`).join("") + `</span>` });
+  items.map(([lab, num, unit]) => `<span><span class="cl">${lab}</span><span class="cv${isOpt(lab)}"><b>${num}</b><span class="u2">${unit}</span></span></span>`).join("") + `</span>` });
 const cycleMsg = (n, items) => cardMsg("cyc", `Cycle ${n} complete`, items);
 const notCountedMsg = (why) => ({ kind: "result", key: "cyc", html: `<span class="ct">${ICON_NC}<span>Cycle not counted</span></span><span class="cr">${why}</span>` });
 const timeUpMsg = () => ({ kind: "result", key: "timeup", html: `<span class="ct">Time is up</span><span class="cr">finish this cycle</span>` });
@@ -846,8 +825,8 @@ const lastCycleLimit = () => sim.optimum ? LAST_CYCLE_K * sim.optimum.at("cycle_
 // then [R] (ink; Enter too), Flight setup [S], Main menu [Esc] below a line. Run complete adds the power of
 // every cycle as bars against the optimum. Beyond the references: the crash cause, "New best", and why a
 // cycle was not counted (decided 19 Dec).
-const fvBox = (val, unit = "") => `<span class="fv">${val}${unit ? `<small>${unit}</small>` : ""}</span>`;
-const fld = (lab, val, unit = "") => `<span class="lab">${lab}</span>${fvBox(val, unit)}`;
+const fvBox = (val, unit = "", cls = "") => `<span class="fv${cls}">${val}${unit ? `<small>${unit}</small>` : ""}</span>`;
+const fld = (lab, val, unit = "") => `<span class="lab">${lab}</span>${fvBox(val, unit, isOpt(lab))}`;
 const fcol = (head, rows) => `<div class="fcol">${head ? `<div class="sec">${head}</div>` : ""}${rows.filter(Boolean).join("")}</div>`;
 const ICON_STOP = '<i class="stop-sq"></i>';
 const strikeBlocks = (n) => `<span class="pips big">${Array.from({ length: STRIKES_MAX }, (_, i) => `<i${i < n ? ' class="used"' : ""}></i>`).join("")}</span>`;
@@ -1332,7 +1311,7 @@ function startGame(m, wind, fromMenu) {
   sim.cmd.assist = m === "easy";                     // aircraft: the attitude assist (Easy) or the surfaces direct (Hard)
   sim.cmd.pump.autoSwitch = false;                   // the phase is the player's: Space held = reel-in
   startSim(wind);
-  trailCount = 0; paused = false; leaveAsk = false; inMenu = false;
+  trail.clear(); paused = false; leaveAsk = false; inMenu = false;
   firstFrame = true; orbitInit = false;               // the flight camera starts fresh after the menu's
   showGuide(true);
   resetRun();
@@ -1388,7 +1367,7 @@ function startMenuFlight() {
   sim.cmd.pump.autoSwitch = false;
   delete sim.cmd.pump.forceReelIn;
   startSim(menuWind, "auto");
-  trailCount = 0;
+  trail.clear();
 }
 function resetMenuCam() { Object.assign(menuCam, { i: 0, t: 0, fresh: true }); }
 // p: the kite, kc: the wing's centre; the camera's look point is camLook
@@ -1911,12 +1890,7 @@ function frame(now) {
   station.update(o, stepped);
 
   // trail
-  const tr = trailGeom.attributes.position.array;
-  if (trailCount < TRAIL_N) trailCount++; else tr.copyWithin(0, 3);
-  tr.set([p.x, p.y, p.z], 3 * (trailCount - 1));
-  trailGeom.setDrawRange(0, trailCount);
-  trailGeom.attributes.position.needsUpdate = true;
-  trailGeom.computeBoundingSphere();
+  trail.add(p, o.t);
 
   // camera
   const mode = CAM_MODES[camMode];
@@ -2258,6 +2232,7 @@ function updateLength(o) {
 }
 const roOpt = readout("Optimum", "%", 70),
       roEnergy = readout("Net energy", "Wh", 92), roTime = readout("Time left", "", 74, true);
+roOpt.el.classList.add("opt");                         // magenta, as the optimum everywhere
 // the strip's order (06 steps 96, 102, 105), all on the left: Power, Net energy, Optimum, Reel speed, Tether force, Depower (Hard), Tether length;
 // Strikes (Hard) then Time at the right, then the logo at the strip's right end (06 consistency B2)
 for (const r of [roPower, roEnergy, roOpt, roReel, roTension, roDepower, roLength]) stripEl.insertBefore(r.el, stripEl.querySelector(".gap"));

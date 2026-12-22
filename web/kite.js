@@ -9,6 +9,7 @@
 //   const kiteModel = buildKite({ shapes: DATA.shapes, logo });   logo: a canvas with the word mark, for the underside
 //   kiteModel.group                 what the game moves and turns
 //   kiteModel.setShape(up, us)      once a frame; works only when the shape changes
+//   kiteModel.ghost(color, opacity) a see-through copy that takes the same shape
 //   kiteModel.canopy, .top, .under, .tubes, .struts, .bridle, .cords, .knots, .kcu     the parts (canopy: a geometry; the rest meshes)
 import * as THREE from "three";
 
@@ -274,5 +275,16 @@ export function buildKite({ shapes, logo }) {
     canopy.attributes.position.needsUpdate = true; canopy.computeVertexNormals();
     for (const m of [tubes, struts]) m.geometry.attributes.position.needsUpdate = m.geometry.attributes.normal.needsUpdate = true;
   }
-  return { group: kite, setShape, canopy, top: topMesh, under: underMesh, tubes, struts, bridle, cords, knots, kcu };
+  // The same kite as one see-through shape in one colour. It is first drawn into the depth only (no colour), so of its
+  // own parts only the nearest shows and the wing doesn't shine through itself
+  function ghost(color, opacity) {
+    const g = new THREE.Group(), tint = { color, transparent: true, depthWrite: false };
+    const depth = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide }), body = new THREE.MeshBasicMaterial({ ...tint, opacity, side: THREE.DoubleSide });
+    for (const [material, order] of [[depth, 3.8], [body, 4]]) for (const of of [topMesh, tubes, struts, ...kcu.children]) {
+      const m = new THREE.Mesh(of.geometry, material); m.position.copy(of.position); m.quaternion.copy(of.quaternion); m.renderOrder = order; m.frustumCulled = false; g.add(m);
+    }
+    const l = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ ...tint, opacity: 0.8 * opacity })); l.renderOrder = 4; l.frustumCulled = false; g.add(l);
+    return g;
+  }
+  return { group: kite, setShape, ghost, canopy, top: topMesh, under: underMesh, tubes, struts, bridle, cords, knots, kcu };
 }

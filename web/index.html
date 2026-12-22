@@ -20,7 +20,7 @@
     --b-amber: #f2b233;        /* caution */
     --b-red: #d6332b;          /* warning */
     --b-optimum: #c0399a;      /* magenta, two meanings only: a key or action, and the optimum (06 step 76) */
-    --b-trail: #2f6fb5;        /* where the kite has been: the dome trail and the polar trail */
+    --b-trail: #2f6fb5;        /* where the kite has been: the polar trail (the dome's is grey, --b-label) */
     --b-engaged: #2e9e4f;      /* autopilot engaged (cockpit green): the only green in the UI */
     --b-hud: rgba(255,255,255,0.65);   /* every HUD surface, flat (no blur): rows, centre tags, cycle card, key list, sidebar */
   }
@@ -60,6 +60,7 @@
            padding: 0 8px 2px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; }
   .ro .in { display: inline-flex; align-items: baseline; gap: 4px; text-box: trim-both cap alphabetic; }   /* digits optically centred */
   .ro b { font: 600 24px var(--font-b); font-variant-numeric: tabular-nums; }
+  .ro.opt b, .cv.opt b, .fv.opt { color: var(--b-optimum); }
   .ro .u { font: 300 17px var(--font-b); color: var(--b-label); }
   /* a bar (S3 + I2): grey track, one solid fill, a fine ruler under it; magenta markers under the bar */
   .bar6 { display: block; flex: none; }
@@ -251,7 +252,7 @@
   .ctlp .dot { fill: var(--b-ink); }
   .dome .grid { stroke: #d4d8dc; stroke-width: 0.75; fill: none; }
   .dome .rim { fill: #fff; stroke: var(--b-field-line); stroke-width: 1; }
-  .dome .trail { fill: none; stroke: var(--b-trail); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .dome .trail { fill: none; stroke: var(--b-label); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   /* ---- the menus and cards (06, B; _dev/references/06-B/menus/SPEC.md) ----
      One frosted window style for the title, the big window (Flight setup, Tutorial, Background), the pause
      card and the stop cards, over the scene dimmed by one overlay. */
@@ -694,6 +695,7 @@
     "awesim/scenery": "./scenery.js",
     "awesim/station": "./station.js",
     "awesim/kite": "./kite.js",
+    "awesim/trails": "./trails.js",
     "awesim/layout": "./scenery/layout.js"
 } }
 </script>
