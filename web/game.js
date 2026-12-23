@@ -14,8 +14,8 @@ import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
 import { C3, PW, ptsOf, axText, minus, niceStep, subscr, hl, vl, DOTTED, DASHED, lineLab, dotAt, plotFrame, ticksOf, optNum, plotPower, boldRoom } from "awesim/plots";
 import { buildReview } from "awesim/review";
-import { flights, addFlight, clearFlights, flightDate, statusWord } from "awesim/flightlog";
-import { buildRecorder, saveRecording, recording, recorded, dropOldest, clearRecordings, openRecording } from "awesim/recorder";
+import { flights, addFlight, removeFlight, clearFlights, flightDate, statusWord } from "awesim/flightlog";
+import { buildRecorder, saveRecording, removeRecording, recording, recorded, dropOldest, clearRecordings, openRecording } from "awesim/recorder";
 import { buildReplayBar, SPEEDS } from "awesim/replay";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
@@ -566,11 +566,12 @@ window.addEventListener("keydown", (e) => {
   }
   if (tour && tourKey(e)) return;
   // Esc mid-run (06 step 107): paused, "Leave this run?"; Esc again leaves, P resumes, nothing else
-  if (leaveAsk) { if (e.key === "Escape") showMenu(); else if (e.key.toLowerCase() === "p") resume(); return; }
+  if (leaveAsk) { if (e.key === "Escape") showMenu(); else if (e.key.toLowerCase() === "v") saveFlight(); else if (e.key.toLowerCase() === "p") resume(); return; }
   if (e.key === "Escape" && !paused && !run.over) { paused = true; leaveAsk = true; return; }
   const pump = sim.cmd.pump;
   if ((paused || run.over) && e.key.toLowerCase() === "s") { showMenu("setup"); return; }
   if ((paused || run.over) && e.key.toLowerCase() === "f") { reviewFlight(); return; }
+  if ((paused || run.over) && e.key.toLowerCase() === "v") { saveFlight(); return; }
   if (run.over && e.key === "Enter") { relaunch(); return; }
   if (run.over && flown && e.key.toLowerCase() === "t") { startReplay(flown, "card"); return; }
   switch (e.key.toLowerCase()) {
@@ -713,7 +714,6 @@ function freshView() {
   if (viewBuilt) { setTab(SIDE_TABS[0]); layoutView(); }   // (before the sidebar is built both are at their start anyway)
 }
 function relaunch() {
-  logLeft();
   sceneFade();                                         // the ended run fades into the new one
   const wait = [results, pauseEl, leaveEl, reviewEl].some(ovBusy) && !motionOff ? OV_OUT + OV_GAP : 0;   // a card closes first
   freshView();
@@ -804,7 +804,7 @@ function setLayer(n) {
   layoutView();                                        // layer 2 opens the sidebar
 }
 const run = { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, lastCycleEnd: null, breakWhat: "", breakDetail: "",
-  cycles: [], strikeLog: [], zMax: 0, peakT: 0, logged: false };
+  cycles: [], strikeLog: [], zMax: 0, peakT: 0, title: "", savedAt: null };
 const results = document.getElementById("results"), pauseEl = document.getElementById("pause"), leaveEl = document.getElementById("leave");
 // the pause and stop cards' buttons: no focus (Space and Enter would press them), the same as their keys
 for (const el of [results, pauseEl, leaveEl]) {
@@ -818,6 +818,7 @@ for (const el of [results, pauseEl, leaveEl]) {
     else if (a === "S") showMenu("setup");
     else if (a === "T") startReplay(flown, "card");
     else if (a === "F") reviewFlight();
+    else if (a === "V") saveFlight();
     else showMenu();
   });
 }
@@ -858,7 +859,8 @@ function postEvent(side, m, seconds) {
 function hideResults() { setShown(results, false); }
 function resetRun() {
   Object.assign(run, { over: false, reason: "", strikes: 0, overT: 0, inOverload: false, speedT: 0, inOverspeed: false, lastClosed: 0, lastCycleEnd: null, breakWhat: "", breakDetail: "",
-  cycles: [], strikeLog: [], zMax: 0, peakT: 0, logged: false });
+  cycles: [], strikeLog: [], zMax: 0, peakT: 0, title: "", savedAt: null });
+  saveNote = "";
   hideResults();
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // a new run starts with no bars
   stackEl.L.replaceChildren(); stackEl.R.replaceChildren(); centreEl.replaceChildren();
@@ -985,31 +987,38 @@ function endRun(kind) {
     title = "Complete"; icon = "";                      // not a stop: no red square
     ({ cols, extra, rc } = runComplete());
   }
+  run.title = title; saveNote = "";
   flown = recordingNow(title);
   results.innerHTML = `<div class="win scard"><div class="shead">${icon}<h2>${title}</h2><span data-logo></span></div>
 <div class="scols${rc ? " rc" : ""}">${cols.join("")}</div>${extra}
-${flown ? `<div class="cact">${cardKey("F", "Review flight")}${cardKey("T", "Watch replay")}</div>` : ""}<div class="cact">${cardKey("R", again)}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
+<div class="cact">${cardKey("V", "Save flight")}${flown ? cardKey("F", "Review flight") + cardKey("T", "Watch replay") : ""}</div><div class="cact">${cardKey("R", again)}${cardKey("S", "Flight setup")}${cardKey("Esc", "Main menu")}</div></div>`;
   fillLogos();
-  setShown(results, true);
-  logFlight(title, kind === "time");
+  drawSave(); setShown(results, true);
 }
-// ---- the flight log (issue 19; flightlog.js): every run that ends, with its stop card's title and numbers, and a run left
-// or restarted after a while. Not the menu's flight, the guided flight, or a debug address (?mode=, ?warm=) ----
-const LOG_LEFT = 20;                                   // [s] a run left sooner isn't worth a line
-function logFlight(result, complete = false) {
-  if (run.logged || inMenu || tour || params.has("mode") || params.has("warm")) return;
-  run.logged = true;
+// ---- the flight log (issue 19; flightlog.js): only the flights the player saves, from the stop card, the Paused card or
+// "Leave this run?" [V]. A flight saved while paused and then flown on can be saved again: the new one takes its place ----
+let saveNote = "";                                     // the button's text: this one, until the flight goes on
+function drawSave() {
+  document.querySelectorAll('[data-act="V"]').forEach((b) => {
+    const html = saveNote || `Save flight ${keycap("V")}`;
+    if (b.dataset.now !== html) { b.dataset.now = html; b.innerHTML = html; }
+    b.disabled = !!saveNote; b.style.display = tour ? "none" : "";   // (the guided flight isn't saved)
+  });
+}
+function saveFlight() {
+  if (saveNote || inMenu || tour) return;
   const cy = sim.cycle, round = (x, d = 0) => x === null ? null : +x.toFixed(d);
+  const rec = run.over ? flown : recordingNow("Stopped"), at = rec?.at ?? Date.now();
+  if (run.savedAt !== null) { removeFlight(run.savedAt); removeRecording(run.savedAt); }
+  run.savedAt = at;
   // (the energy as the card shows it: Complete has the counted cycles, the others everything flown)
-  const at = Date.now();
-  addFlight({ at, kite: KITE, pilot: mode, wind: sim.cmd.windRef, result, time: round(sim.t, 1), optimum: round(runOptPct(), 1), energy: round(complete ? cy.energyValid : netEnergy(sim.out)),
+  const stored = addFlight({ at, kite: KITE, pilot: mode, wind: sim.cmd.windRef, result: run.over ? run.title : "Stopped", time: round(sim.t, 1), optimum: round(runOptPct(), 1), energy: round(run.reason === "time" ? cy.energyValid : netEnergy(sim.out)),
     power: round(cy.validTime > 0 ? cy.energyValid / cy.validTime : 0), best: round(cy.bestPower), cycles: cy.count, highest: round(run.zMax), force: round(run.peakT) }, dropOldest);
-  const rec = flown ?? recordingNow(result);
-  if (rec) saveRecording(at, { ...rec, at });
+  const replayed = !rec || saveRecording(at, rec);
+  saveNote = stored && replayed ? "Saved" : "Saved until the page closes";   // (the browser's storage is off or full)
+  drawSave();
 }
 const recordingNow = (result) => recorder.finish(sim, { at: Date.now(), pilot: mode, run: runLength, wind: sim.cmd.windRef, result, strikes: run.strikeLog.map((s) => ({ ...s })), breakWhat: run.breakWhat });
-const logLeft = () => { if (!run.over && !inMenu && !replay && sim.t > LOG_LEFT) logFlight("Stopped"); };
-window.addEventListener("pagehide", logLeft);
 // Complete: the score against the best run here and the optimum; the power of each cycle
 function runComplete() {
   const cy = sim.cycle, meanP = cy.validTime > 0 ? cy.energyValid / cy.validTime : 0;   // the best run is by mean power, as the Optimum %
@@ -1602,7 +1611,7 @@ function menuKey(e) {
 // keep: the form as set (back from the Ready card or its countdown); else the standard form
 function showMenu(page = null, keep = false) {
   sceneFade();                                         // the run fades into the menu's flight
-  logLeft(); tour = null;
+  tour = null;
   const wait = [results, pauseEl, leaveEl, countEl].some(ovBusy) ? OV_OUT : 0;   // a card or the countdown closes first (step 85)
   menu.classList.remove("ready", "leaving");
   inMenu = true; paused = true; leaveAsk = false;
@@ -1854,7 +1863,7 @@ function skipFlyIn() { sceneFade(); stopCount(); countShow(COUNT); }
 // (Esc: back to the pause card)
 function resume() {
   if (counting()) return;                              // (a second click on Resume)
-  leaveAsk = false;
+  leaveAsk = false; saveNote = "";
   countResume = true;
   countShow(COUNT, motionOff ? 0 : OV_OUT + OV_GAP);
 }
@@ -3599,6 +3608,7 @@ function updateHud(o) {
   // paused: the pause card (the crash and the end of a run have their stop cards)
   const showPause = paused && !inMenu && !run.over && !counting() && flyT0 === null && !tour?.held && !review.open;   // (the countdown holds the run without the card)
   const wait = ovBusy(countEl) ? OV_OUT + OV_GAP : 0;  // Esc in the resume countdown: the card once the count has faded
+  if (showPause) drawSave();
   setShown(pauseEl, showPause && !leaveAsk, wait); setShown(leaveEl, showPause && leaveAsk, wait);   // Esc: "Leave this run?" instead
 }
 

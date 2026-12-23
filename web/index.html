@@ -361,7 +361,7 @@
         transition: background-color 0.12s, color 0.12s; }
   /* hover: a slightly darker fill, the border unchanged; pressed (mouse down) and selected: ink with a magenta key cap */
   .mb:hover { background: #e9ebee; }
-  .mb:disabled { background: none; border-color: var(--b-line-2); color: var(--b-label); cursor: default; } .mb:disabled .kc { opacity: 0.5; }
+  .mb:disabled { background: none; color: var(--b-label); cursor: default; } .mb:disabled .kc { opacity: 0.5; }
   .mb:is(.on, :active):not(:disabled) { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
   #m-rail .mb { height: 46px; font-size: 20px; }
   #menu.page #m-rail .mb.on { cursor: default; }
@@ -435,7 +435,7 @@
   .tbar { position: relative; height: 3px; margin: -13px 0 10px; background: var(--b-ink); transform: scaleX(0); transform-origin: left; }
   .tpic text { font: 500 13px var(--font-b); fill: var(--b-label); }
   .thead { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; } .thead h2 { flex: 1; margin-right: 8px; }
-  [data-lesson].mopt { height: 26px; min-width: 74px; padding: 0 10px; } .mopt:disabled { background: none; border-color: var(--b-line-2); color: var(--b-label); cursor: default; }
+  [data-lesson].mopt { height: 26px; min-width: 74px; padding: 0 10px; } .mopt:disabled { background: none; color: var(--b-label); cursor: default; }
   .bg-text { margin: 14px 0 16px; } .bg-text p { margin: 0 0 10px; font: 500 17px/1.4 var(--font-b); }
   /* the flight log: one line per flight, only the list scrolls; under it the selected flight's numbers, in fields */
   .win [data-page="log"] .sub { margin-bottom: 10px; }
@@ -776,7 +776,7 @@
       <div class="lrow lhead"><span></span><span>Date</span><span>Kite</span><span>Pilot</span><span>Wind</span><span>Status</span><span>Time</span><span>Optimum</span></div>
       <div class="llist"></div>
       <div class="lsel"><div class="sec">Selected flight</div><div class="lnum"></div></div>
-      <p class="lnone">No flights yet.</p>
+      <p class="lnone">No saved flights yet. Save one when it ends, or when you pause or leave it.</p>
       <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="review">Review flight <span class="kc"><span>F</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="credits">
@@ -829,12 +829,14 @@
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
   <button class="mb" data-act="R">Restart run <span class="kc"><span>R</span></span></button>
   <button class="mb" data-act="F">Review flight <span class="kc"><span>F</span></span></button>
+  <button class="mb" data-act="V">Save flight <span class="kc"><span>V</span></span></button>
   <button class="mb" data-act="S">Flight setup <span class="kc"><span>S</span></span></button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="leave" style="display:none"><div class="win pcard">
   <div class="shead"><h2>Leave this run?</h2><div data-logo></div></div>
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
+  <button class="mb" data-act="V">Save flight <span class="kc"><span>V</span></span></button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="results" style="display:none"></div>
