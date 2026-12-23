@@ -18,11 +18,14 @@ export function applyView(camera, { pos, at, fov, up = UP }) {
 }
 
 // Pilot: stands still behind the station. The picture reaches from the ground up to the highest point of the last loops, so
-// the kite moves across it and the horizon stays in; the camera only turns part of the way with the kite.
+// the kite moves across it and the horizon stays in; the camera only turns part of the way with the kite. When the kite goes
+// higher than fits (the reel-in), the camera looks up after it and the station leaves the picture.
 const STAND = new THREE.Vector3(-19, -6, 2.3);         // [m]
 const LOOPS = 9;                                       // [s] about one figure-eight
 const FOV_MIN = 44, FOV_MAX = 66;                      // [deg]
-const HEADROOM = 16, HORIZON = 9, EDGE = 7;            // [deg] over the highest point; the ground under the horizon; the kite to the picture's top
+const HORIZON = 9;                                     // [deg] the ground under the horizon
+const HIGHEST = 0.26;                                  // the kite gets no higher over the picture's middle than this share of the field of view:
+                                                       // about halfway to the top, clear of the tags there, also high up in the reel-in
 const SIDE = 0.45, TO_STATION = 2.5;                   // the share of the kite's azimuth it turns; [deg] and a little toward the station
 const WIDEST = 0.85;                                   // the kite gets no further out than this share of the free picture
 export function pilotView() {
@@ -33,8 +36,8 @@ export function pilotView() {
     if (fresh || (seen.length && s.t < seen[seen.length - 1][0])) seen.length = 0;
     if (!seen.length || s.t > seen[seen.length - 1][0]) seen.push([s.t, el]);
     while (s.t - seen[0][0] > LOOPS) seen.shift();
-    fov = follow(fov, clamp(Math.max(...seen.map((q) => q[1])) + HEADROOM, FOV_MIN, FOV_MAX), dt, 1.2, fresh);
-    raised = follow(raised, Math.max(fov / 2 - HORIZON, el + EDGE - fov / 2), dt, 0.25, fresh);
+    fov = follow(fov, clamp((Math.max(...seen.map((q) => q[1])) + HORIZON) / (0.5 + HIGHEST), FOV_MIN, FOV_MAX), dt, 1.2, fresh);
+    raised = follow(raised, Math.max(fov / 2 - HORIZON, el - HIGHEST * fov), dt, 0.25, fresh);
     const half = Math.atan(Math.tan(fov / 2 * D) * Math.min(-s.free.l, s.free.r)), side = turn(az - TO_STATION * D) * SIDE + TO_STATION * D, off = turn(az - side);
     turned += turn(follow(0, turn(az - clamp(off, -WIDEST * half, WIDEST * half) - turned), dt, 0.25, fresh));
     const e = raised * D;

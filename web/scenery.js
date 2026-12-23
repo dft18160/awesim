@@ -2,6 +2,7 @@
 // World frame as in game.js: x downwind, y left, z up, the station at the origin.
 //
 //   const scenery = buildScenery({ scene, renderer, camera, logo, logoDark });   logo, logoDark: canvases with the word mark, white and dark
+//   scenery.fetch("night")          brings in that time of day's images, if they aren't in yet: a promise. The first time of day's are among scenery.images
 //   scenery.ready                   resolves when the images are in (until then plain colours)
 //   scenery.beforeRender(dt, wind)  once a frame, before the main view: what moves (dt = 0 stands still, wind in m/s),
 //                                   the sun's shadow map, the grass only from close by
@@ -10,18 +11,18 @@
 //   scenery.birds                   the flock: { flying, position, radius [m] }. Only to look at; for a later game of avoiding it
 //
 // The land is one image, 4 km wide, with the trees' and buildings' shadows painted in, so the sun may not move
-// without a new image. Where things stand is in scenery/layout.js.
+// without a new image. Dusk and night: timeofday.js. Where things stand is in scenery/layout.js.
 import * as THREE from "three";
 import { LAYOUT } from "awesim/layout";
+import { LOOK, LOOKS, onLook } from "awesim/timeofday";
 import { SKID_HALF } from "awesim/station";
 import { buildBattery, buildCable } from "awesim/battery";
 import { buildWorkshop } from "awesim/workshop";
 
 export const SCENERY_LAYER = 1;                        // everything but the ground and the sky: the drum view's camera doesn't draw it
 const LAND = 4096;                                     // [m] the land image's side
-const HAZE = new THREE.Color().setRGB(198 / 255, 205 / 255, 216 / 255, THREE.SRGBColorSpace);   // the sky photo's horizon has this colour, so there is no band
-const HAZE_DENSITY = 3.6e-4;                           // [1/m]
-const SKY_SUN_U = 0.59;                                // where the sun is in the sky photo, across (0 to 1); its height is LAYOUT.sun.el
+export const VILLAGE = { x: 2350, y: 620 };             // [m] its church
+export const TURBINES = [[2250, -1050, 0.3], [2480, -760, 1.4], [2710, -480, 2.2], [2950, -190, 0.9], [3180, 110, 1.9]];   // [m] where they stand; [rad] how far each rotor starts turned
 const TREE_NEAR = 700, TREE_MID = 1500, TREE_FAR = 3500;    // [m] from the station: full trees, simpler ones, one shape each, none (in the haze)
 const GRASS_AT = [-17, -6], GRASS_R = 35;              // [m] 3D grass round the pilot's spot
 const GRASS_N = 60000;                                 // tufts (High only)
@@ -33,9 +34,9 @@ const BATTERY = { x: -5.5, y: 4.8, turn: -86 * Math.PI / 180, half: [0.99, 0.99]
 const SHADOW_HALF = 11, SHADOW_PX = 2048;              // [m] half the side of the sun's shadow map (station and windsock); its pixels
 
 // an image's address: a file beside the page, or its data URL in the single-file build (build_single.py)
-// &land=8192: the land at twice the sharpness, for recording. Its two images are too big for the repo: put ground_8192.jpg and orm_8192.png in web/scenery/ first
+// &land=8192: the land at twice the sharpness, for recording. Its two images are too big for the repo: put ground_8192.jpg and orm_8192.png in web/scenery/ first (not for dusk, which has its own land image)
 const bigLand = new URLSearchParams(location.search).get("land") === "8192";
-const asset = (name) => { const n = bigLand ? name.replace("4096", "8192") : name; return globalThis.AWESIM_ASSETS?.[n] ?? `scenery/${n}`; };
+const asset = (name) => { const n = bigLand && !name.includes("dusk") ? name.replace("4096", "8192") : name; return globalThis.AWESIM_ASSETS?.[n] ?? `scenery/${n}`; };
 
 // the same "random" polder on every visit
 function randomFrom(a) {
@@ -73,7 +74,8 @@ function shared(g) {
 }
 
 // The gravel pad, the hangar's concrete and the worn track, sharper than the land's image (1 m per pixel), with the
-// contact shadows of what stands there. Places as in that image, on the field's axes; made in code, no photo
+// contact shadows of what stands there. Places as in that image, on the field's axes; made in code, no photo.
+// Two of them: with the hangar's shadow, as painted in the land's image, and without (dusk)
 function siteTexture(toField, sunDir, aniso) {
   const N = SITE.px, k = N / SITE.size, rnd = randomFrom(11), G = 128, grid = Float32Array.from({ length: G * G }, rnd);
   const noise = (x, y) => {                              // soft noise, 0 to 1, one bump per unit
@@ -102,7 +104,7 @@ function siteTexture(toField, sunDir, aniso) {
     for (const [p, d, h] of [[u - hu, su, H.l / 2], [v - hv, sv, H.w / 2]]) { const a = (-h - p) / d, b = (h - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
     return t0 < t1;
   };
-  const out = new Uint8Array(4 * N * N);
+  const out = new Uint8Array(4 * N * N), plain = new Uint8Array(4 * N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const u = SITE.u + (i + 0.5) / k, v = SITE.v + (j + 0.5) / k, o = 4 * (j * N + i);
     // the gravel's edge wanders and is worn thin; the concrete's is straight
@@ -115,16 +117,18 @@ function siteTexture(toField, sunDir, aniso) {
       const joint = Math.min(Math.abs(((u + 6) % 5 + 5) % 5 - 2.5), Math.abs(((v + 3) % 5 + 5) % 5 - 2.5)) < 0.03 ? 0.72 : 1, m = joint * (1 + 0.1 * patch + 0.05 * (noise(2.3 * u, 2.3 * v) - 0.5) + 0.06 * grain);
       col = [156 * m, 154 * m, 147 * m];
     } else { const m = 1 + 0.16 * patch + 0.10 * (noise(9 * u, 9 * v) - 0.5) + 0.26 * grain; col = [139 * m, 131 * m, 115 * m]; }
-    if (inHangarShade(u, v)) { col[0] *= 0.64; col[1] *= 0.69; col[2] *= 0.76; }     // as the land's image paints it
+    const shade = inHangarShade(u, v) ? [0.64, 0.69, 0.76] : [1, 1, 1];     // as the land's image paints it
     // contact shadows: close to the foot of things the sky's light doesn't reach
     const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, ...SKID_HALF), gap(u - hu, v - hv, H.l / 2, H.w / 2), gap(cb * (x - BATTERY.x) + sb * (y - BATTERY.y), cb * (y - BATTERY.y) - sb * (x - BATTERY.x), ...BATTERY.half)), dark = 0.55 * Math.exp(-d / 0.22);
     const full = a + (1 - a) * dark;
-    for (let q = 0; q < 3; q++) out[o + q] = full > 0 ? Math.min(255, col[q] * (a / full) * (1 - dark)) : col[q];
-    out[o + 3] = 255 * full;
+    for (let q = 0; q < 3; q++) { const w = full > 0 ? col[q] * (a / full) * (1 - dark) : col[q]; plain[o + q] = Math.min(255, w); out[o + q] = Math.min(255, w * shade[q]); }
+    out[o + 3] = plain[o + 3] = 255 * full;
   }
-  const t = new THREE.DataTexture(out, N, N); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 2 * aniso; t.needsUpdate = true;
-  return t;
+  return [out, plain].map((data) => {
+    const t = new THREE.DataTexture(data, N, N); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 2 * aniso; t.needsUpdate = true;
+    return t;
+  });
 }
 
 // logo: a canvas with the dark word mark
@@ -137,7 +141,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   const picture = (url) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none" }).loadAsync(url)
     .then((b) => { const t = new THREE.Texture(b); t.flipY = false; t.needsUpdate = true; return t; }).catch(() => new THREE.TextureLoader().loadAsync(url));
   // a texture that is still loading; use(texture) puts it in place
-  const load = (name, use) => waiting.push(picture(asset(name)).then((t) => { use(t); renderer.initTexture(t); }));
+  const get = (name, use) => picture(asset(name)).then((t) => { use(t); renderer.initTexture(t); }), load = (name, use) => waiting.push(get(name, use));
   const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
   // things on their own layer, so the drum view leaves them out
   const add = (o) => { o.traverse((c) => c.layers.set(SCENERY_LAYER)); world.add(o); return o; };
@@ -146,38 +150,51 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   // ---- sky, haze and sun ----
   const a = LAYOUT.sun.az, e = LAYOUT.sun.el * Math.PI / 180;
   const sunDir = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e));
-  scene.background = HAZE.clone();
-  scene.fog = new THREE.FogExp2(HAZE, HAZE_DENSITY);
-  load("sky_day.jpg", (t) => {
-    t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-    // turned so the photo's sun stands where the painted shadows want it (the photo's up is y, ours z)
-    const pa = (SKY_SUN_U - 0.5) * 2 * Math.PI;
-    const p = new THREE.Vector3(Math.cos(e) * Math.cos(pa), Math.sin(e), Math.cos(e) * Math.sin(pa)).applyEuler(new THREE.Euler(Math.PI / 2, 0, 0));
-    scene.background = scene.environment = t;           // also the light from the sky, on every MeshStandardMaterial
-    scene.backgroundRotation.set(Math.PI / 2, Math.atan2(sunDir.y, sunDir.x) - Math.atan2(p.y, p.x), 0, "YXZ");
-    scene.environmentRotation.copy(scene.backgroundRotation);
-  });
-  scene.add(new THREE.HemisphereLight(0xeaf4ff, 0xb8c8a8, 0.3));
-  // the sun, with soft shadows only round the station: the land's own are in its image
-  const sun = new THREE.DirectionalLight(0xfff3e0, 3);
+  scene.background = new THREE.Color(); scene.fog = new THREE.FogExp2();
+  const hemisphere = new THREE.HemisphereLight(); scene.add(hemisphere);
+  // the sun (at night the moon), with soft shadows only round the station: the land's own are in its image
+  const sun = new THREE.DirectionalLight();
   sun.target.position.set(1, 1, 1); sun.position.copy(sun.target.position).addScaledVector(sunDir, 60);
   scene.add(sun, sun.target);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;                // once a frame (beforeRender), not again for the drum view
   sun.castShadow = true; sun.shadow.mapSize.set(SHADOW_PX, SHADOW_PX); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01;
+  // the images of each time of day, by name: day and night share the land's
+  const images = {};                                   // name: { t: the texture once it is in, got: a promise }
+  const bring = (name, setUp) => (images[name] ??= (() => { const i = {}; i.got = get(name, (t) => { setUp(t); i.t = t; dress(LOOK); }); return i; })()).got;
+  const fetchLook = ({ sky, land }) => Promise.all([
+    bring(sky, (t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; }),
+    bring(land, (t) => { landTex(t); t.colorSpace = THREE.SRGBColorSpace; })]);
+  function dress(look) {                               // puts a time of day's colours and images in place
+    scene.fog.color.setRGB(...look.haze.map((c) => c / 255), THREE.SRGBColorSpace); scene.fog.density = look.hazeDensity;   // the sky image's horizon has this colour, so there is no band
+    const sky = images[look.sky]?.t;
+    if (sky) {                                         // turned so the photo's sun stands where the painted shadows want it (the photo's up is y, ours z)
+      const pa = (look.skySun - 0.5) * 2 * Math.PI;
+      const p = new THREE.Vector3(Math.cos(e) * Math.cos(pa), Math.sin(e), Math.cos(e) * Math.sin(pa)).applyEuler(new THREE.Euler(Math.PI / 2, 0, 0));
+      scene.background = scene.environment = sky;       // also the light from the sky, on every MeshStandardMaterial
+      scene.backgroundRotation.set(Math.PI / 2, (look.skyTurn ?? Math.atan2(sunDir.y, sunDir.x)) - Math.atan2(p.y, p.x), 0, "YXZ");
+      scene.environmentRotation.copy(scene.backgroundRotation);
+    } else if (scene.background.isColor) scene.background.copy(scene.fog.color);
+    scene.environmentIntensity = look.skyLight;
+    const [above, below, strength] = look.hemisphere; hemisphere.color.set(above); hemisphere.groundColor.set(below); hemisphere.intensity = strength;
+    sun.color.set(look.sun[0]); sun.intensity = look.sun[1];
+    clouds.value = look.clouds; grey.value = look.grey; siteMap.value = sites[look.painted ? 0 : 1];
+    shadeMats.forEach((m) => { m.opacity = look.kiteShadow; });
+    landReady();
+  }
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, bottom: -SHADOW_HALF, top: SHADOW_HALF, near: 20, far: 100 });
 
   // ---- the land: one image, mirrored outwards to the horizon; two noise scales near the eye hide its 1 m pixels ----
   const detail = { value: null };
   // the clouds' shadows drift over it with the wind: one repeating image (white is shadow) that slides downwind
-  const cloudMap = { value: null }, cloudShift = { value: 0 };
+  const cloudMap = { value: null }, cloudShift = { value: 0 }, clouds = { value: 1 }, grey = { value: 0 };   // clouds, grey: the time of day's (timeofday.js)
   load("cloud.png", (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; cloudMap.value = t; });
-  const CLOUD_GLSL = `uniform sampler2D uCloud; uniform float uShift;
-    vec3 underCloud(vec2 at) { return mix(vec3(1.0), vec3(0.60, 0.64, 0.72), texture2D(uCloud, (at - vec2(uShift, 0.0) + vec2(${LAND / 2 + CLOUD_AT[0]}.0, ${LAND / 2 + CLOUD_AT[1]}.0)) / ${CLOUD_TILE}.0).r); }`;
+  const CLOUD_GLSL = `uniform sampler2D uCloud; uniform float uShift, uClouds;
+    vec3 underCloud(vec2 at) { return mix(vec3(1.0), vec3(0.60, 0.64, 0.72), uClouds * texture2D(uCloud, (at - vec2(uShift, 0.0) + vec2(${LAND / 2 + CLOUD_AT[0]}.0, ${LAND / 2 + CLOUD_AT[1]}.0)) / ${CLOUD_TILE}.0).r); }`;
   // the same shadows on what stands on the land, worked out per corner (cheap); own: the material's own changes, if any
   const clouded = (m, key, own) => {
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uCloud: cloudMap, uShift: cloudShift });
+      Object.assign(s.uniforms, { uCloud: cloudMap, uShift: cloudShift, uClouds: clouds });
       s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nvarying vec3 vCloud; ${CLOUD_GLSL}`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>
           #ifdef USE_INSTANCING
@@ -195,11 +212,11 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   // the field's own axes: u across, v along
   const ct = Math.cos(LAYOUT.field.theta), st = Math.sin(LAYOUT.field.theta);
   const toField = (x, y) => [-st * x + ct * y, ct * x + st * y], fromField = (u, v) => [ct * v - st * u, st * v + ct * u];
-  const siteMap = { value: siteTexture(toField, sunDir, aniso) };
+  const sites = siteTexture(toField, sunDir, aniso), siteMap = { value: sites[0] };
   const landMat = mat(0x5d7a3f, { roughness: 1 });
   landMat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uDetail: detail, uCloud: cloudMap, uShift: cloudShift, uSite: siteMap });
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uDetail, uSite; ${CLOUD_GLSL}`)
+    Object.assign(s.uniforms, { uDetail: detail, uCloud: cloudMap, uShift: cloudShift, uClouds: clouds, uGrey: grey, uSite: siteMap });
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform sampler2D uDetail, uSite; uniform float uGrey; ${CLOUD_GLSL}`)
       .replace("#include <map_fragment>", `#include <map_fragment>
       #ifdef USE_MAP
         vec2 m = vMapUv * ${LAND}.0; float dist = length(vViewPosition);
@@ -210,13 +227,18 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
         site.a *= step(0.0, sp.x) * step(sp.x, 1.0) * step(0.0, sp.y) * step(sp.y, 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, site.rgb * mix(1.0, n3, 0.3 * clamp(1.0 - dist / 40.0, 0.0, 1.0)), site.a);
         diffuseColor.rgb *= underCloud(at);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 1.0, 1.22) * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), uGrey);     // in moonlight the eye sees little colour
       #endif`);
   };
   const landTex = (t) => { t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = aniso; };
   const noiseTex = (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; };
-  let landMap = null, landOrm = null;
-  const landReady = () => { if (landMap && landOrm && detail.value) { Object.assign(landMat, { map: landMap, roughnessMap: landOrm }); landMat.color.set(0xffffff); landMat.needsUpdate = true; } };
-  load("ground_4096.jpg", (t) => { landTex(t); t.colorSpace = THREE.SRGBColorSpace; landMap = t; landReady(); });
+  let landOrm = null;
+  const landReady = () => {
+    const map = images[LOOK.land]?.t;                  // (until it is in, the land keeps the one it has)
+    if (!map || !landOrm || !detail.value) return;
+    if (!landMat.map) { landMat.roughnessMap = landOrm; landMat.color.set(0xffffff); landMat.needsUpdate = true; }
+    landMat.map = map;
+  };
   load("orm_4096.png", (t) => { landTex(t); landOrm = t; landReady(); });          // roughness: the water is smooth
   load("detail.png", (t) => { noiseTex(t); detail.value = t; landReady(); });
   const land = new THREE.Mesh(new THREE.PlaneGeometry(6 * LAND, 6 * LAND, 48, 48), landMat);
@@ -367,7 +389,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
 
   // a village on the horizon: a church with a spire, houses, trees
   {
-    const X = 2350, Y = 620, brick = 0x7a4a38, slate = 0x3c4046;
+    const { x: X, y: Y } = VILLAGE, brick = 0x7a4a38, slate = 0x3c4046;
     put(box(8, 8, 30), brick, X, Y, 15); put(new THREE.ConeGeometry(5.8, 24, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), slate, X, Y, 42);
     put(box(26, 11, 10), brick, X + 17, Y, 5); put(pulled([[-6, 10], [6, 10], [0, 17]], 27), slate, X + 17, Y);
     const homes = [[X, Y], [X + 17, Y]];                 // none on top of another
@@ -383,17 +405,6 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
       place(trees, i, X + 1.7 * r * Math.cos(a), Y + r * Math.sin(a), 0, 2 * Math.PI * rnd(), h, h, h); trees.setColorAt(i, tint.setRGB(b, b, b));
     }
     add(trees);
-  }
-
-  // greenhouses: long glass ridges, light bars on top
-  {
-    const glass = [];
-    for (const [x, y, n, length, turn] of [[1480, -420, 14, 120, 0.12], [1650, -330, 9, 90, 0.12], [-1750, 250, 12, 110, 1.5]]) for (let i = 0; i < n; i++) {
-      const c = Math.cos(turn), s = Math.sin(turn), gx = x + 8 * i * c, gy = y + 8 * i * s;
-      glass.push([pulled([[-4, 0], [4, 0], [4, 4.2], [0, 5.6], [-4, 4.2]], length).rotateZ(turn + Math.PI / 2).translate(gx, gy, 0), lin(0xb9cfd4)]);
-      moved([[box(length, 0.25, 0.25).translate(0, 0, 5.65), lin(0xe8ecec)]], gx, gy, turn + Math.PI / 2);
-    }
-    add(new THREE.Mesh(merged(glass), clouded(mat(0xffffff, { vertexColors: true, roughness: 0.25, metalness: 0.3 }), "solid")));
   }
 
   // the bridge over the river: a white bowstring arch with ramps
@@ -421,7 +432,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
     const white = lin(0xdfe2e4), blades = [];
     for (let b = 0; b < 3; b++) blades.push([new THREE.CylinderGeometry(0.35, 1.5, 62, 6).scale(0.35, 1, 1).rotateX(Math.PI / 2).translate(0, 0, 31).rotateX(b * 2 * Math.PI / 3), white]);
     const rotor = merged(blades);
-    for (const [x, y, start] of [[2250, -1050, 0.3], [2480, -760, 1.4], [2710, -480, 2.2], [2950, -190, 0.9], [3180, 110, 1.9]]) {
+    for (const [x, y, start] of TURBINES) {
       put(post(1.5, 2.4, 105, 10), white, x, y, 52.5); put(box(9, 3.4, 3.6), white, x + 1, y, 106);
       const hub = new THREE.Mesh(rotor, solidMat); hub.position.set(x - 4, y, 106); hub.rotation.x = start; add(hub);
       moving.push((dt, wind) => { hub.rotation.x += 1.15 * turned(dt, wind); });          // 11 turns a minute
@@ -492,7 +503,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   // ---- the workshop beside the station, with the AWESim sign, and the TU Delft flag ----
   // a picture drawn in code; draw(ctx, w, h)
   const drawn = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
-  // the page's own logo (a <template> in index.html) on white, filling at most fw by fh of it
+  // the page's own logo (a <template> in index.html) on white, filling at most fw by fh of it; color: for a logo drawn in one colour
   function logoSign(id, color, w, h, fw, fh) {
     const svg = document.getElementById(id).content.querySelector("svg").cloneNode(true), [, , vw, vh] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
     for (const [k, v] of Object.entries({ xmlns: "http://www.w3.org/2000/svg", width: 2 * vw, height: 2 * vh, color })) svg.setAttribute(k, v);
@@ -517,12 +528,17 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
     way.push(ahead(0.85, g), ahead(0.55, 0.03), ahead(0.3, 0.12), ahead(0.1, p.z - 0.18), p.toArray());
     add(buildCable(way, mat(0x1c1c1d, { roughness: 0.7 })));
 
-    // the flag: a strip of small panels; a wave runs along it, larger towards the free end. It shows mirrored on the back, as a printed flag does
+    // the flag: a strip of small panels; a wave runs along it, larger towards the free end. The logo reads the right way on both sides
     const pole = new THREE.Group(), cloth = new THREE.PlaneGeometry(1.8, 1.2, 24, 8).rotateX(Math.PI / 2).translate(0.95, 0, 6.35), rest = cloth.attributes.position.array.slice();
     pole.position.set(hx + 11.5 * Math.cos(ang) - 8 * ct, hy + 11.5 * Math.sin(ang) - 8 * st, 0);
     pole.add(new THREE.Mesh(post(0.05, 0.06, 7, 8).translate(0, 0, 3.5), mat(0xe6e6e6)));
-    const flagMap = logoSign("tud-src", "#00a6d6", 600, 400, 0.86, 0.8);
-    pole.add(new THREE.Mesh(cloth, mat(0xffffff, { map: flagMap, side: THREE.DoubleSide, roughness: 0.9 }))); add(pole);
+    const flagMap = logoSign("tud-color-src", "", 600, 400, 0.86, 0.8);
+    // the back: the same moving cloth, with the picture turned round
+    const back = new THREE.BufferGeometry().setIndex(cloth.index), uv = cloth.attributes.uv.clone();
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+    back.setAttribute("position", cloth.attributes.position).setAttribute("normal", cloth.attributes.normal).setAttribute("uv", uv);
+    for (const [g, side] of [[cloth, THREE.FrontSide], [back, THREE.BackSide]]) pole.add(new THREE.Mesh(g, mat(0xffffff, { map: flagMap, side, roughness: 0.9 })));
+    add(pole);
     let t = 0;
     const wave = (dt, wind) => {
       t += dt * Math.min(1.3, 0.3 + wind / 12);
@@ -564,11 +580,11 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
 
   // ---- the kite's shadow: its own surfaces pressed flat onto the grass along the sunlight ----
   // stencil: where two surfaces overlap, the second one doesn't darken the grass again
-  const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0c1408, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
+  const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0c1408, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
-  const flat = new THREE.Matrix4().set(1, 0, -sunDir.x / sunDir.z, 0, 0, 1, -sunDir.y / sunDir.z, 0, 0, 0, 0, 0.04, 0, 0, 0, 1), shades = [];
+  const flat = new THREE.Matrix4().set(1, 0, -sunDir.x / sunDir.z, 0, 0, 1, -sunDir.y / sunDir.z, 0, 0, 0, 0, 0.04, 0, 0, 0, 1), shades = [], shadeMats = [];
   function shadowOf(object) {                            // returns the shadow's material
-    const shade = shadeMat.clone();
+    const shade = shadeMat.clone(); shade.opacity = LOOK.kiteShadow; shadeMats.push(shade);
     const seen = new Set();                              // two meshes on one geometry (the canopy's sides) throw one shadow; thin lines, knots and stickers (userData.flat) none
     object.traverse((of) => {
       if (!of.isMesh || of.isInstancedMesh || of.userData.flat || seen.has(of.geometry)) return;
@@ -578,17 +594,19 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
     return shade;
   }
 
+  waiting.push(fetchLook(LOOK)); onLook(dress);
   const grassAt = new THREE.Vector3(...GRASS_AT, 0);
   let frame = 0, high = false;
   return {
     birds,
     shadowOf,
     setQuality(q) { high = q === "high"; if (high && !grass.children.length) plantGrass(); },
+    fetch: (time) => fetchLook(LOOKS[time]),
     images: waiting, ready: Promise.all(waiting),
     sunDir,
     beforeRender(dt, wind) {
       if (dt > 0) for (const m of moving) m(dt, wind);
-      renderer.shadowMap.needsUpdate = high || frame++ % 2 === 0;   // every other frame is enough for the drum and the windsock
+      renderer.shadowMap.needsUpdate = sun.intensity > 0 && (high || frame++ % 2 === 0);   // every other frame is enough for the drum and the windsock
       for (const { m, of, object } of shades) {
         m.visible = object.visible && object.position.z > 0;
         if (m.visible) { of.updateWorldMatrix(true, false); m.matrix.multiplyMatrices(flat, of.matrixWorld); m.matrixWorldNeedsUpdate = true; }

@@ -1,8 +1,10 @@
-// The flight log (issue 19): the flights that ended, kept in this browser (localStorage), newest first.
+// The flight log (issue 19): the flights the player saved, kept in this browser (localStorage), newest first.
 //
 //   flights()          the saved flights
 //   addFlight(f, makeRoom)   puts one on top; the oldest go once there are more than KEEP. makeRoom(): called when the
-//                      storage is full, before any line goes; true if it freed something
+//                      storage is full, before any line goes; true if it freed something. Returns false if the browser won't
+//                      store it: kept until the page closes
+//   removeFlight(at)   takes one out
 //   clearFlights()     removes them all
 //   flightDate(ms)     "Today 16:42", "Yesterday 21:08", "19 Dec 18:14"
 //   statusWord(result) how the flight ended, as shown: flights saved before 22 Dec 2026 hold two older words
@@ -21,9 +23,15 @@ export function addFlight(f, makeRoom = () => false) {
   const list = [f, ...flights()].slice(0, KEEP);       // read again each time: another tab may have added one
   // storage full: other things first, then the oldest half goes, until it fits
   for (let n = list.length; n >= 1; n = makeRoom() ? n : Math.floor(n / 2)) {
-    try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, flights: list.slice(0, n) })); unsaved = null; return; } catch (e) { /* full, or off */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, flights: list.slice(0, n) })); unsaved = null; return true; } catch (e) { /* full, or off */ }
   }
   unsaved = list;
+  return false;
+}
+export function removeFlight(at) {
+  const list = flights().filter((f) => f.at !== at);
+  if (unsaved) { unsaved = list; return; }
+  try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, flights: list })); } catch (e) { /* storage off */ }
 }
 export function clearFlights() {
   unsaved = null;

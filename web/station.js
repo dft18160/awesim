@@ -7,7 +7,9 @@
 //   station.update(o, dt)     once a frame: the drum turns, the wound band and the level wind follow the tether length o.L
 //   station.exit(L, dir)      where the tether leaves the guide rollers, going off in direction dir (both world); bends the drawn tether round them
 //   station.drum              the drum's centre (station axes), for the drum view's camera
+//   station.beacon            { at, lens }: the middle of the yellow warning beacon's lens (world), and its material; night.js makes it flash
 import * as THREE from "three";
+import { onLook } from "awesim/timeofday";
 
 const LIFT = 0.16;                                     // [m] the platform's underside over the grass: room for the skid
 const DECK = 0.3;                                      // [m] the platform's top, and everything on it
@@ -23,6 +25,11 @@ const LIE_1 = 0.198, STAND = 0.27, LIE_2 = 0.342;      // [m] the pairs' places 
 const LIE_R = 0.03, LIE_H = 0.1, STAND_R = 0.036, STAND_H = 0.115;   // [m] radius and half length; the outer lying pair is as wide as the tether swings
 const VAULT_X = 1.43, VAULT_Z = 2.3, VAULT_L = 5.8;    // [m] half width, height, length of the glass
 const OPENING = 1.45;                                  // [m] half the opening's length; each hatch is as long
+const HOOPS = [-VAULT_L / 2, -OPENING, OPENING, VAULT_L / 2];   // [m] where the vault's hoops stand along it
+// a point on hoop n (0 to 3), at an angle round the vault from the kite side over the top, in the world's frame; out: away from the glass
+export function hoopAt(n, angle) {
+  return { at: new THREE.Vector3(VAULT_X * Math.cos(angle), HOOPS[n], LIFT + DECK + VAULT_Z * Math.sin(angle)), out: new THREE.Vector3(VAULT_Z * Math.cos(angle), 0, VAULT_X * Math.sin(angle)).normalize() };
+}
 const HATCH_TOP = 0.6 * Math.PI;                       // the opening's upper edge, as an angle round the vault from the kite side
 const HATCH_K = 1.035;                                 // the hatches run this much outside the fixed glass
 const TETHER_RESERVE = 25;                             // [m] always left on the drum (visual only)
@@ -30,10 +37,10 @@ const BAND = 1.11;                                     // [m] the whole tether o
 export const ROPE_R = 0.007;                           // [m] the drawn tether, a little thicker than the real one so it shows
 const SLACK = 0.004;                                   // [m] between the tether and the rollers, on each side
 
-const INK = 0x2a2e33, MAGENTA = 0xc0399a, GLASS = 0x41699a, GREY = "#7f878e";
+const INK = 0x2a2e33, MAGENTA = 0xc0399a, GREY = "#7f878e";
 
 // One mesh per material out of all of a group's meshes: some 500 parts in about 25 draw calls. Meshes marked keep stay as they are
-function bake(group) {
+export function bake(group) {
   const by = new Map();
   for (const m of [...group.children]) {
     if (!m.isMesh || m.userData.keep) continue;
@@ -94,13 +101,14 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) g.fillRect(i * 16 + 3, j * 32 + 4, 10, 24);
   }, [14, 34]) });
   // flat blue glass: one see-through layer, no reflection; it doesn't write depth, so what stands behind it still draws
-  const glass = new THREE.MeshBasicMaterial({ color: GLASS, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+  const glass = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const logoTex = new THREE.CanvasTexture(logo); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = aniso;
   const LOGO_H = logo.height / logo.width;
-  const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex, emissiveIntensity: 0.25 });
+  const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex });
   print.userData.order = 6;                              // on the glass
   const tudTex = new THREE.CanvasTexture(tud); tudTex.colorSpace = THREE.SRGBColorSpace; tudTex.anisotropy = aniso;
   const tudPrint = print.clone(); tudPrint.map = tudPrint.emissiveMap = tudTex;
+  onLook((look) => { glass.color.setHex(look.glass); glass.opacity = look.glassOpacity; print.emissiveIntensity = tudPrint.emissiveIntensity = look.print; });
 
   // ---- parts ----
   const add = (geo, mat, x, y, z, parent = G) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
@@ -380,7 +388,7 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
   // ---- the vault ----
   {
     const at = (t, y, k = 1) => new THREE.Vector3(VAULT_X * k * Math.cos(t), y, DECK + VAULT_Z * k * Math.sin(t));   // t: angle from the kite side over the top
-    const E = VAULT_L / 2, ys = [-E, -OPENING, OPENING, E];
+    const E = VAULT_L / 2, ys = HOOPS;
     const pane = (t0, t1, y0, y1, k = 1) => {
       const n = Math.ceil((t1 - t0) / 0.1), g = new THREE.PlaneGeometry(1, 1, n, 1), p = g.attributes.position;
       for (let i = 0; i <= n; i++) for (const row of [0, 1]) { const q = at(t0 + (t1 - t0) * i / n, row ? y1 : y0, k); p.setXYZ(row * (n + 1) + i, q.x, q.y, q.z); }
@@ -446,14 +454,12 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
       }) });
       add(new THREE.PlaneGeometry(0.2, 0.2), sign, xm, y - 0.014, DECK + 1.42).rotation.x = Math.PI / 2;
     }
-    // louvred vent low in the other end, amber beacon on the crown
+    // louvred vent low in the other end
     {
       const x = -0.55, y = E + 0.02;
       box(0.62, 0.03, 0.42, x, y, DECK + 0.36, std(0xffffff, 0.6, 0.4, { map: drawn(64, 128, (g) => { g.fillStyle = "#3a3f45"; g.fillRect(0, 0, 64, 128); for (let i = 0; i < 8; i++) { g.fillStyle = "#15171a"; g.fillRect(4, i * 16 + 9, 56, 6); g.fillStyle = "#5b6168"; g.fillRect(4, i * 16 + 6, 56, 3); } }) }));
       for (const z of [0.135, 0.585]) box(0.68, 0.045, 0.03, x, y, DECK + z, frame);
       for (const d of [-0.34, 0.34]) box(0.03, 0.045, 0.48, x + d, y, DECK + 0.36, frame);
-      const top = DECK + VAULT_Z;
-      cylZ(0.05, 0.03, 0, E, top + 0.035, black, G, 16); cylZ(0.04, 0.08, 0, E, top + 0.09, std(0xff9a14, 0.25, 0, { emissive: 0xff7a00, emissiveIntensity: 0.9 }), G, 16); cylZ(0.042, 0.01, 0, E, top + 0.135, black, G, 16);
     }
   }
 
@@ -463,6 +469,17 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     box(0.1, 0.3, 0.26, x, y, z, boxGrey); cylX(0.05, 0.09, x - 0.09, y + 0.05, z - 0.02, red, G, 16); cylX(0.058, 0.02, x - 0.055, y + 0.05, z - 0.02, rubber, G, 16);
     const ex = -DECK_W / 2 - 0.35, ey = 2.75;
     cylZ(0.011, 0.26, ex, ey, g + 0.11, copper, G, 8); tube([[ex, ey, g + 0.2], [ex + 0.12, ey - 0.03, g + 0.1], [ex + 0.26, ey - 0.05, g + 0.14]], 0.007, earthGreen);
+  }
+
+  // ---- warning beacon: on a post at the back left corner as the pilot sees it, just outside the glass and high enough to show over the bottom bar ----
+  const lens = std(0xffb000, 0.22, 0, { emissive: 0xff9500 }), beaconAt = new THREE.Vector3(-DECK_W / 2 + 0.03, DECK_L / 2 - 0.04, DECK + 1.2);
+  {
+    const { x, y, z } = beaconAt, foot = z - 0.115;
+    box(0.11, 0.07, 0.014, x + 0.005, y, DECK + 0.007, zinc); for (const e of [-1, 1]) bolt(x + 0.005 + e * 0.041, y, DECK + 0.02, "z", G, 0.009);
+    cylZ(0.019, foot - DECK, x, y, (DECK + foot) / 2, zinc, G, 16);
+    cylZ(0.05, 0.02, x, y, foot + 0.01, black); cylZ(0.078, 0.035, x, y, foot + 0.0375, black);
+    cylZ(0.068, 0.11, x, y, z - 0.005, lens, G, 32); add(new THREE.SphereGeometry(0.068, 32, 12, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.55, 1), lens, x, y, z + 0.05).rotation.x = Math.PI / 2;
+    for (const h of [-0.035, 0, 0.035]) add(new THREE.TorusGeometry(0.068, 0.004, 6, 32), lens, x, y, z + h);      // its ribs
   }
 
   for (const g of [G, drum, runner, chain.turn]) bake(g);
@@ -481,7 +498,7 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     lastTurn.position.y = runner.position.y = last; carry(last);
   }
   return {
-    group: G, drum: new THREE.Vector3(DRUM_X, 0, DRUM_Z),
+    group: G, drum: new THREE.Vector3(DRUM_X, 0, DRUM_Z), beacon: { at: beaconAt.clone().setZ(beaconAt.z + LIFT), lens },
     update(o, dt) {
       follow(o.L);
       drum.rotation.y -= o.vWinch / rTurn * dt;          // rim speed = tether speed; the tether leaves from the bottom

@@ -8,6 +8,7 @@
 //   saveRecording(at, rec)    stored under the flight's time in the log; false: not stored, kept until the page closes
 //   recording(at)             a stored one, or null
 //   recorded(kept)            the times that have one, newest first; kept: true leaves out the ones only this page has
+//   removeRecording(at)
 //   dropOldest()              makes room: true if one went
 //   clearRecordings()
 //   openRecording(rec, windSpeed)   to play it: { t0, t1, state(t), pos(t), ... }, see there
@@ -98,6 +99,7 @@ export function dropOldest() {
   if (at !== undefined) localStorage.removeItem(KEY + at);
   return at !== undefined;
 }
+export function removeRecording(at) { unsaved.delete(at); try { localStorage.removeItem(KEY + at); } catch (e) { /* storage off */ } }
 export function saveRecording(at, rec) {
   let text, size = 0;
   try {
