@@ -82,7 +82,7 @@ export function buildReview(el, kit) {
   const flying = (i) => !rec.flag(i, "broken") && !rec.flag(i, "collapsed") && !rec.flag(i, "launching") && !rec.flag(i, "crashed");
   const outIn = (is) => [is.filter((i) => !rec.flag(i, "in")), is.filter((i) => rec.flag(i, "in"))];
   const poly = (pts, X, Y, col, w, more = "") => pts.length > 1 ? `<polyline points="${ptsOf(pts, X, Y)}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"${more}/>` : "";
-  const cloud = (pts, X, Y, col) => pts.length ? `<path d="${pts.map(([x, y]) => `M${X(x).toFixed(1)} ${Y(y).toFixed(1)}h0`).join("")}" fill="none" stroke="${col}" stroke-width="4.4" stroke-linecap="round"/>` : "";   // dots: strokes without a length
+  const cloud = (pts, X, Y, col) => pts.length ? `<path d="${pts.map(([x, y]) => `M${X(x).toFixed(1)} ${Y(y).toFixed(1)}h.01`).join("")}" fill="none" stroke="${col}" stroke-width="4.4" stroke-linecap="round"/>` : "";   // dots: round strokes of next to no length (of none at all, Firefox draws them as stripes)
   const ring = (x, y, col) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#fff" stroke="${col}" stroke-width="1.5"/>`;
   const some = (is, n) => { const k = Math.ceil(is.length / n); return k > 1 ? is.filter((_, j) => j % k === 0) : is; };   // at most n of them, evenly
   // the frame of a plot of one value over another, on the zoomed part if there is one
@@ -201,7 +201,7 @@ export function buildReview(el, kit) {
     return n / 2;
   }
   const PLOTS = [["Flight", ["power", "Power"], ["energy", "Energy"], ["force", "Tether force"], ["reel", "Reel speed"], ["length", "Tether length"], ["height", "Altitude"], ["alpha", "Angle of attack"], ["beta", "Sideslip"]],
-    ["Cycles", ["bars", "Mean power per cycle"], ["winch", "Winch curve, all cycles"]], ["Kite", ["path", "Flight path"], ["polar", "Polar, all points"]], ["Wind", ["wind", "Wind at the kite"]]];
+    ["Cycles", ["bars", "Mean power per cycle"], ["winch", "Winch curve"]], ["Kite", ["path", "Flight path"], ["polar", "Polar plots"]], ["Wind", ["wind", "Wind at the kite"]]];
   const NAMES = Object.fromEntries(PLOTS.flatMap(([, ...ps]) => ps)), ORDER = Object.keys(NAMES);
   // the stretches of [a, b] with one set wind: [from, to, wind]
   function steps(a, b) {
@@ -254,15 +254,6 @@ export function buildReview(el, kit) {
   // back under the grid, g cut off at the plot area's edge, the words over it
   const svgOf = (fr, back, g, labs) => `<svg viewBox="0 0 ${fr.W} ${fr.H}"><defs><clipPath id="rvclip"><rect x="${fr.L}" y="${fr.T - 1}" width="${fr.R - fr.L + 1}" height="${fr.B - fr.T + 2}"/></clipPath></defs>${back}${fr.g}<g clip-path="url(#rvclip)">${g}</g>${labs}<g class="rvcur"></g></svg>`;
 
-  // what a flight opens on: [plot, time]. A run that ended badly at the moment and the plot that explain it
-  function opening() {
-    const how = rec.result ?? "", [t, why] = (rec.flag(rec.times.length - 1, "collapsed") && rec.collapses.at(-1)) || [rec.t1, ""], strike = rec.strikes?.at(-1);
-    if (/^Crash/.test(how)) return [why.includes("sideslip") ? "beta" : why ? "alpha" : "height", t];
-    if (how === "Strikeout" && strike) return [strike.cause === "Overspeed" ? "reel" : "force", strike.t];
-    if (rec.broken) return [rec.broken.cause === "max length" ? "length" : "force", rec.broken.t];
-    return ["power", rec.t1];
-  }
-
   // ---- the window ----
   const $ = (s) => el.querySelector(s);
   const WORDS = ["Phase", "Counted"];                  // words start at the left of their box, numbers end at its right
@@ -288,8 +279,7 @@ export function buildReview(el, kit) {
     flown = r.cycles.map((c, k) => ({ ...c, n: k + 1 }));
     rec = { ...r, cycles: flown.filter((c) => (c.t1 ?? r.t1) - Math.max(c.t0, r.t0) > 1) };
     info = i; api.open = true; zoom = null; widths = {};
-    [plot, cursor] = opening();
-    const c = cycleAt(cursor); cycle = plot === "power" || c < 0 ? null : c;   // after a crash, a break or the last strike: its own cycle
+    plot = "power"; cycle = null; cursor = rec.t1;     // every flight opens on the same plot, whatever ended it
     const n = rec.cycles.length, w = rec.changes.at(-1)[1];
     el.innerHTML = `<div class="win rvw"><div class="shead"><h2>Flight review</h2><span data-logo></span></div>
 <div class="rvtop"><button class="rvsel"><span></span><svg width="13" height="9"><polygon points="0,0 13,0 6.5,9" fill="currentColor"/></svg></button>
