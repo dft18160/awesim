@@ -4,7 +4,7 @@
 //   sign: a texture of the logo on white; roofSign: a canvas with the logo in white, painted on the upwind roof, or null: rooflights there instead
 import * as THREE from "three";
 import { makeKit, yardMaterials } from "awesim/parts";
-import { LOOK } from "awesim/timeofday";
+import { onLook } from "awesim/timeofday";
 
 const WALL = "#41474b", TRIM = 0x2a2e33, LIGHT = 0xc6cac9, ZINC = 0xa3a9ad, DARK = 0x16191c, CONCRETE = 0x9b9992, GLASS = 0x27343d, WOOD = 0xa58a63, WOOD2 = 0x8c7452;
 
@@ -21,7 +21,7 @@ export function buildWorkshop({ size, sign, roofSign = null, aniso = 4 }) {
   const { l: L, w: W, eave: E, ridge: R } = size, group = new THREE.Group(), kit = makeKit(), slope = Math.atan2(R - E, W / 2), run = Math.hypot(R - E, W / 2);
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const folds = foldMap(aniso), mats = yardMaterials();
-  mats.glass.emissive.setHex(0xffb060); mats.glass.emissiveIntensity = LOOK.windows;     // lit from inside after dark
+  mats.glass.emissive.setHex(0xffb060); onLook((look) => { mats.glass.emissiveIntensity = look.windows; });     // lit from inside after dark
   // weather on a sheet w x h [m]: sheets of slightly different age, laps, streaks from the top, mud splashed up from the ground
   const weather = (base, w, h, mud, lap) => {
     const K = Math.min(64, 1536 / w), t = drawn(Math.round(w * K), Math.round(h * K), (g, pw, ph) => {
@@ -127,9 +127,10 @@ export function buildWorkshop({ size, sign, roofSign = null, aniso = 4 }) {
   group.add(...kit.meshes(mats));
 
   // ---- signs: boards on posts off the wall; the roof's is paint on the sheets ----
-  const signM = new THREE.MeshStandardMaterial({ map: sign, roughness: 0.5, emissive: 0xffffff, emissiveMap: sign, emissiveIntensity: LOOK.sign, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), side = makeKit();
+  const signM = new THREE.MeshStandardMaterial({ map: sign, roughness: 0.5, emissive: 0xffffff, emissiveMap: sign, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), side = makeKit();
   const board = (a, off, x, z, w, h) => { side.frame = new THREE.Matrix4().makeRotationZ(a).multiply(new THREE.Matrix4().makeTranslation(x, -off, z)); side.soft("steel", ZINC, [w + 0.06, 0.05, h + 0.06], [0, -0.05, 0], 0.008); side.label("sign", [0, 0, 1, 1], [w, h], [0, -0.077, 0]); };
   board(Math.PI / 2, L / 2, 0, 5.18, 3.9, 1.14);
+  onLook((look) => { signM.emissiveIntensity = look.sign; });
   group.add(...side.meshes({ steel: mats.steel, sign: signM }));
   if (roofSign) {
     const w = 10.5, h = w * roofSign.height / roofSign.width, c = document.createElement("canvas"); c.width = 2048; c.height = Math.round(2048 * h / w); const g = c.getContext("2d"); g.drawImage(roofSign, 0, 0, c.width, c.height);

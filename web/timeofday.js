@@ -1,9 +1,11 @@
 // The time of day (issue 05): day, dusk or a clear moonlit night. One place for everything that differs between them;
 // the lamps themselves are in night.js. Only a look: the wind and the physics stay the same.
 //
-//   TIME   "day", "dusk" or "night": from the address (&tod=), day without it. Like the kite, each is its own page load
-//   LOOK   its colours and lights, used by scenery.js, station.js, workshop.js, wind.js, trails.js,
-//          night.js and game.js
+//   TIME         "day", "dusk" or "night": at first from the address (&tod=), day without it
+//   LOOK         its colours and lights, used by scenery.js, station.js, workshop.js, wind.js, trails.js, night.js and game.js
+//   setTime(t)   changes both, at once
+//   onLook(f)    f(LOOK) now and after every change: whoever draws something that differs puts its colours in there
+//   LOOKS        all three
 //
 // The land's image has the sun's shadows painted in. At night the moon stands where the sun stands by day, so the same image
 // fits; dusk has no sun left and uses a second image without shadows (ground_dusk_4096.jpg, otherwise the same).
@@ -24,7 +26,7 @@ const DAY = {
   lamps: 0, stars: 0, canopy: 0,
 };
 const DARK = { print: 0.75, cloth: 0.05, glassOpacity: 0.34 };
-const LOOKS = {
+export const LOOKS = {
   day: DAY,
   dusk: { ...DAY, ...DARK,
     sky: "sky_dusk.jpg", land: "ground_dusk_4096.jpg", painted: false, haze: [92, 78, 92], skySun: 0.62, skyTurn: 0.62,
@@ -38,5 +40,12 @@ const LOOKS = {
     greenhouse: 0.5, windows: 0.85, sign: 0.55, lamps: 1, stars: 0.45, canopy: 0.26 },
 };
 const asked = new URLSearchParams(location.search).get("tod");
-export const TIME = Object.hasOwn(LOOKS, asked ?? "") ? asked : "day";
-export const LOOK = LOOKS[TIME];
+export let TIME = Object.hasOwn(LOOKS, asked ?? "") ? asked : "day";
+export let LOOK = LOOKS[TIME];
+const users = [];
+export function onLook(f) { users.push(f); f(LOOK); }
+export function setTime(t) {
+  if (t === TIME) return;
+  TIME = t; LOOK = LOOKS[t];
+  for (const f of users) f(LOOK);
+}

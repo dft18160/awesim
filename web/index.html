@@ -317,6 +317,11 @@
      card grows and its content fades in, together (0.2 s); closing, the same together, reversed */
   :is(#menu, #pause, #leave, #results, #review, #count, #tour) { opacity: 0; transition: opacity .2s ease-in; }
   :is(#menu, #pause, #leave, #results, #review, #count, #tour).ov-in { opacity: 1; transition: opacity .2s ease-out; }
+  /* the scene behind the menus: less dimmed than behind the cards, the least after dark; it changes with the shot (game.js MENU_FADE) */
+  #menu { background: rgba(16,18,22,0.28); }
+  #menu.ov-in { transition: opacity .2s ease-out, background-color 1.2s; }
+  :root[data-tod="dusk"] #menu { background: rgba(16,18,22,0.16); }
+  :root[data-tod="night"] #menu { background: rgba(16,18,22,0.08); }
   :is(#pause, #leave, #results, #review) > .win { scale: .94; transition: scale .2s ease-in; }
   :is(#pause, #leave, #results, #review).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
   :is(#pause, #leave, #results, #review) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
@@ -867,6 +872,7 @@
     "awesim/kite": "./kite.js",
     "awesim/trails": "./trails.js",
     "awesim/views": "./views.js",
+    "awesim/showcase": "./showcase.js",
     "awesim/wind": "./wind.js",
     "awesim/kcucam": "./kcucam.js",
     "awesim/rover": "./rover.js",

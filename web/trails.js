@@ -6,7 +6,7 @@
 // four neighbouring points from one list, and the list moves up by a single point per quad: a new shape only means
 // writing the points once.
 import * as THREE from "three";
-import { LOOK } from "awesim/timeofday";
+import { onLook } from "awesim/timeofday";
 
 // How much of a closed loop shows at its point f: all of it (span 0), or a piece around the point `now`: it starts `behind` points
 // before it and runs span points past it, faded over the outer half at both ends. around: the loop's number of points
@@ -88,10 +88,11 @@ function stroke(p, { color, width = 0, edge = 0, tail = 1, diameter = 0, opacity
 
 // the tether, at its drawn thickness [m]
 const TETHER_FADE = [3, 12];                           // [m] from the station
-export function buildTether({ max, color, diameter }) {
-  const p = path(max), mesh = stroke(p, { color, diameter });
+export function buildTether({ max, diameter }) {
+  const p = path(max), mesh = stroke(p, { color: 0xffffff, diameter });
   // at the station it has the colour of the tether on the drum under the lamps, further out the one that shows against the sky
-  const u = mesh.material.uniforms; u.fade.value.set(...TETHER_FADE); u.near.value.setHex(LOOK.tetherNear);
+  const u = mesh.material.uniforms; u.fade.value.set(...TETHER_FADE);
+  onLook((look) => { u.color.value.setHex(look.tether); u.near.value.setHex(look.tetherNear); });
   return { mesh, set: p.set };
 }
 
@@ -126,7 +127,7 @@ export function buildOptimum({ ghost }) {
   const FINE = 4, group = new THREE.Group(), line = new THREE.Group(), loopNow = { now: { value: 0 }, span: { value: 0 }, behind: { value: 0 }, around: { value: 1 } };
   const paths = [[MAGENTA, 1], [VIOLET, 0]].map(([color, side]) => {
     const p = path(4000);
-    const strokes = [stroke(p, { color: DARK, width: LOOK.pathEdge.width, edge: LOOK.pathEdge.metres, opacity: LOOK.pathEdge.opacity, loop: loopNow }), stroke(p, { color, width: 3, opacity: 0.92, order: 3.5, loop: loopNow })];
+    const strokes = [stroke(p, { color: DARK, loop: loopNow }), stroke(p, { color, width: 3, opacity: 0.92, order: 3.5, loop: loopNow })];
     line.add(...strokes);
     return { p, side, strokes };
   });
@@ -139,6 +140,12 @@ export function buildOptimum({ ghost }) {
   zone.renderOrder = 2; line.add(zone); group.add(line, ghost);
   const full = new Map();                              // every material's own opacity
   group.traverse((o) => { if (o.material?.colorWrite) full.set(o.material, o.material.uniforms?.opacity.value ?? o.material.opacity); });
+  let shown = 1;                                       // fade()'s last
+  const fade = (k) => { shown = k; for (const [m, a] of full) if (m.uniforms) m.uniforms.opacity.value = a * k; else m.opacity = a * k; };
+  onLook(({ pathEdge: { width, metres, opacity } }) => {
+    for (const { strokes: [{ material: m }] } of paths) { m.uniforms.width.value = width; m.uniforms.edge.value = metres; full.set(m, opacity); }
+    fade(shown);
+  });
   let loop = null, side = [], beside = null;            // beside: near()'s last answer
   const box = new THREE.Box3();
   const m = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(), a = new THREE.Vector3();
@@ -189,6 +196,6 @@ export function buildOptimum({ ghost }) {
       }
       return beside = (best + n) % n;
     },
-    fade(k) { for (const [m, a] of full) if (m.uniforms) m.uniforms.opacity.value = a * k; else m.opacity = a * k; },   // 0 not there .. 1 as always
+    fade,                                              // 0 not there .. 1 as always
   };
 }

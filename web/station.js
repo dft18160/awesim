@@ -8,7 +8,7 @@
 //   station.exit(L, dir)      where the tether leaves the guide rollers, going off in direction dir (both world); bends the drawn tether round them
 //   station.drum              the drum's centre (station axes), for the drum view's camera
 import * as THREE from "three";
-import { LOOK } from "awesim/timeofday";
+import { onLook } from "awesim/timeofday";
 
 const LIFT = 0.16;                                     // [m] the platform's underside over the grass: room for the skid
 const DECK = 0.3;                                      // [m] the platform's top, and everything on it
@@ -100,13 +100,14 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) g.fillRect(i * 16 + 3, j * 32 + 4, 10, 24);
   }, [14, 34]) });
   // flat blue glass: one see-through layer, no reflection; it doesn't write depth, so what stands behind it still draws
-  const glass = new THREE.MeshBasicMaterial({ color: LOOK.glass, transparent: true, opacity: LOOK.glassOpacity, depthWrite: false, side: THREE.DoubleSide });
+  const glass = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const logoTex = new THREE.CanvasTexture(logo); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = aniso;
   const LOGO_H = logo.height / logo.width;
-  const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex, emissiveIntensity: LOOK.print });
+  const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex });
   print.userData.order = 6;                              // on the glass
   const tudTex = new THREE.CanvasTexture(tud); tudTex.colorSpace = THREE.SRGBColorSpace; tudTex.anisotropy = aniso;
   const tudPrint = print.clone(); tudPrint.map = tudPrint.emissiveMap = tudTex;
+  onLook((look) => { glass.color.setHex(look.glass); glass.opacity = look.glassOpacity; print.emissiveIntensity = tudPrint.emissiveIntensity = look.print; });
 
   // ---- parts ----
   const add = (geo, mat, x, y, z, parent = G) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };

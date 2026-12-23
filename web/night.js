@@ -1,10 +1,11 @@
 // What is lit at dusk and at night (issue 05): the kite, the station and its floodlights, the windsock, the warehouse, the
-// rover, the farms, the village and the turbines, and the stars at night. Rendering only. Not used by day.
+// rover, the farms, the village and the turbines, and the stars at night. Rendering only. By day all of it is
+// there but hidden, and the kite's cloth unlit.
 //
-//   const night = buildNight({ scene, renderer, craft, kite, rover, sock });
-//      craft: what flies, a group (the kite or the aircraft); kite: the soft kite's model (kite.js), or null for an aircraft
+//   const night = buildNight({ scene, renderer, crafts, rover, sock });
+//      crafts: what can fly, [{ group, kite }]: the soft kite, with its model (kite.js), and an aircraft, without; only the one that is visible has its lights on
 //      rover: rover.js, or null; sock: [x, y, z] of the windsock's red light
-//   night.update(dt)   once a frame, after the kite is placed; dt [s] real time (the flashing lights' clock)
+//   night.update(dt)   once a frame, after what flies is placed; dt [s] real time (the flashing lights' clock)
 //
 // Every lamp you see is a soft dot, all in one draw call; the stars are another. Only the lamps at the station and the warehouse
 // throw light on things (LIGHTS below): each of those costs time in every pixel, so keep them few. They throw no shadows.
@@ -14,7 +15,7 @@
 // and white behind are as on aircraft. The rest is ours.
 import * as THREE from "three";
 import { LAYOUT } from "awesim/layout";
-import { LOOK } from "awesim/timeofday";
+import { LOOK, LOOKS, onLook } from "awesim/timeofday";
 import { SCENERY_LAYER, TURBINES, VILLAGE } from "awesim/scenery";
 import { bake, hoopAt } from "awesim/station";
 
@@ -36,7 +37,7 @@ function lampDots() {
       const g = new THREE.BufferGeometry(), put = (name, n, of) => { const a = new THREE.Float32BufferAttribute(list.flatMap(of), n); g.setAttribute(name, a); return a; };
       place = put("position", 3, (l) => l.at); put("color", 3, (l) => l.color.toArray()); put("size", 2, (l) => [l.size, l.px]); put("blink", 3, (l) => l.blink);
       const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        uniforms: { height: { value: 1 }, time: { value: 0 }, haze: { value: LOOK.hazeDensity } },
+        uniforms: { height: { value: 1 }, time: { value: 0 }, haze: { value: 0 } },
         vertexShader: `
           attribute vec3 color, blink; attribute vec2 size; uniform float height, time, haze; varying vec3 vColor;
           void main() {
@@ -134,8 +135,8 @@ function endsOf(craft) {
   return out;
 }
 
-export function buildNight({ scene, renderer, craft, kite, rover, sock }) {
-  const k = LOOK.lamps, dots = lampDots(), group = new THREE.Group();
+export function buildNight({ scene, renderer, crafts, rover, sock }) {
+  const dots = lampDots(), group = new THREE.Group();
   let seed = 9; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;     // the same windows lit on every visit
 
   // ---- far away: the turbines, the village, the farms, the bridge ----
@@ -160,8 +161,8 @@ export function buildNight({ scene, renderer, craft, kite, rover, sock }) {
   }
 
   // ---- LIGHTS: the station's floodlights and the strip inside it, the lamp over the warehouse's door ----
-  const lights = [];
-  const spot = (at, target, color, power, angle, reach) => { const l = new THREE.SpotLight(color, power * k, reach, angle, 1, 1.6); l.position.copy(at); l.target.position.copy(target); lights.push(l, l.target); };
+  const lights = [], hidden = [];                      // hidden: what by day isn't there
+  const spot = (at, target, color, power, angle, reach) => { const l = new THREE.SpotLight(color, power, reach, angle, 1, 1.6); l.position.copy(at); l.target.position.copy(target); lights.push(l, l.target); };
   {
     const mats = { cast: new THREE.MeshStandardMaterial({ color: 0x5a6067, roughness: 0.55, metalness: 0.35 }), zinc: new THREE.MeshStandardMaterial({ color: 0xa4abb1, roughness: 0.5, metalness: 0.5 }), leds: new THREE.MeshBasicMaterial({ map: ledField() }) };
     const lamps = new THREE.Group(), add = (o) => lamps.add(o), box = (w, h, d, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); return o; };
@@ -183,8 +184,8 @@ export function buildNight({ scene, renderer, craft, kite, rover, sock }) {
     lamps.traverse((o) => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry, o.material); o.matrixWorld.decompose(m.position, m.quaternion, m.scale); flat.add(m); } });
     bake(flat); group.add(flat);
     // inside: a strip under the ridge, and its light (the drum view shows it too)
-    const strip = box(0.05, 5.2, 0.03, new THREE.MeshBasicMaterial({ color: 0xf2f8ff }), -0.25, 0, 2.62), inside = new THREE.PointLight(INSIDE, 30 * k, 9, 1.8);
-    inside.position.set(0, 0, 2.15); lights.push(inside); strip.layers.enableAll(); scene.add(strip);
+    const strip = box(0.05, 5.2, 0.03, new THREE.MeshBasicMaterial({ color: 0xf2f8ff }), -0.25, 0, 2.62), inside = new THREE.PointLight(INSIDE, 30, 9, 1.8);
+    inside.position.set(0, 0, 2.15); lights.push(inside); strip.layers.enableAll(); scene.add(strip); hidden.push(strip);
   }
   // the warehouse, on its own axes: u along it, v across, from its middle
   {
@@ -197,29 +198,44 @@ export function buildNight({ scene, renderer, craft, kite, rover, sock }) {
   dots.add([-0.45, -1.5, 2.95], AMBER, 1.5, 4, [1.4, 0.16, 0]);                       // the station's beacon
 
   // ---- the kite's or the aircraft's own lights, placed every frame; and a lamp that lights the kite's cloth from inside ----
-  const big = kite ? 1 : 1.6, away = [0, 0, HIDDEN];
-  const nav = { left: dots.add(away, RED, 1.5 * big, 6), right: dots.add(away, GREEN, 1.5 * big, 6), tail: dots.add(away, 0xffffff, big, 4), flash: dots.add(away, FLASH, 2.4 * big, 6, [1.2, 0.12, 0.3]) };
-  const ends = kite ? null : endsOf(craft);
-  // where they are in the craft's own frame: the soft kite's nose is toward -x with z up, so its left is -y; its shape changes in flight
-  const lightsOf = () => {
-    if (ends) return { ...ends, flash: new THREE.Vector3(0, 0, 0.3) };                 // aircraft: x forward, y right, z down
-    const { le, te } = kite, n = le.length - 1, [a, b] = le[0].y < le[n].y ? [0, n] : [n, 0];
-    return { left: le[a], right: le[b], tail: te[Math.floor(te.length / 2)], flash: new THREE.Vector3(0, 0, -0.15) };   // on the KCU
-  };
-  if (kite) for (const { material: m } of [kite.top, kite.under]) { m.emissive.setHex(0xfff4e0); m.emissiveMap = m.map; m.emissiveIntensity = LOOK.canopy; }
+  const away = [0, 0, HIDDEN], cloths = [];
+  const flyers = crafts.map(({ group: craft, kite }) => {
+    const big = kite ? 1 : 1.6, ends = kite ? null : endsOf(craft);
+    const nav = { left: dots.add(away, RED, 1.5 * big, 6), right: dots.add(away, GREEN, 1.5 * big, 6), tail: dots.add(away, 0xffffff, big, 4), flash: dots.add(away, FLASH, 2.4 * big, 6, [1.2, 0.12, 0.3]) };
+    // where they are in the craft's own frame: the soft kite's nose is toward -x with z up, so its left is -y; its shape changes in flight
+    const lightsOf = () => {
+      if (ends) return { ...ends, flash: new THREE.Vector3(0, 0, 0.3) };                 // aircraft: x forward, y right, z down
+      const { le, te } = kite, n = le.length - 1, [a, b] = le[0].y < le[n].y ? [0, n] : [n, 0];
+      return { left: le[a], right: le[b], tail: te[Math.floor(te.length / 2)], flash: new THREE.Vector3(0, 0, -0.15) };   // on the KCU
+    };
+    if (kite) for (const { material: m } of [kite.top, kite.under]) { cloths.push({ m, day: [m.emissiveMap ? m.emissive.getHex() : 0, m.emissiveIntensity] }); m.emissiveMap = m.map; m.needsUpdate = true; }
+    return { craft, nav, lightsOf };
+  });
   // ---- the launch rover: two headlamps and an amber beacon, from the KCU's place on the ground ----
   const roverLamps = rover ? [[9, -0.55, 0.66, WHITE], [9, 0.55, 0.66, WHITE], [12.15, -0.75, 1.05, AMBER]].map(([x, y, z, c], i) => ({ x, y, z, i: dots.add(away, c, 1.5, 3, i === 2 ? [1, 0.2, 0.5] : undefined) })) : [];
 
   const { dots: points, uniforms } = dots.build();
-  group.add(points); if (LOOK.stars) group.add(buildStars(Math.round(2600 * LOOK.stars), rnd));
+  const stars = buildStars(Math.round(2600 * LOOKS.night.stars), rnd);
+  group.add(points, stars);
   group.traverse((o) => o.layers.set(SCENERY_LAYER)); scene.add(group);
 
+  const power = lights.map((l) => l.intensity);
+  onLook((look) => {
+    const dark = look.lamps > 0;
+    for (const o of [group, ...lights, ...hidden]) o.visible = dark;
+    lights.forEach((l, i) => { if (l.isLight) l.intensity = power[i] * look.lamps; });
+    stars.visible = look.stars > 0; uniforms.haze.value = look.hazeDensity;
+    for (const { m, day } of cloths) { m.emissive.setHex(dark ? 0xfff4e0 : day[0]); m.emissiveIntensity = dark ? look.canopy : day[1]; }
+  });
   const v = new THREE.Vector3(), size = new THREE.Vector2();
   return {
     update(dt) {
+      if (!group.visible) return;
       uniforms.time.value += dt; uniforms.height.value = renderer.getDrawingBufferSize(size).y;
-      craft.updateMatrixWorld();
-      const at = lightsOf(); for (const name in nav) dots.move(nav[name], v.copy(at[name]).applyMatrix4(craft.matrixWorld));
+      for (const { craft, nav, lightsOf } of flyers) {
+        craft.updateMatrixWorld();
+        const at = lightsOf(); for (const name in nav) dots.move(nav[name], craft.visible ? v.copy(at[name]).applyMatrix4(craft.matrixWorld) : v.set(0, 0, HIDDEN));
+      }
       const there = rover?.group.visible, p = rover?.group.position;
       for (const l of roverLamps) dots.move(l.i, there ? v.set(p.x + l.x, p.y + l.y, l.z) : v.set(0, 0, HIDDEN));
     },
