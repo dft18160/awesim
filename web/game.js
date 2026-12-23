@@ -1133,7 +1133,7 @@ function setHelpOpen(on) {
 // ---- the menus (06): title, Flight setup, Tutorial, Background ----
 // The logo: one source for every place it shows (the title, the rail, the pause and stop cards): the
 // <template id="logo-src"> in index.html; each place sizes it with CSS.
-const logoSrc = document.getElementById("logo-src"); const tudSrc = document.getElementById("tud-src");
+const logoSrc = document.getElementById("logo-src"); const tudSrc = document.getElementById("tud-intl-src");
 function fillLogos() {
   document.querySelectorAll("[data-logo]").forEach((el) => { if (!el.firstChild) el.append(logoSrc.content.cloneNode(true)); });
   document.querySelectorAll("[data-tud]").forEach((el) => { if (!el.firstChild) el.append(tudSrc.content.cloneNode(true)); });   // TU Delft

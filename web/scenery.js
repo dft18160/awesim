@@ -503,7 +503,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   // ---- the workshop beside the station, with the AWESim sign, and the TU Delft flag ----
   // a picture drawn in code; draw(ctx, w, h)
   const drawn = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
-  // the page's own logo (a <template> in index.html) on white, filling at most fw by fh of it
+  // the page's own logo (a <template> in index.html) on white, filling at most fw by fh of it; color: for a logo drawn in one colour
   function logoSign(id, color, w, h, fw, fh) {
     const svg = document.getElementById(id).content.querySelector("svg").cloneNode(true), [, , vw, vh] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
     for (const [k, v] of Object.entries({ xmlns: "http://www.w3.org/2000/svg", width: 2 * vw, height: 2 * vh, color })) svg.setAttribute(k, v);
@@ -528,12 +528,17 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
     way.push(ahead(0.85, g), ahead(0.55, 0.03), ahead(0.3, 0.12), ahead(0.1, p.z - 0.18), p.toArray());
     add(buildCable(way, mat(0x1c1c1d, { roughness: 0.7 })));
 
-    // the flag: a strip of small panels; a wave runs along it, larger towards the free end. It shows mirrored on the back, as a printed flag does
+    // the flag: a strip of small panels; a wave runs along it, larger towards the free end. The logo reads the right way on both sides
     const pole = new THREE.Group(), cloth = new THREE.PlaneGeometry(1.8, 1.2, 24, 8).rotateX(Math.PI / 2).translate(0.95, 0, 6.35), rest = cloth.attributes.position.array.slice();
     pole.position.set(hx + 11.5 * Math.cos(ang) - 8 * ct, hy + 11.5 * Math.sin(ang) - 8 * st, 0);
     pole.add(new THREE.Mesh(post(0.05, 0.06, 7, 8).translate(0, 0, 3.5), mat(0xe6e6e6)));
-    const flagMap = logoSign("tud-src", "#00a6d6", 600, 400, 0.86, 0.8);
-    pole.add(new THREE.Mesh(cloth, mat(0xffffff, { map: flagMap, side: THREE.DoubleSide, roughness: 0.9 }))); add(pole);
+    const flagMap = logoSign("tud-color-src", "", 600, 400, 0.86, 0.8);
+    // the back: the same moving cloth, with the picture turned round
+    const back = new THREE.BufferGeometry().setIndex(cloth.index), uv = cloth.attributes.uv.clone();
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+    back.setAttribute("position", cloth.attributes.position).setAttribute("normal", cloth.attributes.normal).setAttribute("uv", uv);
+    for (const [g, side] of [[cloth, THREE.FrontSide], [back, THREE.BackSide]]) pole.add(new THREE.Mesh(g, mat(0xffffff, { map: flagMap, side, roughness: 0.9 })));
+    add(pole);
     let t = 0;
     const wave = (dt, wind) => {
       t += dt * Math.min(1.3, 0.3 + wind / 12);
