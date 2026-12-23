@@ -37,7 +37,7 @@ the HUD shows the recommended tether span (the optimum's) and counts down to its
 The tether can be reeled in to nothing and out to its full length (415 m for the
 LEI-V3); paid out to the end, it runs off the drum and snaps there.
 
-Steer with `←/→` or `A/D`. `C` camera, `B` ground station view, `O` optimum path,
+Steer with `←/→` or `A/D`, as seen in the picture (in the *Chase* view: from the kite). `C` camera, `B` ground station view, `O` optimum path,
 `G` ghost, `I` info (standard, detailed, minimal), `X` break the tether, `P` pause, `Esc` menu, `H` help. Everything else has a button.
 
 **Scene** (Flight setup): day, dusk or a clear moonlit night, with the station, the kite and

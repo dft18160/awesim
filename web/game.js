@@ -359,7 +359,7 @@ function ghostWindIndex(w) {
   return best;
 }
 function updateGhost(o) {
-  const show = (ghostOn || pathShow !== "none") && GHOSTS.length > 0 && !inMenu && skyK > 0;
+  const show = (ghostOn || pathShow !== "none") && GHOSTS.length > 0 && !inMenu && skyK > 0 && gridK > 0;
   optimum.group.visible = show;
   if (!show) return;
   const k = ghostWindIndex(sim.cmd.windRef);
@@ -1112,7 +1112,7 @@ const HELP = {
 };
 if (PLANE) {
   HELP.easy = helpBody(helpHead(`${PLANE_TEXT.short}, Easy`, "Manual turning, reel-in and reel-out. An assist sets the bank and the angle of attack."),
-    [helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "turn (seen from the ground)"), H_SPACE], H_VIEW, H_RUN);
+    [helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "turn, as you see it"), H_SPACE], H_VIEW, H_RUN);
   HELP.hard = helpBody(helpHead(`${PLANE_TEXT.short}, Hard`, "Manual control surfaces, reel-in and reel-out. No assist."),
     [helpKey(helpCaps("←", "→"), "aileron"), helpKey(helpCaps("↑", "↓"), "elevator trim (stays)"), helpKey(helpCaps("Q", "E"), "rudder"),
      H_SPACE], H_VIEW, H_RUN);
@@ -1444,7 +1444,6 @@ function startGame(m, wind, fromMenu) {
   startSim(wind);
   trail.clear(); paused = false; leaveAsk = false; inMenu = false;
   firstFrame = true; glide.T = 0; if (fromMenu) freeLook = false;   // the flight camera starts fresh after the menu's
-  windWindow.group.visible = true;
   resetRun();
   setShown(menu, false);
   document.body.classList.remove("in-menu");
@@ -1622,7 +1621,7 @@ function showMenu(page = null, keep = false) {
   helpKeys.innerHTML = HELP[mode];
   if (!keep) pickKite(FLIGHT_STD.kite, true); else if (pickedKite !== KITE) pickKite(KITE); else showMenuSettings();
   hideResults();
-  startMenuFlight(); nextShot(); windWindow.group.visible = false;   // the window is for flying
+  startMenuFlight(); nextShot();
   document.body.classList.add("in-menu");
   if (viewBuilt) layoutView();                      // the whole window for the scene (no sidebar)
   setShown(menu, true, wait);                       // (shown at once, so the rail can be measured; it fades in after the wait)
@@ -1852,7 +1851,15 @@ function showSky(dt) {
   const k = !inMenu && flying() ? 0 : Math.min(1, skyK + dt / SKY_IN);
   if (k === skyK) return;
   skyK = k;
-  for (const lines of [optimum, windWindow, streamers]) lines.fade(THREE.MathUtils.smoothstep(k, 0, 1));
+  streamers.fade(THREE.MathUtils.smoothstep(k, 0, 1));
+}
+// the wind window, the optimum path and the ghost are for a kite on its tether: once it breaks they fade out
+const GRID_OUT = 0.6;                                  // [s]
+let gridK = 1;
+function showGrid(dt) {
+  gridK = THREE.MathUtils.clamp(gridK + (sim.broken === null ? dt : -dt) / GRID_OUT, 0, 1);
+  windWindow.group.visible = !inMenu && gridK > 0;
+  for (const lines of [optimum, windWindow]) lines.fade(THREE.MathUtils.smoothstep(skyK, 0, 1) * THREE.MathUtils.smoothstep(gridK, 0, 1));
 }
 function showLanding() {
   const b = document.body.classList, on = !inMenu && flying();
@@ -1988,6 +1995,15 @@ else {                                                 // its page, the count on
   liftVeil();                                          // every page opens from dark (06 step 122)
 }
 
+// Steering is as you see it. From the ground you look at the kite's belly, in the Chase view at its back, so there the same
+// turn goes the other way on the screen: the keys swap. A key keeps the sense it was pressed with until it is let go, so a
+// change of view in the middle of a turn doesn't turn the kite round.
+const heldSense = new Map();                           // key held -> true: pressed in the Chase view
+function eitherSide(left, right) {                     // [key, key]: is one of them held, on each side as seen from the ground
+  for (const k of [...left, ...right]) if (!keys.has(k)) heldSense.delete(k); else if (!heldSense.has(k)) heldSense.set(k, CAM_MODES[camMode] === "chase");
+  const on = (own, other) => own.some((k) => heldSense.get(k) === false) || other.some((k) => heldSense.get(k) === true);
+  return [on(left, right), on(right, left)];
+}
 // aircraft inputs: Easy commands the course rate, Hard the surfaces. The
 // surfaces' signs differ between the aircraft (the AP2's +aileron rolls left, MegAWES's right):
 // each key acts by the moment it makes, found once from the aircraft's own model
@@ -1999,7 +2015,7 @@ const PLANE_SIGN = PLANE ? (() => {
 let planeLast = performance.now(), apOverride = false, apSteer = 0;   // apSteer: the pilot's steering, u_s
 function readInputsPlane() {
   const now = performance.now(), dt = Math.min((now - planeLast) / 1000, 0.1); planeLast = now;
-  const left = keys.has("arrowleft") || keys.has("a"), right = keys.has("arrowright") || keys.has("d");
+  const [left, right] = eitherSide(["arrowleft", "a"], ["arrowright", "d"]);
   if (!inMenu && !paused && !run.over && sim.broken === null) {
     const want = keys.has(" ") ? "in" : "out";
     if (sim.phase !== want) sim.setPhase(want);
@@ -2018,13 +2034,14 @@ function readInputsPlane() {
     if (keys.has("arrowup")) cmd.surf[1] = Math.min(Math.max(cmd.surf[1] + trim, -m[1]), m[1]);
     if (keys.has("arrowdown")) cmd.surf[1] = Math.min(Math.max(cmd.surf[1] - trim, -m[1]), m[1]);
     // E: the nose to the aircraft's left (M_z < 0: right as seen from the ground), a third of the range
-    cmd.surf[2] = -sr * m[2] / 3 * ((keys.has("e") ? 1 : 0) - (keys.has("q") ? 1 : 0));
+    const [q, e] = eitherSide(["q"], ["e"]);
+    cmd.surf[2] = -sr * m[2] / 3 * ((e ? 1 : 0) - (q ? 1 : 0));
   }
 }
 function readInputs() {
   if (PLANE) { readInputsPlane(); return; }
   const c = DATA.controls;
-  const left = keys.has("arrowleft") || keys.has("a"), right = keys.has("arrowright") || keys.has("d");
+  const [left, right] = eitherSide(["arrowleft", "a"], ["arrowright", "d"]);
   // +u_s turns the kite left as seen by the pilot
   apOverride = left || right;
   apSteer = (left ? c.steering_range[1] : 0) + (right ? c.steering_range[0] : 0);
@@ -2055,13 +2072,13 @@ function startReplay(r, from) {                        // r: a recording; from: 
   sceneFade(); sim = runSim; showFlyer(); setTime(flownTime);
   const play = openRecording(r), pick = (o, ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
   replay = { rec: play, from, t: play.t0, speed: 1, playing: true, moved: performance.now(), jumped: false, rover: !!rover && play.flag(0, "launching") && play.t0 < 1,
-    kept: { sim: pick(sim, SIM_KEPT), wind: sim.cmd.windRef, rate: sim.cmd.rateScale, pump: { ...sim.cmd.pump }, run: { ...run }, mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, pathShow, kcuOn, kcuMini, paused, inMenu, tab: sideTab,
+    kept: { sim: pick(sim, SIM_KEPT), wind: sim.cmd.windRef, rate: sim.cmd.rateScale, pump: { ...sim.cmd.pump }, run: { ...run }, mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, pathShow, kcuOn, kcuMini, paused, inMenu, lineCut, viewBefore, tab: sideTab,
             rover: rover?.group.visible, side: { ...rec }, dome: [domePts, domePtsT] } };
   Object.assign(run, { over: false, strikes: 0, strikeLog: [], lastCycleEnd: null, breakWhat: play.breakWhat || "", breakDetail: "" });
-  mode = play.pilot; runLength = play.run; paused = inMenu = freeLook = false; camMode = 0; infoLayer = 3; insetView = -1; insetK = 0; insetBig = false; setKcu(false); kcuMini = false; setHelpOpen(false);
+  mode = play.pilot; runLength = play.run; paused = inMenu = freeLook = false; camMode = 0; lineCut = false; viewBefore = null; infoLayer = 3; insetView = -1; insetK = 0; insetBig = false; setKcu(false); kcuMini = false; setHelpOpen(false);
   events.L = []; events.R = []; conds.L.clear(); conds.R.clear(); centreEv = null;   // no message of the flight before
   if (rover) { if (replay.rover) { placeRover(); rover.release(1); } else rover.group.visible = false; }
-  hideResults(); setShown(menu, false); document.body.classList.remove("in-menu"); windWindow.group.visible = true; rec.axes = {};
+  hideResults(); setShown(menu, false); document.body.classList.remove("in-menu"); rec.axes = {};
   helpKeys.innerHTML = HELP.replay; setTab(SIDE_TABS[0]);
   whoEl.innerHTML = [["Kite", KITE_CARD[play.kite][0]], ["Pilot", PILOT_TEXT[play.pilot]], ["Wind", `${play.wind} m/s`], ["Date", flightDate(play.at)], ["Status", statusWord(play.result)]]
     .map(([lab, v]) => `<span><span class="lab">${lab}</span>${v}</span>`).join("");
@@ -2073,7 +2090,7 @@ function closeReplay() {
   const { kept: k, from, rec: play } = replay;
   if (from === "card") { replay.t = play.t1; refill(); }   // the path flown, up to the end again
   Object.assign(sim, k.sim); Object.assign(sim.cmd, { windRef: k.wind, rateScale: k.rate }); Object.assign(sim.cmd.pump, k.pump);
-  Object.assign(run, k.run); ({ mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, pathShow, paused, inMenu } = k);
+  Object.assign(run, k.run); ({ mode, runLength, camMode, freeLook, infoLayer, insetView, ghostOn, pathShow, paused, inMenu, lineCut, viewBefore } = k);
   if (rover) rover.group.visible = k.rover;
   replay = null;
   document.body.classList.remove("replay", "num", "drum", "idle");
@@ -2334,6 +2351,7 @@ function frame(now) {
   trail.add(p, o.t);
 
   // camera
+  followBreak(); showGrid(elapsed);
   const mode = CAM_MODES[camMode];
   const kiteCentre = p.clone().addScaledVector(V(zbCentre), softKite() ? 9 : 0);   // the wing, not the KCU (aircraft: the CoM)
   clearColumn(!inMenu && mode === "pilot" && !freeLook && rowsOn(), elapsed, firstFrame && glide.t >= glide.T);
@@ -2360,7 +2378,7 @@ function frame(now) {
   if (windWindow.group.visible) windWindow.update(p, camera, canvas3d.clientWidth, canvas3d.clientHeight);
   night.update(elapsed);
   scenery.beforeRender(windDt, sim.cmd.windRef);
-  streamers.group.visible = trail.group.visible = !inMenu;   // behind the menus only what is really there (the optimum and the grid are hidden in updateGhost and showMenu)
+  streamers.group.visible = trail.group.visible = !inMenu;   // behind the menus only what is really there (the optimum and the grid are hidden in updateGhost and showGrid)
   if (warming) warmPicture();
   renderer.render(scene, camera); sceneDrawn = true;
   placeStrip();
@@ -3271,6 +3289,20 @@ function changeWind(dir) {
   sim.cmd.windRef = Math.min(Math.max(sim.cmd.windRef + dir, 2), 20);
 }
 function setCam(i) { startGlide(); camMode = i; freeLook = false; firstFrame = true; }
+// The tether breaks: the camera goes to the kite, which is all there is left to fly (C still changes the view). With the
+// tether whole again (a relaunch, a replay turned back) it returns to the view before, unless another was chosen since.
+const CHASE = CAM_MODES.indexOf("chase");
+let lineCut = false, viewBefore = null;
+function followBreak() {
+  const cut = !inMenu && sim.broken !== null;
+  if (cut === lineCut) return;
+  lineCut = cut;
+  if (cut && (camMode !== CHASE || freeLook)) { viewBefore = camMode; setCam(CHASE); }
+  else if (!cut) {
+    if (viewBefore !== null && camMode === CHASE && !freeLook && !inMenu) { setCam(viewBefore); if (!replay) glide.t = glide.T; }
+    viewBefore = null;
+  }
+}
 sideEl.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });   // no focus, or Space would press it
 sideEl.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
