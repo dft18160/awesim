@@ -10,18 +10,19 @@
 //   scenery.birds                   the flock: { flying, position, radius [m] }. Only to look at; for a later game of avoiding it
 //
 // The land is one image, 4 km wide, with the trees' and buildings' shadows painted in, so the sun may not move
-// without a new image. Where things stand is in scenery/layout.js.
+// without a new image. Dusk and night: timeofday.js. Where things stand is in scenery/layout.js.
 import * as THREE from "three";
 import { LAYOUT } from "awesim/layout";
+import { LOOK } from "awesim/timeofday";
 import { SKID_HALF } from "awesim/station";
 import { buildBattery, buildCable } from "awesim/battery";
 import { buildWorkshop } from "awesim/workshop";
 
 export const SCENERY_LAYER = 1;                        // everything but the ground and the sky: the drum view's camera doesn't draw it
 const LAND = 4096;                                     // [m] the land image's side
-const HAZE = new THREE.Color().setRGB(198 / 255, 205 / 255, 216 / 255, THREE.SRGBColorSpace);   // the sky photo's horizon has this colour, so there is no band
-const HAZE_DENSITY = 3.6e-4;                           // [1/m]
-const SKY_SUN_U = 0.59;                                // where the sun is in the sky photo, across (0 to 1); its height is LAYOUT.sun.el
+const HAZE = new THREE.Color().setRGB(...LOOK.haze.map((c) => c / 255), THREE.SRGBColorSpace);   // the sky image's horizon has this colour, so there is no band
+export const VILLAGE = { x: 2350, y: 620 };             // [m] its church
+export const TURBINES = [[2250, -1050, 0.3], [2480, -760, 1.4], [2710, -480, 2.2], [2950, -190, 0.9], [3180, 110, 1.9]];   // [m] where they stand; [rad] how far each rotor starts turned
 const TREE_NEAR = 700, TREE_MID = 1500, TREE_FAR = 3500;    // [m] from the station: full trees, simpler ones, one shape each, none (in the haze)
 const GRASS_AT = [-17, -6], GRASS_R = 35;              // [m] 3D grass round the pilot's spot
 const GRASS_N = 60000;                                 // tufts (High only)
@@ -33,9 +34,9 @@ const BATTERY = { x: -5.5, y: 4.8, turn: -86 * Math.PI / 180, half: [0.99, 0.99]
 const SHADOW_HALF = 11, SHADOW_PX = 2048;              // [m] half the side of the sun's shadow map (station and windsock); its pixels
 
 // an image's address: a file beside the page, or its data URL in the single-file build (build_single.py)
-// &land=8192: the land at twice the sharpness, for recording. Its two images are too big for the repo: put ground_8192.jpg and orm_8192.png in web/scenery/ first
+// &land=8192: the land at twice the sharpness, for recording. Its two images are too big for the repo: put ground_8192.jpg and orm_8192.png in web/scenery/ first (not for dusk, which has its own land image)
 const bigLand = new URLSearchParams(location.search).get("land") === "8192";
-const asset = (name) => { const n = bigLand ? name.replace("4096", "8192") : name; return globalThis.AWESIM_ASSETS?.[n] ?? `scenery/${n}`; };
+const asset = (name) => { const n = bigLand && !name.includes("dusk") ? name.replace("4096", "8192") : name; return globalThis.AWESIM_ASSETS?.[n] ?? `scenery/${n}`; };
 
 // the same "random" polder on every visit
 function randomFrom(a) {
@@ -115,7 +116,7 @@ function siteTexture(toField, sunDir, aniso) {
       const joint = Math.min(Math.abs(((u + 6) % 5 + 5) % 5 - 2.5), Math.abs(((v + 3) % 5 + 5) % 5 - 2.5)) < 0.03 ? 0.72 : 1, m = joint * (1 + 0.1 * patch + 0.05 * (noise(2.3 * u, 2.3 * v) - 0.5) + 0.06 * grain);
       col = [156 * m, 154 * m, 147 * m];
     } else { const m = 1 + 0.16 * patch + 0.10 * (noise(9 * u, 9 * v) - 0.5) + 0.26 * grain; col = [139 * m, 131 * m, 115 * m]; }
-    if (inHangarShade(u, v)) { col[0] *= 0.64; col[1] *= 0.69; col[2] *= 0.76; }     // as the land's image paints it
+    if (LOOK.painted && inHangarShade(u, v)) { col[0] *= 0.64; col[1] *= 0.69; col[2] *= 0.76; }     // as the land's image paints it
     // contact shadows: close to the foot of things the sky's light doesn't reach
     const x = c * v - s * u, y = s * v + c * u, d = Math.min(gap(x, y, ...SKID_HALF), gap(u - hu, v - hv, H.l / 2, H.w / 2), gap(cb * (x - BATTERY.x) + sb * (y - BATTERY.y), cb * (y - BATTERY.y) - sb * (x - BATTERY.x), ...BATTERY.half)), dark = 0.55 * Math.exp(-d / 0.22);
     const full = a + (1 - a) * dark;
@@ -147,24 +148,25 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   const a = LAYOUT.sun.az, e = LAYOUT.sun.el * Math.PI / 180;
   const sunDir = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e));
   scene.background = HAZE.clone();
-  scene.fog = new THREE.FogExp2(HAZE, HAZE_DENSITY);
-  load("sky_day.jpg", (t) => {
+  scene.fog = new THREE.FogExp2(HAZE, LOOK.hazeDensity);
+  load(LOOK.sky, (t) => {
     t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
     // turned so the photo's sun stands where the painted shadows want it (the photo's up is y, ours z)
-    const pa = (SKY_SUN_U - 0.5) * 2 * Math.PI;
+    const pa = (LOOK.skySun - 0.5) * 2 * Math.PI;
     const p = new THREE.Vector3(Math.cos(e) * Math.cos(pa), Math.sin(e), Math.cos(e) * Math.sin(pa)).applyEuler(new THREE.Euler(Math.PI / 2, 0, 0));
     scene.background = scene.environment = t;           // also the light from the sky, on every MeshStandardMaterial
-    scene.backgroundRotation.set(Math.PI / 2, Math.atan2(sunDir.y, sunDir.x) - Math.atan2(p.y, p.x), 0, "YXZ");
+    scene.backgroundRotation.set(Math.PI / 2, (LOOK.skyTurn ?? Math.atan2(sunDir.y, sunDir.x)) - Math.atan2(p.y, p.x), 0, "YXZ");
     scene.environmentRotation.copy(scene.backgroundRotation);
   });
-  scene.add(new THREE.HemisphereLight(0xeaf4ff, 0xb8c8a8, 0.3));
-  // the sun, with soft shadows only round the station: the land's own are in its image
-  const sun = new THREE.DirectionalLight(0xfff3e0, 3);
+  scene.environmentIntensity = LOOK.skyLight;
+  scene.add(new THREE.HemisphereLight(...LOOK.hemisphere));
+  // the sun (at night the moon), with soft shadows only round the station: the land's own are in its image
+  const sun = new THREE.DirectionalLight(...LOOK.sun);
   sun.target.position.set(1, 1, 1); sun.position.copy(sun.target.position).addScaledVector(sunDir, 60);
   scene.add(sun, sun.target);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;                // once a frame (beforeRender), not again for the drum view
-  sun.castShadow = true; sun.shadow.mapSize.set(SHADOW_PX, SHADOW_PX); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01;
+  sun.castShadow = sun.intensity > 0; sun.shadow.mapSize.set(SHADOW_PX, SHADOW_PX); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, bottom: -SHADOW_HALF, top: SHADOW_HALF, near: 20, far: 100 });
 
   // ---- the land: one image, mirrored outwards to the horizon; two noise scales near the eye hide its 1 m pixels ----
@@ -173,7 +175,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
   const cloudMap = { value: null }, cloudShift = { value: 0 };
   load("cloud.png", (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; cloudMap.value = t; });
   const CLOUD_GLSL = `uniform sampler2D uCloud; uniform float uShift;
-    vec3 underCloud(vec2 at) { return mix(vec3(1.0), vec3(0.60, 0.64, 0.72), texture2D(uCloud, (at - vec2(uShift, 0.0) + vec2(${LAND / 2 + CLOUD_AT[0]}.0, ${LAND / 2 + CLOUD_AT[1]}.0)) / ${CLOUD_TILE}.0).r); }`;
+    vec3 underCloud(vec2 at) { return mix(vec3(1.0), vec3(0.60, 0.64, 0.72), ${LOOK.clouds.toFixed(1)} * texture2D(uCloud, (at - vec2(uShift, 0.0) + vec2(${LAND / 2 + CLOUD_AT[0]}.0, ${LAND / 2 + CLOUD_AT[1]}.0)) / ${CLOUD_TILE}.0).r); }`;
   // the same shadows on what stands on the land, worked out per corner (cheap); own: the material's own changes, if any
   const clouded = (m, key, own) => {
     m.onBeforeCompile = (s) => {
@@ -210,13 +212,14 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
         site.a *= step(0.0, sp.x) * step(sp.x, 1.0) * step(0.0, sp.y) * step(sp.y, 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, site.rgb * mix(1.0, n3, 0.3 * clamp(1.0 - dist / 40.0, 0.0, 1.0)), site.a);
         diffuseColor.rgb *= underCloud(at);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 1.0, 1.22) * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), ${LOOK.grey.toFixed(2)});     // in moonlight the eye sees little colour
       #endif`);
   };
   const landTex = (t) => { t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = aniso; };
   const noiseTex = (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; };
   let landMap = null, landOrm = null;
   const landReady = () => { if (landMap && landOrm && detail.value) { Object.assign(landMat, { map: landMap, roughnessMap: landOrm }); landMat.color.set(0xffffff); landMat.needsUpdate = true; } };
-  load("ground_4096.jpg", (t) => { landTex(t); t.colorSpace = THREE.SRGBColorSpace; landMap = t; landReady(); });
+  load(LOOK.land, (t) => { landTex(t); t.colorSpace = THREE.SRGBColorSpace; landMap = t; landReady(); });
   load("orm_4096.png", (t) => { landTex(t); landOrm = t; landReady(); });          // roughness: the water is smooth
   load("detail.png", (t) => { noiseTex(t); detail.value = t; landReady(); });
   const land = new THREE.Mesh(new THREE.PlaneGeometry(6 * LAND, 6 * LAND, 48, 48), landMat);
@@ -367,7 +370,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
 
   // a village on the horizon: a church with a spire, houses, trees
   {
-    const X = 2350, Y = 620, brick = 0x7a4a38, slate = 0x3c4046;
+    const { x: X, y: Y } = VILLAGE, brick = 0x7a4a38, slate = 0x3c4046;
     put(box(8, 8, 30), brick, X, Y, 15); put(new THREE.ConeGeometry(5.8, 24, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), slate, X, Y, 42);
     put(box(26, 11, 10), brick, X + 17, Y, 5); put(pulled([[-6, 10], [6, 10], [0, 17]], 27), slate, X + 17, Y);
     const homes = [[X, Y], [X + 17, Y]];                 // none on top of another
@@ -393,7 +396,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
       glass.push([pulled([[-4, 0], [4, 0], [4, 4.2], [0, 5.6], [-4, 4.2]], length).rotateZ(turn + Math.PI / 2).translate(gx, gy, 0), lin(0xb9cfd4)]);
       moved([[box(length, 0.25, 0.25).translate(0, 0, 5.65), lin(0xe8ecec)]], gx, gy, turn + Math.PI / 2);
     }
-    add(new THREE.Mesh(merged(glass), clouded(mat(0xffffff, { vertexColors: true, roughness: 0.25, metalness: 0.3 }), "solid")));
+    add(new THREE.Mesh(merged(glass), clouded(mat(0xffffff, { vertexColors: true, roughness: 0.25, metalness: 0.3, emissive: 0xff8a3c, emissiveIntensity: LOOK.greenhouse }), "solid")));
   }
 
   // the bridge over the river: a white bowstring arch with ramps
@@ -421,7 +424,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
     const white = lin(0xdfe2e4), blades = [];
     for (let b = 0; b < 3; b++) blades.push([new THREE.CylinderGeometry(0.35, 1.5, 62, 6).scale(0.35, 1, 1).rotateX(Math.PI / 2).translate(0, 0, 31).rotateX(b * 2 * Math.PI / 3), white]);
     const rotor = merged(blades);
-    for (const [x, y, start] of [[2250, -1050, 0.3], [2480, -760, 1.4], [2710, -480, 2.2], [2950, -190, 0.9], [3180, 110, 1.9]]) {
+    for (const [x, y, start] of TURBINES) {
       put(post(1.5, 2.4, 105, 10), white, x, y, 52.5); put(box(9, 3.4, 3.6), white, x + 1, y, 106);
       const hub = new THREE.Mesh(rotor, solidMat); hub.position.set(x - 4, y, 106); hub.rotation.x = start; add(hub);
       moving.push((dt, wind) => { hub.rotation.x += 1.15 * turned(dt, wind); });          // 11 turns a minute
@@ -564,7 +567,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
 
   // ---- the kite's shadow: its own surfaces pressed flat onto the grass along the sunlight ----
   // stencil: where two surfaces overlap, the second one doesn't darken the grass again
-  const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0c1408, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
+  const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0c1408, transparent: true, opacity: LOOK.kiteShadow, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   const flat = new THREE.Matrix4().set(1, 0, -sunDir.x / sunDir.z, 0, 0, 1, -sunDir.y / sunDir.z, 0, 0, 0, 0, 0.04, 0, 0, 0, 1), shades = [];
   function shadowOf(object) {                            // returns the shadow's material

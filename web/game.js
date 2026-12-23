@@ -8,6 +8,8 @@ import { applyView, flyIn, pilotView, chaseView, sideView, topView, orbitView } 
 import { buildTether, buildTrail, buildOptimum, MAGENTA } from "awesim/trails";
 import { buildWindow, buildStreamers } from "awesim/wind";
 import { buildKcuCam } from "awesim/kcucam";
+import { TIME, LOOK } from "awesim/timeofday";
+import { buildNight } from "awesim/night";
 import { buildRover } from "awesim/rover";
 import { LESSONS } from "awesim/tutorial";
 import { C3, PW, ptsOf, axText, minus, niceStep, subscr, hl, vl, DOTTED, DASHED, lineLab, dotAt, plotFrame, ticksOf, optNum, plotPower, boldRoom } from "awesim/plots";
@@ -107,6 +109,7 @@ camera.position.set(-20, 0, 2);
 
 // the land, the sky and the light (scenery.js). Every material here is a MeshStandardMaterial, so the sky photo lights it too
 await Promise.all([500, 600].map((w) => document.fonts.load(`${w} 40px "Barlow Semi Condensed"`))).catch(() => {});   // the battery's labels are drawn with them
+document.documentElement.dataset.tod = TIME;             // the panels are less see-through after dark (index.html)
 const scenery = buildScenery({ scene, renderer, camera, logo: await logoCanvas("#ffffff"), logoDark: await logoCanvas() });
 // how much is drawn (the View tab, remembered; &quality=high|normal): High is for recording and fast computers
 const QUALITY_KEY = "awesim-quality";
@@ -159,7 +162,7 @@ function logoCanvas(color, id = "logo-src", w = 1160, h = 392) {
 }
 
 // ground station (station.js, issue 17): the simulation only knows the origin; the rest is drawn
-const TETHER_COLOR = 0x33383d;                                // flying tether
+const TETHER_COLOR = LOOK.tether;                                // flying tether
 const station = buildStation({ scene, renderer, tether: DATA.tether, logo: await logoCanvas("#ffffff"), tud: await logoCanvas("#ffffff", "tud-src", 1030, 410) });
 const groundStation = station.group;
 
@@ -222,7 +225,7 @@ const sockGeom = new THREE.BufferGeometry();
   sockGeom.setIndex(idx);
 }
 // (it glows a little in its own colours: daylight through the cloth)
-const sockFabric = new THREE.Mesh(sockGeom, litMat({ map: sockTex, side: THREE.DoubleSide, roughness: 0.85, emissive: 0xffffff, emissiveMap: sockTex, emissiveIntensity: 0.22 }));
+const sockFabric = new THREE.Mesh(sockGeom, litMat({ map: sockTex, side: THREE.DoubleSide, roughness: 0.85, emissive: 0xffffff, emissiveMap: sockTex, emissiveIntensity: LOOK.cloth }));
 sockFabric.frustumCulled = false; windsock.add(sockFabric);
 const sockLift = new Array(SOCK_BANDS).fill(0);             // per band: 0 limp .. 1 lifted (eased)
 let sockTime = 0;                                           // [s] the flutter's clock
@@ -1128,6 +1131,8 @@ function fillLogos() {
 fillLogos();
 // The kite picked in Flight setup. The page is built for one kite (KITE), so picking a card only marks it:
 // the scene behind keeps flying KITE, and Fly on the Ready card reloads the page into the picked kite.
+let pickedTime = TIME;                                 // the time of day picked, applied like the kite: by a reload on Fly
+const otherPage = () => pickedKite !== KITE || pickedTime !== TIME;   // does what is picked need another page load?
 let pickedKite = KITE;
 const pilotsOf = (k) => k === "v3" ? ["easy", "hard", "auto"] : ["easy", "hard"];
 const hasGhost = (k) => k === KITE ? GHOSTS.length > 0 : k === "v3";   // the optimum's ghost: the V3's
@@ -1137,6 +1142,7 @@ const hasGhost = (k) => k === KITE ? GHOSTS.length > 0 : k === "v3";   // the op
 const FLIGHT_STD = { kite: "v3", mode: "easy", run: 300, path: "part", ghost: false };
 const stdWind = (k) => PLANE_TEXTS[k]?.windDefault ?? 8;   // each kite's own standard wind: 8 m/s, MegAWES 12
 // (ghostOn and pathShow are the choices; they show only where the kite has an optimum, updateGhost)
+const TIME_TEXT = { day: "Day", dusk: "Dusk", night: "Night" };
 const flightParam = () => [mode, runLength, menuWind, ghostOn ? 1 : 0, pathShow].join(",");
 if (params.has("flight")) {
   const [m, r, w, g, p] = params.get("flight").split(",");
@@ -1323,15 +1329,15 @@ function pickKite(k, std = false) {
   pickedKite = k;
   kitesEl.querySelectorAll(".kcard").forEach((b) => b.classList.toggle("on", b.dataset.kite === k));
   showDetails(false);
-  if (std) { mode = FLIGHT_STD.mode; runLength = FLIGHT_STD.run; ghostOn = FLIGHT_STD.ghost; pathShow = FLIGHT_STD.path; }
-  showMenuSettings(); setMenuWind(stdWind(k));         // the kite's own wind (and the profile: the optimum band is the V3's)
+  if (std) { mode = FLIGHT_STD.mode; runLength = FLIGHT_STD.run; ghostOn = FLIGHT_STD.ghost; pathShow = FLIGHT_STD.path; pickedTime = TIME; }
+  showMenuSettings(); setMenuWind(stdWind(k));         // the kite's own wind
 }
 // the settings shown in Flight setup, for the picked kite
 function showMenuSettings() {
   const pilots = pilotsOf(pickedKite);
   menu.querySelector('[data-mode="auto"]').style.display = pilots.includes("auto") ? "" : "none";
   menu.querySelectorAll(".m-opt").forEach((e) => { e.style.display = hasGhost(pickedKite) ? "" : "none"; });
-  selectMode(pilots.includes(mode) ? mode : "easy"); selectRun(runLength); selectGhost(ghostOn); selectPath(pathShow); setMenuWind(menuWind);
+  selectMode(pilots.includes(mode) ? mode : "easy"); selectRun(runLength); selectGhost(ghostOn); selectPath(pathShow); selectTime(pickedTime); setMenuWind(menuWind);
 }
 // Fly on the Ready card with a different kite picked: the page reloads with it, into the countdown
 // (each kite is its own page load: its data, model and scene)
@@ -1349,6 +1355,7 @@ function reloadPicked(into = "count", at = null) {        // at: the flight to r
   ["model", "rigid", "mode", "warm", "run"].forEach((p) => q.delete(p));
   q.set("flight", flightParam());                       // the form, over the reload
   if (pickedKite === "v3") q.delete("kite"); else q.set("kite", pickedKite);
+  if (pickedTime === "day") q.delete("tod"); else q.set("tod", pickedTime);
   q.set("menu", into);
   if (at !== null) q.set("replay", at);
   veilEl.classList.remove("load"); veilEl.classList.add("on");   // dark first, then the reload
@@ -1367,36 +1374,14 @@ function setMenuWind(w) {
   menuWind = Math.min(Math.max(w, 4), 16);
   if (inMenu && menuFly && menuWind !== old && pickedKite === KITE) startMenuFlight();   // the flight behind follows its own kite's wind
   document.getElementById("m-wind").textContent = menuWind;
-  drawSetupWind();
-}
-window.addEventListener("resize", () => { if (inMenu) drawSetupWind(); });   // the profile fills the page's free height
-// Flight setup's wind profile: speed over altitude at the set wind (ink) and the optimum's altitudes as a pale
-// magenta band (the V3 only). The axes are fixed (the speed axis reaches the strongest setting's wind at the top),
-// so a change of wind moves the curve, not the scale. Its own small SVG: the sidebar's plot helpers are defined later.
-function drawSetupWind() {
-  const el = document.getElementById("m-wplot");
-  if (!el) return;
-  const W = Math.round(el.clientWidth) || 336, H = Math.round(el.clientHeight) || 92, short = H < 150;   // short: a small window
-  const L = 46, R = 16, T = short ? 10 : 16, B = short ? 32 : 36, ZTOP = 400, w = menuWind;
-  el.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const ws = (z) => globalThis.KitePhysics.windSpeed(w, z);
-  const vStep = 5, vMax = Math.ceil(globalThis.KitePhysics.windSpeed(16, ZTOP) / vStep) * vStep;   // 16 m/s: the menu's top wind
-  const X = (v) => L + (W - L - R) * v / vMax, Y = (z) => H - B - (H - B - T) * Math.min(Math.max(z, 0), ZTOP) / ZTOP;
-  const txt = (x, y, t, a = "middle", extra = "") => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${a}"${extra}>${t}</text>`;
-  let g = "";
-  for (let v = 0; v <= vMax; v += vStep) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}" stroke="#eef0f2"/>` + txt(X(v), H - B + 14, v);
-  for (const z of H > 150 ? [0, 100, 200, 300, 400] : [0, 200, 400]) g += `<line x1="${L}" x2="${W - R}" y1="${Y(z)}" y2="${Y(z)}" stroke="#eef0f2"/>` + txt(L - 4, Y(z) + 4, z, "end");
-  g += txt((L + W - R) / 2, H - 6, "Wind speed (m/s)") + `<text x="14" y="${((T + H - B) / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 14 ${((T + H - B) / 2).toFixed(1)})">Altitude (m)</text>`;
-  const gh = pickedKite === "v3" ? ghostHeights(w) : null;
-  if (gh) g += `<rect x="${L}" y="${Y(gh.max).toFixed(1)}" width="${W - L - R}" height="${(Y(gh.min) - Y(gh.max)).toFixed(1)}" fill="#c0399a" fill-opacity="0.1"/>` +
-               txt(W - R - 4, Y(gh.max) + 11, "optimum zone", "end", ` class="halo" style="fill:#c0399a"`);
-  const pts = []; for (let z = 1; z <= ZTOP; z += 5) pts.push(`${X(ws(z)).toFixed(1)},${Y(z).toFixed(1)}`);
-  g += `<polyline points="${pts.join(" ")}" fill="none" stroke="#1a1d21" stroke-width="2"/>`;
-  el.innerHTML = g;
 }
 function selectGhost(on) {
   ghostOn = on;
   menu.querySelectorAll("[data-ghost]").forEach((b) => b.classList.toggle("on", (b.dataset.ghost === "1") === ghostOn));
+}
+function selectTime(t) {
+  pickedTime = t;
+  menu.querySelectorAll("[data-tod]").forEach((b) => b.classList.toggle("on", b.dataset.tod === t));
 }
 function selectPath(p) {
   pathShow = p;
@@ -1580,17 +1565,16 @@ function openPage(p, now = false, keep = false) {
     if (p) showSection(p);
     menu.classList.toggle("page", !!p); pageEl.classList.toggle("shown", !!p);
     void winEl.offsetWidth;                            // apply it before the transitions come back
-    if (p === "setup") drawSetupWind();                // the profile at the page's full height
     menu.classList.remove("still");
   } else if (p && !from) {                             // grow, then fade the page in
     showSection(p); menu.classList.add("page");
-    later(MENU_GROW, () => { if (p === "setup") drawSetupWind(); pageEl.classList.add("shown"); });
+    later(MENU_GROW, () => pageEl.classList.add("shown"));
   } else if (!p && from) {                             // fade the page out, then shrink
     pageEl.classList.remove("shown");
     afterFadeOut(() => menu.classList.remove("page"));
   } else if (p && from && p !== from) {                // page to page: fade out, swap, fade in
     pageEl.classList.remove("shown");
-    afterFadeOut(() => { showSection(p); if (p === "setup") drawSetupWind(); pageEl.classList.add("shown"); });
+    afterFadeOut(() => { showSection(p); pageEl.classList.add("shown"); });
   }
 }
 function menuKey(e) {
@@ -1610,6 +1594,7 @@ function menuKey(e) {
     case "d": { const pl = pilotsOf(pickedKite); selectMode(pl[(pl.indexOf(mode) + 1) % pl.length]); break; }
     case "g": if (hasGhost(pickedKite)) selectGhost(!ghostOn); break;
     case "o": if (hasGhost(pickedKite)) selectPath(nextPath()); break;
+    case "n": { const all = Object.keys(TIME_TEXT); selectTime(all[(all.indexOf(pickedTime) + 1) % all.length]); break; }
     case "arrowleft": case "-": case "_": setMenuWind(menuWind - 1); break;
     case "arrowright": case "+": case "=": setMenuWind(menuWind + 1); break;
   }
@@ -1736,6 +1721,7 @@ function referenceText(r) {
 menu.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => selectMode(b.dataset.mode)));
 menu.querySelectorAll("[data-run]").forEach((b) => b.addEventListener("click", () => selectRun(+b.dataset.run)));
 menu.querySelectorAll("[data-ghost]").forEach((b) => b.addEventListener("click", () => selectGhost(b.dataset.ghost === "1")));
+menu.querySelectorAll("[data-tod]").forEach((b) => b.addEventListener("click", () => selectTime(b.dataset.tod)));
 menu.querySelectorAll("[data-path]").forEach((b) => b.addEventListener("click", () => selectPath(b.dataset.path)));
 document.getElementById("m-wind-down").addEventListener("click", () => setMenuWind(menuWind - 1));
 document.getElementById("m-wind-up").addEventListener("click", () => setMenuWind(menuWind + 1));
@@ -1818,7 +1804,7 @@ function closeReady() {                                // the card leaves, then 
 function readyKey(k) {
   // another kite: the veil fades over the card itself (one motion), no card fade first: that would hand back to the menu,
   // whose window grew back in under the veil (Dario 20 Dec)
-  if (k === "enter") { if (pickedKite !== KITE) { readyT0 = null; reloadPicked(); } else leaveReady(() => { startCount(readyFrom); startFlyIn(); }); }
+  if (k === "enter") { if (otherPage()) { readyT0 = null; reloadPicked(); } else leaveReady(() => { startCount(readyFrom); startFlyIn(); }); }
   else if (k === "s") { openPage("setup", true, true); closeReady(); }   // Flight setup set at full size while hidden, then it fades in as the card fades out (step 63)
   else if (k === "escape") closeReady();
 }
@@ -1903,7 +1889,7 @@ let tour = null;                                       // { i: the lesson (past 
 const onGround = () => sim.t < 0.02;                   // not taken off yet
 function startTour() {
   pickKite(FLIGHT_STD.kite, true);
-  if (pickedKite !== KITE) { reloadPicked("tour"); return; }
+  if (otherPage()) { reloadPicked("tour"); return; }
   selectRun(0); selectGhost(false); selectPath("none"); setMenuWind(TOUR_WIND);
   startGame(mode, menuWind, true);
   tour = {}; tourLesson(0);
@@ -2273,6 +2259,9 @@ function renderInset() {
   renderer.setScissorTest(false); renderer.setViewport(0, 0, Math.round(pageW()), H);   // back to the whole canvas
 }
 
+// after dark: the lamps and the stars (night.js)
+const night = TIME === "day" ? null : buildNight({ scene, renderer, craft: PLANE ? plane : kite, kite: PLANE ? null : kiteModel, rover, sock: [3, 6, SOCK_POLE + 0.3] });
+
 function frame(now) {
   requestAnimationFrame(frame);
   if (!ready) { last = now; return; }
@@ -2364,6 +2353,7 @@ function frame(now) {
   updatePhaseRing(o, shown);
   updateMessages(o, shown);
   if (windWindow.group.visible) windWindow.update(p, camera, canvas3d.clientWidth, canvas3d.clientHeight);
+  night?.update(elapsed);
   scenery.beforeRender(windDt, sim.cmd.windRef);
   renderer.render(scene, camera); sceneDrawn = true;
   placeStrip();

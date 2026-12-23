@@ -39,6 +39,9 @@ LEI-V3); paid out to the end, it runs off the drum and snaps there.
 
 Steer with `←/→` or `A/D`. `Tab` details, `C` camera, `Esc` menu, `H` help.
 
+**Scene** (Flight setup): day, dusk or a clear moonlit night, with the station, the kite and
+the land lit. Only the look changes, not the wind or the physics.
+
 **Autopilot** (menu, *Autopilot · watch*): the kite flies AWETrim's optimal cycle at the
 wind (the ghost's path) by itself, starting in flight; `←/→` correct the steering (the autopilot keeps the phase, winch and depower). Ported
 from awes-dynamics' V3 path-following controller (`v3_path_following.py`): cross-track
@@ -114,7 +117,7 @@ rigid wings' attitude assist.
 
    This inlines the data, the code and three.js (`vendor/`) into `dist/awesim.html`.
 
-Debug URL options: `?mode=easy|hard|auto&run=0|300&wind=8&warm=SECONDS&cam=0..4&model=rom|6dof&rigid=flown2019&quality=normal|high`;
+Debug URL options: `?mode=easy|hard|auto&run=0|300&wind=8&warm=SECONDS&cam=0..4&model=rom|6dof&rigid=flown2019&quality=normal|high&tod=day|dusk|night`;
 `&brk=SECONDS` breaks the tether during the warm-up (the weak link; `-SECONDS`: a rupture).
 
 ## Tests

@@ -1,6 +1,7 @@
 // The wind window and the wind (issue 22): a grid on the sphere the kite flies on, drawn only near the kite, and
 // streamers that the wind carries along. Rendering only, no physics.
 import * as THREE from "three";
+import { LOOK } from "awesim/timeofday";
 
 const D = Math.PI / 180;
 const direction = (el, az) => new THREE.Vector3(Math.cos(el * D) * Math.cos(az * D), Math.cos(el * D) * Math.sin(az * D), Math.sin(el * D));
@@ -84,7 +85,7 @@ export async function buildWindow() {
       float elevation = degrees(asin(clamp(position.z, -1.0, 1.0)));
       corner(position, before, after, look.x, shown * look.y * smoothstep(0.0, rise, elevation) * mix(1.0, smoothstep(gone, full, dot(position, toKite)), look.z));
     }`,
-    { edge: { value: 0.35 }, toKite: { value: toKite }, full: { value: Math.cos(GRID_FULL * D) }, gone: { value: Math.cos(GRID_GONE * D) }, rise: { value: RISE }, shown: { value: 1 } }, 2.5);
+    { core: { value: new THREE.Vector3(...LOOK.lines) }, edge: { value: 0.35 }, toKite: { value: toKite }, full: { value: Math.cos(GRID_FULL * D) }, gone: { value: Math.cos(GRID_GONE * D) }, rise: { value: RISE }, shown: { value: 1 } }, 2.5);
   group.add(lines);
   // the order: which label stays when two would overlap
   const labels = [[0, "Downwind", 42], ...[30, -30, 60, -60].map((az) => [az, `${az > 0 ? "+" : "−"}${Math.abs(az)}°`, 0])].map(([az, str, dx]) => ({ ...label(str, 19, dx, -24), at: direction(0, az), near: false }));
@@ -131,7 +132,7 @@ function streamerSet({ n, seconds, width, alpha, close, reach = 0 }, scale) {
   const kind = new THREE.InstancedBufferAttribute(new Float32Array(4 * n), 4), end = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
   for (let i = 0; i < n; i++) kind.setXYZW(i, 2 * Math.PI * Math.random(), 2 * Math.PI * Math.random(), 0.8 + 0.5 * Math.random(), 0.6 + 0.4 * Math.random());   // two waves, length, brightness
   g.setAttribute("front", front); g.setAttribute("kind", kind); g.setAttribute("end", end);
-  const u = { edge: { value: 0.22 }, kite: { value: new THREE.Vector3() }, set: { value: new THREE.Vector4(width, alpha, close * scale, reach * scale) }, shown: { value: 0 } };
+  const u = { core: { value: new THREE.Vector3(...LOOK.lines) }, edge: { value: 0.22 }, kite: { value: new THREE.Vector3() }, set: { value: new THREE.Vector4(width, alpha * LOOK.streamers, close * scale, reach * scale) }, shown: { value: 0 } };
   const mesh = lineMesh(g, `
     uniform vec3 kite; uniform vec4 set; uniform float shown;
     attribute vec4 front, kind; attribute float end;

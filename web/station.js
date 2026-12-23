@@ -8,6 +8,7 @@
 //   station.exit(L, dir)      where the tether leaves the guide rollers, going off in direction dir (both world); bends the drawn tether round them
 //   station.drum              the drum's centre (station axes), for the drum view's camera
 import * as THREE from "three";
+import { LOOK } from "awesim/timeofday";
 
 const LIFT = 0.16;                                     // [m] the platform's underside over the grass: room for the skid
 const DECK = 0.3;                                      // [m] the platform's top, and everything on it
@@ -23,6 +24,11 @@ const LIE_1 = 0.198, STAND = 0.27, LIE_2 = 0.342;      // [m] the pairs' places 
 const LIE_R = 0.03, LIE_H = 0.1, STAND_R = 0.036, STAND_H = 0.115;   // [m] radius and half length; the outer lying pair is as wide as the tether swings
 const VAULT_X = 1.43, VAULT_Z = 2.3, VAULT_L = 5.8;    // [m] half width, height, length of the glass
 const OPENING = 1.45;                                  // [m] half the opening's length; each hatch is as long
+const HOOPS = [-VAULT_L / 2, -OPENING, OPENING, VAULT_L / 2];   // [m] where the vault's hoops stand along it
+// a point on hoop n (0 to 3), at an angle round the vault from the kite side over the top, in the world's frame; out: away from the glass
+export function hoopAt(n, angle) {
+  return { at: new THREE.Vector3(VAULT_X * Math.cos(angle), HOOPS[n], LIFT + DECK + VAULT_Z * Math.sin(angle)), out: new THREE.Vector3(VAULT_Z * Math.cos(angle), 0, VAULT_X * Math.sin(angle)).normalize() };
+}
 const HATCH_TOP = 0.6 * Math.PI;                       // the opening's upper edge, as an angle round the vault from the kite side
 const HATCH_K = 1.035;                                 // the hatches run this much outside the fixed glass
 const TETHER_RESERVE = 25;                             // [m] always left on the drum (visual only)
@@ -30,10 +36,10 @@ const BAND = 1.11;                                     // [m] the whole tether o
 export const ROPE_R = 0.007;                           // [m] the drawn tether, a little thicker than the real one so it shows
 const SLACK = 0.004;                                   // [m] between the tether and the rollers, on each side
 
-const INK = 0x2a2e33, MAGENTA = 0xc0399a, GLASS = 0x41699a, GREY = "#7f878e";
+const INK = 0x2a2e33, MAGENTA = 0xc0399a, GREY = "#7f878e";
 
 // One mesh per material out of all of a group's meshes: some 500 parts in about 25 draw calls. Meshes marked keep stay as they are
-function bake(group) {
+export function bake(group) {
   const by = new Map();
   for (const m of [...group.children]) {
     if (!m.isMesh || m.userData.keep) continue;
@@ -94,10 +100,10 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) g.fillRect(i * 16 + 3, j * 32 + 4, 10, 24);
   }, [14, 34]) });
   // flat blue glass: one see-through layer, no reflection; it doesn't write depth, so what stands behind it still draws
-  const glass = new THREE.MeshBasicMaterial({ color: GLASS, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+  const glass = new THREE.MeshBasicMaterial({ color: LOOK.glass, transparent: true, opacity: LOOK.glassOpacity, depthWrite: false, side: THREE.DoubleSide });
   const logoTex = new THREE.CanvasTexture(logo); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = aniso;
   const LOGO_H = logo.height / logo.width;
-  const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex, emissiveIntensity: 0.25 });
+  const print = std(0xffffff, 0.5, 0, { map: logoTex, transparent: true, depthWrite: false, emissive: 0xffffff, emissiveMap: logoTex, emissiveIntensity: LOOK.print });
   print.userData.order = 6;                              // on the glass
   const tudTex = new THREE.CanvasTexture(tud); tudTex.colorSpace = THREE.SRGBColorSpace; tudTex.anisotropy = aniso;
   const tudPrint = print.clone(); tudPrint.map = tudPrint.emissiveMap = tudTex;
@@ -380,7 +386,7 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
   // ---- the vault ----
   {
     const at = (t, y, k = 1) => new THREE.Vector3(VAULT_X * k * Math.cos(t), y, DECK + VAULT_Z * k * Math.sin(t));   // t: angle from the kite side over the top
-    const E = VAULT_L / 2, ys = [-E, -OPENING, OPENING, E];
+    const E = VAULT_L / 2, ys = HOOPS;
     const pane = (t0, t1, y0, y1, k = 1) => {
       const n = Math.ceil((t1 - t0) / 0.1), g = new THREE.PlaneGeometry(1, 1, n, 1), p = g.attributes.position;
       for (let i = 0; i <= n; i++) for (const row of [0, 1]) { const q = at(t0 + (t1 - t0) * i / n, row ? y1 : y0, k); p.setXYZ(row * (n + 1) + i, q.x, q.y, q.z); }

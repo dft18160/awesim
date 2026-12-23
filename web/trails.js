@@ -6,6 +6,7 @@
 // four neighbouring points from one list, and the list moves up by a single point per quad: a new shape only means
 // writing the points once.
 import * as THREE from "three";
+import { LOOK } from "awesim/timeofday";
 
 // How much of a closed loop shows at its point f: all of it (span 0), or a piece around the point `now`: it starts `behind` points
 // before it and runs span points past it, faded over the outer half at both ends. around: the loop's number of points
@@ -19,11 +20,13 @@ const PIECE = `
 const VERTEX = `
   attribute vec3 p0, p1, p2, p3;                       // the quad runs from p1 to p2; p0 and p3 are the points around it
   uniform vec2 res;                                    // [px] the picture's size
-  uniform float count, width, tail, diameter;
+  uniform float count, width, tail, diameter, edge;
   uniform float first, fine;                           // the loop point the list starts at, and quads per loop point (PIECE)
-  varying float vSide, vAlpha, vHalf;
+  uniform vec2 fade;                                   // [m] from the station: where the near colour starts to go, and where it is gone
+  varying float vSide, vAlpha, vHalf, vFar;
   ${PIECE}
-  const float NEAR = -0.05;
+  const float NEAR = -0.05, EDGE_MOST = 3.0;           // [px]
+  float seen(float metres, float w) { return metres * projectionMatrix[1][1] * res.y * 0.5 / w; }          // [px] at the distance w
   void main() {
     vec4 a = modelViewMatrix * vec4(p1, 1.0), b = modelViewMatrix * vec4(p2, 1.0), before = modelViewMatrix * vec4(p0, 1.0), after = modelViewMatrix * vec4(p3, 1.0);
     if (a.z > NEAR && b.z > NEAR) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }                      // behind the camera
@@ -36,20 +39,21 @@ const VERTEX = `
     vec2 d = (to.xy / to.w - from.xy / from.w) * res; d = length(d) > 1e-5 ? normalize(d) : vec2(1.0, 0.0);
     float along = (float(gl_InstanceID) + position.x) / count, px;
     if (diameter > 0.0) {                              // a real thickness: never under one pixel, fainter instead
-      float seen = diameter * projectionMatrix[1][1] * res.y * 0.5 / c.w;
-      px = max(seen, 1.0); vAlpha = clamp(seen, 0.55, 1.0);
-    } else { px = width * mix(tail, 1.0, along); vAlpha = tail < 1.0 ? along : 1.0; }                       // a width on the screen, thinner and fainter with age
+      float d = seen(diameter, c.w);
+      px = max(d, 1.0); vAlpha = clamp(d, 0.55, 1.0);
+    } else { px = (width + (edge > 0.0 ? min(seen(edge, c.w), EDGE_MOST) : 0.0)) * mix(tail, 1.0, along); vAlpha = tail < 1.0 ? along : 1.0; }                       // a width on the screen, thinner and fainter with age
     vAlpha *= piece(first + (float(gl_InstanceID) + position.x) / fine);
     vHalf = 0.5 * px + 0.5;                            // half a pixel wider on each side, for the soft edge
     c.xy += vec2(-d.y, d.x) * position.y * 2.0 * vHalf / res * c.w; gl_Position = c; vSide = position.y;
+    vFar = smoothstep(fade.x, fade.y, length(end ? p2 : p1));
   }`;
 const FRAGMENT = `
-  uniform vec3 color; uniform float opacity;
-  varying float vSide, vAlpha, vHalf;
+  uniform vec3 color, near; uniform float opacity;
+  varying float vSide, vAlpha, vHalf, vFar;
   void main() {
     float a = opacity * vAlpha * min(vHalf * (1.0 - abs(vSide)), 1.0);                                    // the edge fades over one pixel: a thin line stays whole between pixels
     if (a < 0.004) discard;
-    gl_FragColor = vec4(color, a);
+    gl_FragColor = vec4(mix(near, color, vFar), a);
     #include <colorspace_fragment>
   }`;
 
@@ -69,11 +73,11 @@ function path(max) {
   } };
 }
 const WHOLE = { now: { value: 0 }, span: { value: 0 }, behind: { value: 0 }, around: { value: 1 } };   // PIECE: no piece, the whole line
-// how a path is drawn. width [px on the screen], or diameter [m]; tail: the old end's width, as a share (it also fades to nothing)
-function stroke(p, { color, width = 0, tail = 1, diameter = 0, opacity = 1, order = 3, loop = WHOLE }) {
+// how a path is drawn. width [px on the screen], or diameter [m]; edge [m]: this much wider, so less on the screen from further away; tail: the old end's width, as a share (it also fades to nothing)
+function stroke(p, { color, width = 0, edge = 0, tail = 1, diameter = 0, opacity = 1, order = 3, loop = WHOLE }) {
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: diameter > 0, side: THREE.DoubleSide, vertexShader: VERTEX, fragmentShader: FRAGMENT,
-    uniforms: { res: { value: new THREE.Vector2(1, 1) }, count: { value: 1 }, width: { value: width }, tail: { value: tail }, diameter: { value: diameter }, color: { value: new THREE.Color(color) }, opacity: { value: opacity },
-      first: { value: 0 }, fine: { value: 1 }, ...loop } });
+    uniforms: { res: { value: new THREE.Vector2(1, 1) }, count: { value: 1 }, width: { value: width }, edge: { value: edge }, tail: { value: tail }, diameter: { value: diameter }, color: { value: new THREE.Color(color) }, opacity: { value: opacity },
+      near: { value: new THREE.Color(color) }, fade: { value: new THREE.Vector2(-2, -1) }, first: { value: 0 }, fine: { value: 1 }, ...loop } });
   const mesh = new THREE.Mesh(p.g, m), view = new THREE.Vector4();
   mesh.frustumCulled = false; mesh.renderOrder = order;
   mesh.onBeforeRender = (renderer) => {                // the drum view draws the tether in a smaller picture
@@ -83,8 +87,11 @@ function stroke(p, { color, width = 0, tail = 1, diameter = 0, opacity = 1, orde
 }
 
 // the tether, at its drawn thickness [m]
+const TETHER_FADE = [3, 12];                           // [m] from the station
 export function buildTether({ max, color, diameter }) {
   const p = path(max), mesh = stroke(p, { color, diameter });
+  // at the station it has the colour of the tether on the drum under the lamps, further out the one that shows against the sky
+  const u = mesh.material.uniforms; u.fade.value.set(...TETHER_FADE); u.near.value.setHex(LOOK.tetherNear);
   return { mesh, set: p.set };
 }
 
@@ -119,7 +126,7 @@ export function buildOptimum({ ghost }) {
   const FINE = 4, group = new THREE.Group(), line = new THREE.Group(), loopNow = { now: { value: 0 }, span: { value: 0 }, behind: { value: 0 }, around: { value: 1 } };
   const paths = [[MAGENTA, 1], [VIOLET, 0]].map(([color, side]) => {
     const p = path(4000);
-    const strokes = [stroke(p, { color: DARK, width: 4.4, opacity: 0.45, loop: loopNow }), stroke(p, { color, width: 3, opacity: 0.92, order: 3.5, loop: loopNow })];
+    const strokes = [stroke(p, { color: DARK, width: LOOK.pathEdge.width, edge: LOOK.pathEdge.metres, opacity: LOOK.pathEdge.opacity, loop: loopNow }), stroke(p, { color, width: 3, opacity: 0.92, order: 3.5, loop: loopNow })];
     line.add(...strokes);
     return { p, side, strokes };
   });

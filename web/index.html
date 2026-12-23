@@ -34,6 +34,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-b); }
   /* one scale for the whole UI and the view (06 visual identity step 45; game.js UI, &ui=1 to compare) */
   /* (inside the zoomed page 100vw is still the window in screen px: the page is 100vw / --ui wide) */
+  :root[data-tod="dusk"], :root[data-tod="night"] { --sky: #2b3a54; --b-hud: rgba(255,255,255,0.85); --b-quiet: rgba(255,255,255,0.8); }   /* after dark: enough white behind the grey labels */
   :root { --ui: 0.9; --strip-h: 60px; --foot: var(--strip-h); --swap-out: .18s; --swap-in: .28s; }   /* --swap-*: one content handing over to another (menu pages,
      Flight setup to the Ready card): out, then in, slow enough to read as a fade, not a blink (Dario 21 Dec; game.js MENU_SWAP, WIN_IN) */
   body { zoom: var(--ui); }   /* --strip-h: the status strip (game.js STRIP_H; 06 consistency) */
@@ -113,7 +114,7 @@
      each, quiet or lit, switched at once), then the side's info cards (its stack, docked) */
   .l2m { display: flex; flex-direction: column; white-space: normal; }
   .wb.mblk { transition: none; }
-  .wb.mblk.quiet .bar { background: rgba(255,255,255,0.3); border-color: rgba(154,161,170,0.55); font: 500 15px var(--font-b); color: var(--b-label); }   /* quiet: a held place, lighter than the rows */
+  .wb.mblk.quiet .bar { background: var(--b-quiet, rgba(255,255,255,0.3)); border-color: rgba(154,161,170,0.55); font: 500 15px var(--font-b); color: var(--b-label); }   /* quiet: a held place, lighter than the rows */
   .wb .mcount { margin-left: 6px; padding: 0 5px; border-radius: 8px; background: rgba(255,255,255,0.85); color: var(--b-ink); font: 600 12px var(--font-b); vertical-align: 1px; }
   .wstack.docked { position: static; width: auto; transform: none !important; }
   /* in a column an info card doesn't slide: it fades in where it belongs; leaving, it fades, then its space closes */
@@ -408,18 +409,9 @@
          border: 1px solid var(--b-line-2); border-radius: 2px; font: 500 16px var(--font-b); color: var(--b-label-2); cursor: pointer; }
   .mopt.on { border: 2px solid var(--b-ink); color: var(--b-ink); font-weight: 600; }
   .mopt { transition: background-color 0.12s; } .mopt:hover, .mstp button:hover { background: #e9ebee; }   /* hover only: selected stays the ink border */
-  #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for both rows */
+  #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for all rows */
   #m-setup [data-path] { padding: 0 9px; }     /* three in the first column */
-  #m-setup #m-ghost-box { justify-self: end; }   /* Ghost flush right, in line with the plot's right edge */
-  /* the wind profile beside the wind speed, across the Pilot and Ghost columns */
-  /* the profile fills the free height down to Fly, from 92 px (the spec's, too thin on its own) up to 190 px: 190 at
-     1080p, 92 at 720p, where a fixed 190 pushed Fly / Back out of the window. Its size per screen resolution is for the
-     next UI fixes. Fly / Back stay at the page's bottom (.wact margin-top: auto); game.js drawSetupWind draws it at its size */
-  #m-setup .wrow { flex: 1 1 auto; min-height: 0; }
-  #m-setup .wcell { grid-column: 2 / 4; margin-top: 18px; display: flex; min-height: 92px; max-height: 190px; }
-  .wplot { display: block; flex: 1; width: 100%; height: 100%; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); }
-  .wplot text { font: 400 12px var(--font-b); fill: var(--b-label); }
-  .wplot .halo { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  #m-setup #m-ghost-box { justify-self: end; }   /* Ghost flush right, in line with the kite cards' right edge */
   .mstp { display: inline-flex; }
   .mstp button { width: 34px; height: 34px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; font: 500 16px var(--font-b);
                 color: var(--b-ink); cursor: pointer; }
@@ -750,12 +742,15 @@
         <div id="m-ghost-box" class="m-opt"><div class="sec">Ghost</div>
           <div class="mopts"><button class="mopt" data-ghost="1">On</button><button class="mopt" data-ghost="0">Off</button></div></div>
       </div>
-      <div class="two wrow">
+      <div class="two">
         <div><div class="sec">Wind speed</div>
-          <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div>
-          <div class="m-opt"><div class="sec">Optimum path</div>
-            <div class="mopts"><button class="mopt" data-path="part">Partial</button><button class="mopt" data-path="full">Full</button><button class="mopt" data-path="none">None</button></div></div></div>
-        <div class="wcell"><svg id="m-wplot" class="wplot"></svg></div>
+          <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div></div>
+        <div><div class="sec">Scene</div>
+          <div class="mopts"><button class="mopt" data-tod="day">Day</button><button class="mopt" data-tod="dusk">Dusk</button><button class="mopt" data-tod="night">Night</button></div></div>
+      </div>
+      <div class="two">
+        <div class="m-opt"><div class="sec">Optimum path</div>
+          <div class="mopts"><button class="mopt" data-path="part">Partial</button><button class="mopt" data-path="full">Full</button><button class="mopt" data-path="none">None</button></div></div>
       </div>
       <div class="wact"><button class="mb on" data-go="fly">Fly <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
@@ -862,6 +857,8 @@
     "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
     "awesim/scenery": "./scenery.js",
+    "awesim/timeofday": "./timeofday.js",
+    "awesim/night": "./night.js",
     "awesim/battery": "./battery.js",
     "awesim/workshop": "./workshop.js",
     "awesim/parts": "./parts.js",
