@@ -168,6 +168,9 @@ const station = buildStation({ scene, renderer, tether: DATA.tether, logo: await
 const groundStation = station.group;
 
 // windsock ahead-left of the pilot, in the default view: points downwind (+x).
+// It stands upwind of the station, where the V3's tether can't reach it: that
+// went at most 73 deg to the side in test flights. Only an aircraft can bring
+// its tether there, by flying right round the station.
 // Like a real one it inflates stripe by stripe, after the aviation standard:
 // five stripes (orange at both ends), stripe n full at 3n kt, straight out at
 // 15 kt, so the number of stripes up reads the wind. The sock sees the profile's
@@ -175,6 +178,7 @@ const groundStation = station.group;
 // Built like a real one: a rigid hoop at the mouth, hung from a swivel at the
 // pole top by four strings, and a fabric tube behind it (one mesh, bent along a
 // smooth curve each frame, so it never kinks; limp fabric flattens and wrinkles).
+const SOCK_AT = [-3.6, 2.6];                               // [m] where the mast stands: also clear of the battery (scenery.js) and its cable
 const SOCK_POLE = 6, SOCK_LEN = 2.4, SOCK_BANDS = 5;        // [m] pole height, fabric length; stripes
 const SOCK_R = 0.42, SOCK_R_TIP = 0.14, POLE_R = 0.06;      // [m] hoop (mouth), tip, pole radius
 const SOCK_LINE = 0.55;                                     // [m] swivel to the hoop's centre (the strings' reach)
@@ -186,9 +190,9 @@ const SOCK_EASE = 0.5;                                      // [s] time constant
 const SOCK_HOOP_HANG = (() => { let lo = 0, hi = Math.PI / 2;
   for (let i = 0; i < 40; i++) { const p = (lo + hi) / 2; if (SOCK_LINE * Math.cos(p) - SOCK_R * Math.sin(p) > POLE_R + 0.005) lo = p; else hi = p; }
   return lo; })();
-const sockPole = buildMast(SOCK_POLE); sockPole.position.set(3, 6, 0); scene.add(sockPole);   // the mast (station.js)
+const sockPole = buildMast(SOCK_POLE); sockPole.position.set(...SOCK_AT, 0); scene.add(sockPole);   // the mast (station.js)
 const windsock = new THREE.Group();                         // the swivel at the pole top; world-aligned axes
-windsock.position.set(3, 6, SOCK_POLE); scene.add(windsock);
+windsock.position.set(...SOCK_AT, SOCK_POLE); scene.add(windsock);
 const sockSwivel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 24), litMat({ color: 0xa8adb1, roughness: 0.5, metalness: 0.75 }));
 sockSwivel.rotation.x = Math.PI / 2; windsock.add(sockSwivel);
 const sockHoop = new THREE.Mesh(new THREE.TorusGeometry(SOCK_R, 0.014, 10, 48), litMat({ color: 0xa8adb1, roughness: 0.5, metalness: 0.75 }));
@@ -2260,7 +2264,7 @@ function renderInset() {
 }
 
 // after dark: the lamps and the stars (night.js)
-const night = buildNight({ scene, renderer, crafts: [{ group: kite, kite: kiteModel }, ...(PLANE ? [{ group: plane }] : [])], rover, sock: [3, 6, SOCK_POLE + 0.3] });
+const night = buildNight({ scene, renderer, crafts: [{ group: kite, kite: kiteModel }, ...(PLANE ? [{ group: plane }] : [])], rover, sock: [...SOCK_AT, SOCK_POLE + 0.3] });
 
 function frame(now) {
   requestAnimationFrame(frame);
