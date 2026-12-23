@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AWESim - LEI-V3 kite</title>
+<title>AWESim</title>
 <style>
   /* Colours and fonts in one place (07 step 1; the new look, 06 "B": light status strip, aviation colour meanings).
      The old dark theme's variables and its monospace base font are gone (06 consistency C1). */
@@ -20,7 +20,7 @@
     --b-amber: #f2b233;        /* caution */
     --b-red: #d6332b;          /* warning */
     --b-optimum: #c0399a;      /* magenta, two meanings only: a key or action, and the optimum (06 step 76) */
-    --b-trail: #2f6fb5;        /* where the kite has been: the dome trail and the polar trail */
+    --b-trail: #2f6fb5;        /* where the kite has been: the polar trail (the dome's is grey, --b-label) */
     --b-engaged: #2e9e4f;      /* autopilot engaged (cockpit green): the only green in the UI */
     --b-hud: rgba(255,255,255,0.65);   /* every HUD surface, flat (no blur): rows, centre tags, cycle card, key list, sidebar */
   }
@@ -34,7 +34,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); font-family: var(--font-b); }
   /* one scale for the whole UI and the view (06 visual identity step 45; game.js UI, &ui=1 to compare) */
   /* (inside the zoomed page 100vw is still the window in screen px: the page is 100vw / --ui wide) */
-  :root { --ui: 0.9; --strip-h: 60px; --swap-out: .18s; --swap-in: .28s; }   /* --swap-*: one content handing over to another (menu pages,
+  :root { --ui: 0.9; --strip-h: 60px; --foot: var(--strip-h); --swap-out: .18s; --swap-in: .28s; }   /* --swap-*: one content handing over to another (menu pages,
      Flight setup to the Ready card): out, then in, slow enough to read as a fade, not a blink (Dario 21 Dec; game.js MENU_SWAP, WIN_IN) */
   body { zoom: var(--ui); }   /* --strip-h: the status strip (game.js STRIP_H; 06 consistency) */
   /* the status strip (06): readouts along the bottom; a readout = grey label outside a white field, number right-aligned */
@@ -43,6 +43,30 @@
            padding: 0 2px 0 0; background: var(--b-strip); border-top: 1px solid var(--b-strip-line);
            font-family: var(--font-b); color: var(--b-ink); white-space: nowrap; pointer-events: none; }
   #strip .gap { flex: 1; border-left: 1px solid var(--b-strip-line); }   /* a line after the last field on the left (06 step 105) */
+  /* the replay (issue 23; replay.js, game.js startReplay): its time bar in the strip's place, over the strip while Info shows the
+     numbers. --foot: the height at the page's bottom that is taken. After 3 s without the mouse or a key (.idle) only the tags stay */
+  #rbar { position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); box-sizing: border-box; display: none; align-items: stretch; background: var(--b-strip);
+          border-top: 1px solid var(--b-strip-line); color: var(--b-ink); font: 500 15px var(--font-b); white-space: nowrap; user-select: none; transition: opacity .3s; }
+  #rwho { position: absolute; left: 10px; top: 14px; display: none; align-items: stretch; height: 48px; box-sizing: border-box; background: var(--b-hud);   /* level with the tags at the top centre, and as high; game.js WHO_TOP, WHO_H */
+          border: 1px solid rgba(154,161,170,0.9); border-radius: 2px; color: var(--b-ink); pointer-events: none; transition: opacity .3s; white-space: nowrap; }
+  /* a small heading over each value, a line between them, as the bottom bar's fields */
+  #rwho > span { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 10px 1px; border-left: 1px solid var(--b-strip-line); font: 600 16px/1.1 var(--font-b); } #rwho > span:first-child { border-left: 0; }
+  #rwho .lab { font: 500 13px/1.1 var(--font-b); color: var(--b-label); }
+  @media (max-width: 1100px) { #rwho > span { padding: 0 7px 1px; } }   /* clear of the Replay tag */
+  @media (max-width: 990px) { #rwho > span:nth-child(4) { display: none; } }   /* (then without the date) */
+  .bt { display: inline-grid; } .bt::after { content: attr(data-t); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }   /* plots.js boldRoom */
+  body.replay #rbar, body.replay:not(.num) #rwho { display: flex; } body.replay.num #rbar { bottom: var(--strip-h); } body.replay.num { --foot: calc(2 * var(--strip-h)); }
+  body.replay:not(.num) :is(#strip, #l2kite, #l2gs, .wstack), body.replay:not(.num):not(.drum) :is(.inset-frame:not(.kcuf), .gsbar), body.replay #keys-float button { display: none !important; }
+  body.replay.idle { cursor: none; } body.replay.idle :is(#rbar, #rwho) { opacity: 0; }
+  #rbar > div { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-left: 1px solid var(--b-strip-line); } #rbar > div:first-child { border-left: 0; }
+  #rbar button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+  #rbar button:hover .kc { background: #fff; } #rbar .vw { display: inline-block; min-width: 36px; }
+  #rbar .pp { width: 40px; height: 36px; justify-content: center; background: var(--b-ink); color: #fff; border-radius: 2px; } #rbar .pp:hover { background: #33383f; }
+  #rbar .tm { justify-content: flex-end; min-width: 104px; box-sizing: border-box; gap: 0; font: 600 20px var(--font-b); font-variant-numeric: tabular-nums; } #rbar .tm small { white-space: pre; font: 500 15px var(--font-b); color: var(--b-label); translate: 0 1px; }
+  #rbar .tl { flex: 1 1 0; min-width: 0; padding: 0 18px; cursor: pointer; touch-action: none; } #rbar .tl svg { display: block; width: 100%; height: 48px; overflow: visible; }
+  #rbar .tl text { font: 500 13px var(--font-b); fill: var(--b-label); } #rbar .tl text.red { font-weight: 600; fill: var(--b-red); } #rbar .done { fill: var(--b-ink); } #rbar .at { fill: var(--b-ink); stroke: #fff; }
+  #rbar .sp { gap: 4px; } #rbar .sp button { height: 28px; min-width: 34px; justify-content: center; padding: 0 5px; background: #fff; border: 1px solid var(--b-line-2); box-sizing: border-box; border-radius: 2px; color: var(--b-label-2); }
+  #rbar .sp button:hover { background: #e9ebee; } #rbar .sp button.on { border: 2px solid var(--b-ink); color: var(--b-ink); font-weight: 600; }
   /* the phase indicator: a ring whose gap turns clockwise on reel-out, anticlockwise on reel-in; + or − inside */
   #strip > .ro { padding: 0 8px; border-left: 1px solid var(--b-strip-line); }
   /* the meters (Reel speed, Tether force, Depower, Tether length): the label small above the meter, so the minimal
@@ -60,6 +84,7 @@
            padding: 0 8px 2px; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px; }
   .ro .in { display: inline-flex; align-items: baseline; gap: 4px; text-box: trim-both cap alphabetic; }   /* digits optically centred */
   .ro b { font: 600 24px var(--font-b); font-variant-numeric: tabular-nums; }
+  .ro.opt b, .cv.opt b, .fv.opt { color: var(--b-optimum); }
   .ro .u { font: 300 17px var(--font-b); color: var(--b-label); }
   /* a bar (S3 + I2): grey track, one solid fill, a fine ruler under it; magenta markers under the bar */
   .bar6 { display: block; flex: none; }
@@ -118,15 +143,29 @@
         background: #fff; border: 1px solid var(--b-field-line); border-bottom-width: 3px; border-radius: 3px; vertical-align: middle;
         font: 600 13px var(--font-b); line-height: 1; color: var(--b-ink); }
   .kc > span { display: contents; }
+  /* the guided flight's lesson card (issue 18), where the key list opens; it steps aside for the list */
+  #tour { position: absolute; bottom: calc(var(--foot) + 14px); left: 50%; translate: -50% 0; width: 504px; box-sizing: border-box; padding: 11px 14px 12px;
+          background: rgba(246,247,248,0.9); border: 1px solid var(--b-field-line); border-radius: 2px; box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+          color: var(--b-ink); font: 500 16px/1.4 var(--font-b); }
+  #tour.up { bottom: 42%; }
+  #tour .th, #tour .tf { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  #tour .th b { font: 600 20px var(--font-b); } #tour .th span, #tour .tf > span { font: 500 14px var(--font-b); color: var(--b-label); }
+  #tour p { margin: 3px 0 9px; min-height: 45px; }     /* two lines, so the card keeps its height */
+  #tour .tb { display: flex; gap: 4px; margin-bottom: 9px; } #tour .tb i { flex: 1; height: 5px; background: #ced2d6; }
+  #tour .tb i::before { content: ""; display: block; height: 100%; width: calc(100% * var(--k, 0)); background: var(--b-ink); }
+  #tour .tf { align-items: center; } #tour .tf div { display: flex; gap: 12px; }
+  #tour button { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; cursor: pointer; font: 500 14px var(--font-b); color: var(--b-ink); }
+  #tour .kc { height: 21px; }
+  #tour.wait .tf button:first-child .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }   /* the key to press, as on the cards */
   /* the key list (H): light like the bars (06 step 66), centred over the view above the strip, clear of the columns
      (game.js sets left, as for #centre; 06 consistency B4) */
-  #help { position: absolute; bottom: calc(var(--strip-h) + 10px); left: 50%; translate: -50% 0; max-width: 640px; box-sizing: border-box; padding: 8px 12px;
+  #help { position: absolute; bottom: calc(var(--foot) + 10px); left: 50%; translate: -50% 0; max-width: 840px; box-sizing: border-box; padding: 8px 12px;
           background: var(--b-hud); border: 1px solid var(--b-field-line); border-radius: 2px;
           color: var(--b-ink); font: 500 14px var(--font-b); line-height: 1.5; pointer-events: none; }
   #help b { font-weight: 600; }
   /* the key list (06 step 80): the first line, then three columns (Fly, View, Run), each row the key caps then the action */
   #help .hhead { margin-bottom: 8px; }
-  #help .hcols { display: flex; gap: 28px; align-items: flex-start; }
+  #help .hcols { display: flex; gap: 18px; align-items: flex-start; }
   #help .hcol { display: grid; grid-template-columns: max-content max-content; gap: 5px 10px; align-items: center; white-space: nowrap; }
   #help .hsec { grid-column: 1 / -1; font: 600 15px var(--font-b); }
   #help .hkc { display: flex; align-items: center; gap: 3px; }
@@ -135,7 +174,7 @@
   /* the logo above the strip's left end (06 step 62); hidden when it would meet the Help panel or a long kite column */
   #strip > #hud-logo { display: flex; align-items: center; padding: 0 12px; border-left: 1px solid var(--b-strip-line); }   /* a line after Time too */   /* the strip's right end (06 step 105) */
   #hud-logo svg { width: auto; height: 40px; }
-  #keys-float { position: absolute; right: 14px; bottom: calc(var(--strip-h) + 10px); display: flex; align-items: center; gap: 14px; pointer-events: none; }
+  #keys-float { position: absolute; right: 14px; bottom: calc(var(--foot) + 10px); display: flex; align-items: center; gap: 14px; pointer-events: none; }
   #keys-float button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
                        font: 600 15px var(--font-b); color: #fff; pointer-events: auto; }
   #keys-float button:is(:hover, .on) .kc { background: var(--b-strip); }
@@ -169,6 +208,7 @@
   #centre .ap .apd .r { fill: none; stroke: var(--b-ink); stroke-width: 1.5; }
   #centre .ap .apd .f { fill: var(--b-engaged); animation: ap-blink 2s ease-in-out infinite; }
   #centre .pw { font: 600 20px var(--font-b); line-height: 1.1; }
+  #centre [data-key="phase"] .pw { display: inline-grid; } #centre [data-key="phase"] .pw::after { content: "Reel-out"; height: 0; overflow: hidden; visibility: hidden; }   /* the tag as wide in every phase */
   #centre .pr { display: flex; align-items: center; gap: 8px; }   /* the ring and the phase word */
   #centre .pr svg { flex: none; }
   /* result cards (the cycle at the centre, the wind at the left): a title, then label-over-box columns, see-through (06 step 66) */
@@ -201,10 +241,11 @@
   .l2h .lab { font: 500 13px var(--font-b); color: var(--b-label); margin-right: auto; }
   #l2kite .l2h { justify-content: flex-start; }
   .gsbar { position: absolute; z-index: 2; transform-origin: top right; cursor: pointer; pointer-events: auto; text-align: left; }
-  .gsbar .gsk { display: flex; align-items: center; gap: 6px; }
-  .gsbar .chev { width: 7px; height: 7px; border: solid var(--b-label); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .2s, translate .2s; }
-  .gsbar.on .chev { rotate: -135deg; translate: 0 2px; }   /* down: closed (it opens downwards); up: open */
-  .gsbar:hover .kc { background: var(--b-strip); }
+  .l2h .gsk { display: flex; align-items: center; gap: 6px; } #l2kite .l2h:not(.pick) .gsk { display: none; }   /* the kite's head: a bar as this one in Minimal only */
+  #l2kite .l2h.pick { pointer-events: auto; cursor: pointer; }
+  .l2h .chev { width: 7px; height: 7px; border: solid var(--b-label); border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; transition: rotate .2s, translate .2s; }
+  .l2h.on .chev { rotate: -135deg; translate: 0 2px; }   /* down: closed (it opens downwards); up: open */
+  .gsbar:hover .kc, .l2h.pick:hover .kc { background: var(--b-strip); }
   .itab { position: absolute; right: -4px; bottom: calc(100% + 3px); height: 32px; box-sizing: border-box; display: flex; align-items: center;
           gap: 6px; padding: 0 7px 0 10px; background: var(--b-strip); border: 1px solid var(--b-field-line); border-bottom: none;
           font: 500 15px var(--font-b); color: var(--b-label); pointer-events: auto; }
@@ -234,6 +275,18 @@
   .l2r b { font: 600 20px var(--font-b); font-variant-numeric: tabular-nums; }
   .l2r .u { font: 300 15px var(--font-b); color: var(--b-label); }
   .l2r.pos { display: flex; justify-content: center; padding: 4px; }
+  /* its two views: the tabs in the corners the half dome leaves free; the KCU's picture is in the canvas underneath,
+     in the drum view's frame */
+  .l2r.pos { position: relative; height: 96px; }   /* the same in both views */
+  .ptab { position: absolute; top: 4px; padding: 0 5px 1px; font: 500 12px var(--font-b); color: var(--b-label); background: none;
+          border: 1px solid transparent; cursor: pointer; pointer-events: auto; }
+  .ptab.p { left: 4px; } .ptab.k { right: 4px; }
+  .ptab:hover { color: var(--b-ink); }
+  .ptab.on { font-weight: 600; color: var(--b-ink); background: #fff; border-color: var(--b-ink); }
+  .l2r.pos.kcu { background: none; border: 3px solid #fff; border-radius: 0; padding: 2px; box-shadow: 0 0 0 1px var(--b-field-line); }
+  .l2r.pos.kcu .dome { visibility: hidden; }
+  .kcu-big { display: none; position: absolute; right: 2px; bottom: 2px; } .l2r.pos.kcu .kcu-big { display: block; }
+  .l2r.pos.kcu .ptab { top: 2px; } .l2r.pos.kcu .ptab:not(.on) { color: #fff; text-shadow: 0 0 3px rgba(10,22,44,0.9), 0 0 2px rgba(10,22,44,0.9); } .l2r.pos.kcu .ptab.p { left: 2px; } .l2r.pos.kcu .ptab.k { right: 2px; }
   .l2r.txt { padding: 6px 9px; font: 500 15px var(--font-b); }
   .l2r.txt span { font-variant-numeric: tabular-nums; }
   /* a bar row's heading: the label, and a note at the right (the stall angle) */
@@ -251,29 +304,34 @@
   .ctlp .dot { fill: var(--b-ink); }
   .dome .grid { stroke: #d4d8dc; stroke-width: 0.75; fill: none; }
   .dome .rim { fill: #fff; stroke: var(--b-field-line); stroke-width: 1; }
-  .dome .trail { fill: none; stroke: var(--b-trail); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .dome .trail { fill: none; stroke: var(--b-label); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   /* ---- the menus and cards (06, B; _dev/references/06-B/menus/SPEC.md) ----
      One frosted window style for the title, the big window (Flight setup, Tutorial, Background), the pause
      card and the stop cards, over the scene dimmed by one overlay. */
-  #menu, #pause, #leave, #results { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(16,18,22,0.45);
+  #menu, #pause, #leave, #results, #review { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(16,18,22,0.45);
                             font-family: var(--font-b); color: var(--b-ink); }
   #menu { z-index: 5; }
-  #pause, #leave, #results { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
+  #pause, #leave, #results, #review { z-index: 4; display: flex; align-items: center; justify-content: center; }   /* over the whole game: the strip, inset and Info / Help darken too */
   /* window transitions (06 steps 85, 110; game.js setShown): one piece, in and out. Opening, the backdrop fades in, the
      card grows and its content fades in, together (0.2 s); closing, the same together, reversed */
-  :is(#menu, #pause, #leave, #results, #count) { opacity: 0; transition: opacity .2s ease-in; }
-  :is(#menu, #pause, #leave, #results, #count).ov-in { opacity: 1; transition: opacity .2s ease-out; }
-  :is(#pause, #leave, #results) > .win { scale: .94; transition: scale .2s ease-in; }
-  :is(#pause, #leave, #results).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
-  :is(#pause, #leave, #results) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
-  :is(#pause, #leave, #results).ov-in > .win > * { opacity: 1; transition: opacity .2s ease-out; }
+  :is(#menu, #pause, #leave, #results, #review, #count, #tour) { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#menu, #pause, #leave, #results, #review, #count, #tour).ov-in { opacity: 1; transition: opacity .2s ease-out; }
+  :is(#pause, #leave, #results, #review) > .win { scale: .94; transition: scale .2s ease-in; }
+  :is(#pause, #leave, #results, #review).ov-in > .win { scale: 1; transition: scale .25s ease-out; }
+  :is(#pause, #leave, #results, #review) > .win > * { opacity: 0; transition: opacity .2s ease-in; }
+  :is(#pause, #leave, #results, #review).ov-in > .win > * { opacity: 1; transition: opacity .2s ease-out; }
   #menu:not(.ov-in) #m-win { scale: .94; }
   /* the veil (06 steps 121, 122): a kite change reloads the page, so the screen fades to dark before it; every page
      starts dark and fades in once its scene is drawn (game.js reloadPicked, liftVeil): the reload is never seen */
   #veil { position: fixed; inset: 0; z-index: 20; background: #101216; opacity: 0; pointer-events: none; transition: opacity .35s ease-in-out; }
   #veil.on { opacity: 1; pointer-events: auto; } #veil.now { transition: none; }
+  /* while the page loads: the logo and a bar on it. The bar only scales, so it keeps moving while the page itself is busy */
+  #veil .ld { display: none; position: absolute; left: 50%; top: 50%; width: 250px; translate: -50% -60%; animation: hud-in .4s .1s ease-out backwards; }
+  #veil.load .ld { display: block; } #veil .ld svg { display: block; width: 100%; height: auto; margin-bottom: 26px; }
+  #veil .ld [fill="#1a1d21"] { fill: #fff; } #veil .ld [stroke="#1a1d21"] { stroke: #fff; }
+  #veil .bar { height: 3px; background: rgba(255,255,255,0.18); } #veil .bar i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: left; transition: transform .5s ease-out; }
   @media (prefers-reduced-motion: reduce) {
-    :is(#menu, #pause, #leave, #results, #count, #veil), :is(#pause, #leave, #results) > .win, :is(#pause, #leave, #results) > .win > * { transition: none !important; }
+    :is(#menu, #pause, #leave, #results, #review, #count, #tour, #veil), :is(#pause, #leave, #results, #review) > .win, :is(#pause, #leave, #results, #review) > .win > * { transition: none !important; }
   }
   .win { box-sizing: border-box; background: rgba(246,247,248,0.84); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
          border: 1px solid var(--b-field-line); box-shadow: 0 2px 6px rgba(0,0,0,0.18); }   /* tight shadow, grey line (06 step 79) */
@@ -288,7 +346,8 @@
             border-right: 1px solid transparent; transition: border-color 0.25s; }
   #menu.page #m-rail { border-right-color: var(--b-line-2); }
   [data-logo] svg { display: block; width: 100%; height: auto; }
-  #m-rail [data-logo] { width: 230px; margin: 0 auto 22px; }
+  #m-rail [data-logo] { width: 230px; margin: 0 auto; }
+  #m-rail .cap { margin: -2px 0 16px; font: 500 16px/18px var(--font-b); color: var(--b-label); text-align: center; white-space: nowrap; }
   #m-rail .mpair { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
   .wfoot { display: flex; justify-content: space-between; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--b-line-2);
            font: 500 15px var(--font-b); color: var(--b-label); }
@@ -301,10 +360,12 @@
         transition: background-color 0.12s, color 0.12s; }
   /* hover: a slightly darker fill, the border unchanged; pressed (mouse down) and selected: ink with a magenta key cap */
   .mb:hover { background: #e9ebee; }
-  .mb.on, .mb:active { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
+  .mb:disabled { background: none; border-color: var(--b-line-2); color: var(--b-label); cursor: default; } .mb:disabled .kc { opacity: 0.5; }
+  .mb:is(.on, :active):not(:disabled) { background: var(--b-ink); border-color: var(--b-ink); color: #fff; }
   #m-rail .mb { height: 46px; font-size: 20px; }
+  #menu.page #m-rail .mb.on { cursor: default; }
   /* key caps in the windows: the one style (above); magenta on the primary button */
-  .win :is(.mb.on, .mb:active) .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }
+  .win .mb:is(.on, :active):not(:disabled) .kc { background: var(--b-optimum); border-color: #8e2a72; color: #fff; }
   /* the big window's page */
   /* the page: its full width from the start (no reflow while the window grows), shown by fading in once it has grown */
   #m-page { flex: none; width: calc(var(--mw) - var(--rw)); box-sizing: border-box; display: flex; flex-direction: column; padding: 54px 30px 20px;
@@ -319,7 +380,7 @@
   .win .sec { display: flex; align-items: center; gap: 8px; height: 24px; margin: 18px 0 8px; font: 600 17px var(--font-b); }
   .win .sec .kc { transform: translateY(1px); }
   .wact { display: flex; gap: 8px; margin-top: auto; padding-top: 20px; }
-  .wact .mb { flex: 1; }
+  .wact .mb { flex: 1; } [data-page="log"] .wact .mb { flex: 1 1 auto; white-space: nowrap; }
   /* Flight setup */
   #m-kites { display: flex; gap: 8px; }
   /* the cards share the row; the picked one grows to ~1.6 x and shows its details, the height fixed so nothing below moves */
@@ -363,16 +424,54 @@
   .mstp .fv { min-width: 86px; justify-content: center; border-left: none; border-right: none; border-radius: 0; }
   /* Tutorial and Background (placeholder content) */
   /* the steps (06 step 77, option C): plain grey numbers, no bubbles; the selected step in a white box with a grey line, like a field.
-     Every step has the same padding and a clear border, so nothing moves when the selection does */
-  .tstep { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; padding: 8px 12px; box-sizing: border-box;
+     The box (.thl) is one for all steps, behind them: it slides to the selected one (game.js placeLesson) */
+  .tstep { position: relative; display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; padding: 8px 12px; box-sizing: border-box;
            border: 1px solid transparent; border-radius: 2px; font: 600 17px var(--font-b); }
-  .tstep.on { background: #fff; border-color: var(--b-field-line); }
+  .tsteps { position: relative; }
+  .thl { position: absolute; left: 0; right: 0; top: 0; box-sizing: border-box; background: #fff; border: 1px solid var(--b-field-line); border-radius: 2px;
+         transition: transform .35s ease-in-out, height .35s ease-in-out; }
+  .thl.now { transition: none; } @media (prefers-reduced-motion: reduce) { .thl { transition: none; } }
   .tstep .n { flex: none; min-width: 12px; color: var(--b-label); font: 600 17px var(--font-b); font-variant-numeric: tabular-nums; }
   .tstep .lab { font: 500 15px var(--font-b); color: var(--b-label); }
-  .bg-cols { display: flex; gap: 20px; }
-  .bg-cols p { margin: 0 0 10px; font: 500 17px/1.4 var(--font-b); }
-  .bg-ph { flex: none; width: 260px; height: 220px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--b-field-line);
-        background: rgba(255,255,255,0.6); font: 500 15px var(--font-b); color: var(--b-label-2); }
+  .tsteps .tstep { margin-bottom: 0; padding: 5px 12px; cursor: pointer; }
+  .tsteps .lab { min-height: 20px; }   /* a line with key caps is this high: all steps alike */
+  /* the selected lesson's picture (tutorial.js) */
+  .tpic { display: block; width: 100%; height: 196px; margin: 0 0 10px; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); }
+  /* how long until the next lesson, while the page plays by itself (game.js drawLesson): along the picture's bottom edge */
+  .tbar { position: relative; height: 3px; margin: -13px 0 10px; background: var(--b-ink); transform: scaleX(0); transform-origin: left; }
+  .tpic text { font: 500 13px var(--font-b); fill: var(--b-label); }
+  .thead { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; } .thead h2 { flex: 1; margin-right: 8px; }
+  [data-lesson].mopt { height: 26px; min-width: 74px; padding: 0 10px; } .mopt:disabled { background: none; border-color: var(--b-line-2); color: var(--b-label); cursor: default; }
+  .bg-text { margin: 14px 0 16px; } .bg-text p { margin: 0 0 10px; font: 500 17px/1.4 var(--font-b); }
+  /* the flight log: one line per flight, only the list scrolls; under it the selected flight's numbers, in fields */
+  .win [data-page="log"] .sub { margin-bottom: 10px; }
+  .lrow { display: grid; grid-template-columns: 9px 102px 62px 66px 50px 1fr 38px 56px; column-gap: 6px; align-items: center; height: 31px; padding: 0 5px; box-sizing: border-box;
+          border: 1px solid transparent; border-bottom-color: var(--b-line-2); font: 600 15px var(--font-b); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lrow > :is(:nth-child(5), :nth-child(7), :nth-child(8)) { text-align: right; } .lrow > :nth-child(6) { padding-left: 6px; }
+  .rt { display: block; width: 9px; height: 11px; }   /* ▶: can be replayed */
+  .lhead { height: 24px; border-bottom-color: var(--b-field-line); font: 500 14px var(--font-b); color: var(--b-label); }
+  .llist { flex: 0 1 auto; min-height: 62px; max-height: 310px; overflow-y: auto; scrollbar-gutter: stable; margin-right: -12px; } .llist .lrow { cursor: pointer; }
+  .llist .lrow.on { background: #fff; border-color: var(--b-field-line); border-radius: 2px; }
+  .lsel .sec { margin: 12px 0 6px; } .lsel .sec::after { content: ""; flex: 1; height: 1px; background: var(--b-line-2); }
+  .lnum { display: grid; grid-template-columns: repeat(3, auto 1fr); gap: 7px 10px; align-items: center; } .lnum .lab:is(:nth-child(6n + 3), :nth-child(6n + 5)) { padding-left: 8px; }
+  .win [data-page="log"] .sub { display: flex; justify-content: flex-end; } .lclear { display: flex; gap: 12px; }
+  .lclear button { padding: 0; border: 0; background: none; font: inherit; color: var(--b-ink); text-decoration: underline 1px var(--b-field-line); text-underline-offset: 3px; cursor: pointer; }
+  .lclear button:hover { text-decoration-color: currentColor; } [data-page="log"].none .lclear { display: none; }
+  .lnone { margin: 14px 0; font: 500 17px/1.4 var(--font-b); }
+  [data-page="log"].none :is(.lhead, .llist, .lsel) { display: none; } [data-page="log"]:not(.none) .lnone { display: none; }
+  /* Credits: people and licences, or the references (references.js), where only the list scrolls */
+  .cview { margin: 10px 0 0; }
+  .crg { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; font: 500 16px/1.3 var(--font-b); }
+  .crg .k { font-size: 15px; } .crg .k, .crefs .k { color: var(--b-label); }
+  .crg small { display: block; font: 500 14px/1.3 var(--font-b); color: var(--b-label); }
+  .crg a, .crefs a { color: inherit; text-decoration: underline 1px var(--b-field-line); text-underline-offset: 3px; overflow-wrap: anywhere; }
+  .crg a:hover, .crefs a:hover { text-decoration-color: currentColor; }
+  .cpeople .sec { margin: 12px 0 6px; } .cpeople .sec::after { content: ""; flex: 1; height: 1px; background: var(--b-line-2); }
+  .crefs { flex: 1 1 0; min-height: 0; overflow-y: auto; margin-top: 8px; font: 500 14.5px/1.31 var(--font-b); }
+  .crefs > div { display: grid; grid-template-columns: 128px 1fr; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--b-line-2); }
+  [data-page="credits"]:not(.refs) .crefs, [data-page="credits"].refs .cpeople { display: none; }
+  #m-page > section[data-page="credits"].on { min-height: 0; }
+  .wact .mb:only-child { flex: 0 0 calc(50% - 4px); margin-left: auto; }   /* never wider than half the row: Back alone stays where it is next to another */
   /* the pause card: the small window, centred */
   .pcard { width: 400px; display: flex; flex-direction: column; gap: 8px; padding: 24px 28px 16px; }   /* header row as the stop cards (menus step 23) */
   /* the stop cards: heading row (icon, title, the logo 26 px high), columns of label-and-field rows, buttons below a line */
@@ -408,7 +507,28 @@
   .bars .opt-t { fill: var(--b-optimum); }
   .bars-note { margin-top: 4px; font: 500 14px var(--font-b); color: var(--b-label); }
   .cact { display: flex; gap: 8px; margin-top: 34px; padding-top: 20px; border-top: 1px solid var(--b-line-2); }
-  .cact .mb { flex: 1; }
+  .cact .mb { flex: 1; white-space: nowrap; } .cact + .cact { margin-top: 8px; padding-top: 0; border-top: 0; }   /* two rows: this flight, then what is next */
+  /* the flight review (issue 16; review.js): one wide window. The plot takes what the rows above and below it leave */
+  .rvw { width: min(1500px, calc(100vw / var(--ui) - 56px)); height: min(900px, calc(100vh / var(--ui) - 40px)); display: flex; flex-direction: column; padding: 22px 26px 18px; }
+  .rvw .shead { margin-bottom: 14px; }
+  .rvtop { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
+  .rvsel { display: flex; align-items: center; justify-content: space-between; width: 260px; height: 38px; padding: 0 13px 1px; box-sizing: border-box; background: #fff; border: 1px solid var(--b-ink); border-radius: 2px;
+           font: 600 20px var(--font-b); color: var(--b-ink); cursor: pointer; } .rvsel:hover { background: #e9ebee; }
+  .rvlist { position: absolute; left: 0; top: 42px; width: 260px; box-sizing: border-box; padding: 6px 0 4px; background: #fff; border: 1px solid var(--b-ink); border-radius: 2px; box-shadow: 0 6px 18px rgba(0,0,0,0.18); display: none; }
+  .rvtop.pick .rvlist { display: block; }
+  .rvlist div { display: flex; align-items: center; gap: 9px; height: 26px; padding: 2px 13px 0; font: 600 14px var(--font-b); color: var(--b-label); } .rvlist div::after { content: ""; flex: 1; height: 1px; background: var(--b-field-line); }
+  .rvlist button { display: block; width: 100%; height: 29px; padding: 0 13px 1px; border: 0; background: none; text-align: left; font: 500 17px var(--font-b); color: var(--b-ink); cursor: pointer; }
+  .rvlist button:hover { background: #e9ebee; } .rvlist button.on { background: var(--b-ink); color: #fff; font-weight: 600; }
+  .rvrng { display: flex; align-items: center; gap: 4px; font: 500 15px var(--font-b); color: var(--b-label); }
+  .rvrng button { height: 24px; min-width: 26px; padding: 0 8px 1px; box-sizing: border-box; background: #fff; border: 1px solid var(--b-line-2); border-radius: 2px; font: inherit; color: var(--b-label-2); white-space: nowrap; cursor: pointer; }
+  .rvrng button:hover { color: var(--b-ink); } .rvrng button.on { border-color: var(--b-ink); font-weight: 600; color: var(--b-ink); }
+  .rvkey { display: flex; align-items: center; gap: 14px; margin-left: auto; font: 500 14px var(--font-b); color: var(--b-label); white-space: nowrap; }
+  .rvkey span { display: inline-flex; align-items: center; gap: 6px; } .rvkey i { width: 16px; border-top: 2px solid currentColor; } .rvkey i.d { border-top-style: dashed; } .rvkey i.o { width: 7px; height: 7px; border: 0; border-radius: 50%; background: currentColor; } .rvkey .opt { font-weight: 600; color: var(--b-optimum); }
+  .rvplot { flex: 1 1 0; min-height: 0; margin-top: 8px; background: #fff; border: 1px solid var(--b-line-2); overflow: hidden; cursor: crosshair; } .rvplot svg { display: block; width: 100%; height: 100%; user-select: none; }
+  #review .rvb { font: 600 13px var(--font-b); fill: #fff; } .rvnum sub { font-size: 0.7em; line-height: 0; } .rvrng .rvall { margin-left: 8px; }
+  .rvnum { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; min-height: 34px; margin-top: 10px; } .rvnum > span { display: inline-flex; align-items: center; gap: 9px; } .rvnum .fv.wd { justify-content: flex-start; }
+  .rvfoot { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--b-line-2); } .rvfoot .mb { width: 220px; }
+  .rvfacts { display: flex; gap: 16px; margin-left: auto; } .rvfacts > span { display: grid; gap: 3px; } .rvfacts .lab { font-size: 14px; } .rvfacts .fv { min-width: 0; height: 32px; font-size: 18px; justify-content: flex-start; } .rvfacts .pips { height: 32px; align-items: center; }
   #m-fade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }   /* every scene cut's cross-fade (game.js sceneFade) */
   /* the Ready card before Fly (06 menus step 19). One window that changes size, as the title to Flight setup (step 85): the
      menu window is the card's box. A hand-over (06 consistency M1): as the window resizes to the card (0.3 s, --rdw /
@@ -460,11 +580,15 @@
     #count .cn.pop { animation: none; }
   }
   /* while a menu shows, the flight's HUD steps aside: the scene alone behind the window */
-  body.in-menu :is(#strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
+  body.in-menu :is(#tour, #strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { display: none !important; }
+  /* the fly-in shows the land alone; the panels fade in at the landing (game.js showLanding) */
+  body.flying :is(#tour, #strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { opacity: 0 !important; pointer-events: none !important; }
+  @keyframes hud-in { from { opacity: 0; } }
+  body.landing :is(#tour, #strip, #keys-float, #l2kite, #l2gs, #side, .wstack, #centre, #help, #hud-logo, .inset-frame, .gsbar) { animation: hud-in .5s ease-out; }
   /* layer 2 (B3; layer 3 before the renumbering): a floating sidebar on the right, from the drum view's top to just above the strip
      (06 step 60), see-through like the rows; the 3D view carries on under it with its centre moved left (game.js sizeView, step 48)
      and the rows shrink to 85 % beside it. 370 wide + 10 margin = SIDE_W (game.js) */
-  #side { position: absolute; top: 10px; right: 10px; bottom: calc(var(--strip-h) + 10px); width: 370px; box-sizing: border-box; padding: 10px 14px;
+  #side { position: absolute; top: 10px; right: 10px; bottom: calc(var(--foot) + 10px); width: 370px; box-sizing: border-box; padding: 10px 14px;
           background: var(--b-hud); border: 1px solid rgba(154,161,170,0.9); border-radius: 2px;
           font-family: var(--font-b); color: var(--b-ink); overflow: hidden auto; }
   #side .tabs { display: flex; align-items: center; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--b-line-2); }
@@ -486,13 +610,13 @@
   #side .plot svg { display: block; width: 100%; height: auto; }   /* full size, smaller only when the column is narrower */
   /* the plots' text (06 visual identity steps 35 to 40, _dev/references/06-B/plots/SPEC.md): tick labels, axis titles,
      line labels and α marks with a white halo, bar values, the optimum's number at its line's end */
-  #side svg .ax { font: 400 12px var(--font-b); fill: var(--b-label-2); }
-  #side svg .at { font: 500 13px var(--font-b); fill: var(--b-ink); }
-  #side svg :is(.ll, .am, .bv) { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
-  #side svg .ll { font: 400 13px var(--font-b); }
-  #side svg .am { font: 400 12px var(--font-b); fill: var(--b-label-2); }
-  #side svg .bv { font: 600 12px var(--font-b); fill: var(--b-ink); stroke-width: 6px; }
-  #side svg .onum { font: 600 13px var(--font-b); fill: var(--b-optimum); }
+  :is(#side, #review) svg .ax { font: 400 12px var(--font-b); fill: var(--b-label-2); }
+  :is(#side, #review) svg .at { font: 500 13px var(--font-b); fill: var(--b-ink); }
+  :is(#side, #review) svg :is(.ll, .am, .bv) { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  :is(#side, #review) svg .ll { font: 400 13px var(--font-b); }
+  :is(#side, #review) svg .am { font: 400 12px var(--font-b); fill: var(--b-label-2); }
+  :is(#side, #review) svg .bv { font: 600 12px var(--font-b); fill: var(--b-ink); stroke-width: 6px; }
+  :is(#side, #review) svg .onum { font: 600 13px var(--font-b); fill: var(--b-optimum); }
   /* a plot's title row with something at its right (the polar's phase, the bars' Optimum key) */
   #side .ttl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; margin: calc(8px + var(--sg, 0px)) 0 3px; }
   #side .ttl h3 { margin: 0; }
@@ -507,7 +631,7 @@
   #side .ttl [data-seg="phase"] .so::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--b-field-line); }
   #side .ttl [data-seg="phase"] .so.on { font-weight: 600; }
   #side .ttl [data-seg="phase"] .so.on::before { background: var(--b-ink); border-color: var(--b-ink); }
-  #side .nb b[data-k="phaseW"] { font-size: 17px; }   /* "Reel-out" fits the 76 px box */
+  #side .nb:has([data-k="phaseW"]) { justify-content: flex-start; } #side .nb b[data-k="phaseW"] { font-size: 17px; }   /* "Reel-out" fits the 76 px box */
   /* number boxes (as the rows'): label, then a white box with the number right-aligned */
   #side .pair.l1 { grid-template-columns: 1.4fr 76px 0.6fr 76px; }   /* a long first label (Tether length) on one line */
   #side .pair { display: grid; grid-template-columns: 1fr 76px 1fr 76px; gap: calc(5px + var(--sg, 0px) / 2) 12px; align-items: center; margin-top: calc(5px + var(--sg, 0px) / 2); }
@@ -585,35 +709,43 @@
 </style>
 </head>
 <body>
-<div id="veil"></div>
-<script>{ const v = document.getElementById("veil"); v.className = "on now";   // every page opens from dark (game.js liftVeil, 06 step 122)
-  setTimeout(() => { if (v.classList.contains("now")) v.className = ""; }, 8000); }   // (a page that failed to start still shows)</script>
+<div id="rwho"></div><div id="rbar"></div>
+<div id="veil"><div class="ld"><div class="bar"><i></i></div></div></div>
+<script>{ const v = document.getElementById("veil"), bar = v.querySelector("i"); let at = 0, seen = 0;   // every page opens from dark (game.js liftVeil, 06 step 122)
+  v.className = "on now load";
+  globalThis.loading = (k) => { if (k > at) bar.style.transform = `scaleX(${at = k})`; };   // the bar, 0 to 1: the files first (here), the rest from game.js prepare
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (/\.js$/.test(e.name)) seen += /v3\.js$/.test(e.name) ? 10 : 1; loading(0.4 * Math.min(1, seen / 30)); }).observe({ type: "resource", buffered: true }); } catch (e) { /* no bar for the files */ }
+  addEventListener("load", () => { if (at < 0.45) v.className = ""; }); }   // (a page that failed to start still shows)</script>
 <div id="l2kite" class="l2col"></div>
 <div id="l2gs" class="l2col"></div>
 <!-- the logo: one source for every place it shows (Logo 1, from _dev/logos/logo1; swap it here) -->
 <template id="tud-src"><svg viewBox="19 19 103 41" role="img" aria-label="TU Delft"><g fill="currentColor"><path d="M49.08,55.31c2.51,0,3.88-1.67,3.88-4.01v-11.94h5.34v12.21c-.05,5.37-4.36,7.48-9.22,7.48s-9.17-2.11-9.22-7.48v-12.21h5.34v11.94c0,2.34,1.36,4.01,3.88,4.01Z"/><path d="M84.47,50.66c.02-2.09,1.28-3.98,3.4-3.98,2.46,0,3.42,1.68,3.42,3.98h-6.81ZM93.96,52.42v-1.26c0-3.71-2.1-6.34-5.91-6.34-4.25,0-6.23,3.29-6.23,7.22s1.71,7,6.01,7c3.21,0,5.56-1.52,5.96-4.57h-2.67c-.3,1.95-1.28,2.73-3.26,2.73-2.59,0-3.45-2.31-3.45-4.78h9.55Z"/><rect x="97.04" y="39.36" width="2.54" height="19.29"/><polygon points="26.01 58.65 31.36 58.65 31.36 43.1 37.34 43.1 37.34 39.36 20.03 39.36 20.03 43.1 26.01 43.1 26.01 58.65"/><path d="M38.85,29.96c-1.3.41-2.65.08-2.64-1.66,0-2.66,6.24-4.89,7.11-7.21.21-.58.23-1.06-.05-1.04-.2.01-.04.3-.48.74-2.58,2.59-6.92,2.58-10.24,4.07-2.18.98-8.57,3.99-7.09,10.69.07.32.26,1.39.45,1.39.23,0,.22-.63.22-1.4-.05-3.99,4.68-5.11,6.21-7.72.18-.31.5-.75.58-.55.04.1.01.24-.05.52-.48,2.14-2.72,3.52-2.09,5.05.82,1.99,3.2.51,3.93-.77.2-.35.31-.58.44-.53.1.03.09.44.03.8-.39,2.31-.92,3.6-2.61,4.92-.54.42-1.39.51-1.28.83.03.08.39.07.69.05,4.49-.29,8.25-5.59,9.25-9.05.1-.24.14-.47.03-.56-.14-.1-.33.14-.53.31-.51.45-1.22.92-1.87,1.13Z"/><path d="M107.54,58.65v-11.65h3.1v-1.77h-3.1v-2.17c0-1.55.75-1.82,2.19-1.82.43,0,.85.06,1.28.08v-2.11c-.59-.13-1.2-.27-1.82-.27-2.4,0-4.2,1.21-4.2,3.77v2.51h-2.62v1.77h2.62v11.65h2.54Z"/><path d="M112.09,45.24v1.77h2.3v8.55c0,1.78.03,3.5,3.8,3.5.59,0,1.14-.06,1.74-.16v-1.95c-.41.1-.94.16-1.34.16-.91,0-1.66-.46-1.66-1.42v-8.68h3.1v-1.77h-3.1v-3.66l-2.54.8v2.86h-2.3Z"/><path d="M63.64,58.65h6.63c8.25,0,9.11-6.98,9.11-9.65s-.87-9.65-9.11-9.65h-6.63v19.29ZM66.31,41.65h3.95c4.46,0,6.31,3.36,6.31,7.35s-1.85,7.35-6.31,7.35h-3.95v-14.7Z"/></g></svg></template>
 <template id="logo-src"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 89.3 580 196"><path d="M80.11428571428571 268.2857142857143 75.65714285714286 249.94285714285715Q75.48571428571428 249.25714285714287 74.8 249.25714285714287H39.48571428571429Q38.8 249.25714285714287 38.62857142857143 249.94285714285715L34.34285714285714 268.2857142857143Q33.82857142857143 270.0 31.942857142857143 270.0H15.657142857142858Q13.428571428571429 270.0 13.942857142857143 267.77142857142854L45.142857142857146 151.71428571428572Q45.65714285714286 150.0 47.542857142857144 150.0H67.08571428571429Q68.97142857142858 150.0 69.4857142857143 151.71428571428572L100.68571428571428 267.77142857142854L100.85714285714286 268.45714285714286Q100.85714285714286 270.0 98.97142857142858 270.0H82.51428571428572Q80.62857142857143 270.0 80.11428571428571 268.2857142857143ZM43.6 233.65714285714284H70.68571428571428Q71.02857142857144 233.65714285714284 71.37142857142858 233.39999999999998Q71.71428571428572 233.14285714285714 71.54285714285714 232.62857142857143L57.48571428571429 176.4Q57.31428571428572 175.8857142857143 56.971428571428575 175.8857142857143Q56.628571428571426 175.8857142857143 56.457142857142856 176.4L42.74285714285714 232.62857142857143Q42.57142857142857 233.14285714285714 42.91428571428571 233.39999999999998Q43.25714285714286 233.65714285714284 43.6 233.65714285714284ZM136.0 268.2857142857143 108.91428571428573 152.22857142857143V151.54285714285714Q108.91428571428573 150.0 110.80000000000001 150.0H127.25714285714287Q129.14285714285714 150.0 129.4857142857143 151.8857142857143L145.42857142857144 226.8Q145.60000000000002 227.31428571428572 145.94285714285715 227.31428571428572Q146.28571428571428 227.31428571428572 146.45714285714286 226.62857142857143L161.2 151.8857142857143Q161.37142857142857 150.0 163.42857142857144 150.0H178.34285714285716Q180.22857142857143 150.0 180.57142857142858 151.8857142857143L196.51428571428573 226.8Q196.6857142857143 227.4857142857143 197.02857142857144 227.4857142857143Q197.37142857142857 227.4857142857143 197.54285714285714 226.8L212.62857142857143 151.8857142857143Q212.9714285714286 150.0 214.85714285714286 150.0H230.62857142857143Q233.02857142857144 150.0 232.51428571428573 152.22857142857143L206.9714285714286 268.1142857142857Q206.62857142857143 270.0 204.74285714285713 270.0H189.31428571428572Q187.42857142857144 270.0 187.0857142857143 268.1142857142857L171.31428571428572 190.8Q171.14285714285717 190.28571428571428 170.8 190.28571428571428Q170.45714285714286 190.28571428571428 170.28571428571428 190.8L155.37142857142857 268.1142857142857Q155.2 270.0 153.14285714285714 270.0H138.22857142857143Q136.51428571428573 270.0 136.0 268.2857142857143ZM316.1714285714286 167.14285714285714H268.51428571428573Q267.65714285714284 167.14285714285714 267.65714285714284 168.0V200.22857142857143Q267.65714285714284 201.0857142857143 268.51428571428573 201.0857142857143H299.02857142857147Q299.8857142857143 201.0857142857143 300.48571428571427 201.68571428571428Q301.0857142857143 202.28571428571428 301.0857142857143 203.14285714285714V216.17142857142858Q301.0857142857143 217.0285714285714 300.48571428571427 217.62857142857143Q299.8857142857143 218.22857142857143 299.02857142857147 218.22857142857143H268.51428571428573Q267.65714285714284 218.22857142857143 267.65714285714284 219.0857142857143V252.0Q267.65714285714284 252.85714285714286 268.51428571428573 252.85714285714286H316.1714285714286Q317.02857142857147 252.85714285714286 317.6285714285715 253.45714285714286Q318.22857142857146 254.05714285714285 318.22857142857146 254.9142857142857V267.9428571428571Q318.22857142857146 268.8 317.6285714285715 269.4Q317.02857142857147 270.0 316.1714285714286 270.0H249.82857142857145Q248.9714285714286 270.0 248.37142857142857 269.4Q247.77142857142857 268.8 247.77142857142857 267.9428571428571V152.05714285714285Q247.77142857142857 151.2 248.37142857142857 150.6Q248.9714285714286 150.0 249.82857142857145 150.0H316.1714285714286Q317.02857142857147 150.0 317.6285714285715 150.6Q318.22857142857146 151.2 318.22857142857146 152.05714285714285V165.0857142857143Q318.22857142857146 165.94285714285712 317.6285714285715 166.54285714285714Q317.02857142857147 167.14285714285714 316.1714285714286 167.14285714285714ZM333.48571428571427 240.85714285714286V236.22857142857143Q333.48571428571427 234.5142857142857 335.2 234.5142857142857H340.51428571428573Q342.2285714285714 234.5142857142857 342.2285714285714 236.22857142857143V240.34285714285716Q342.2285714285714 250.62857142857143 349.1714285714286 256.97142857142853Q356.1142857142857 263.3142857142857 367.77142857142854 263.3142857142857Q378.9142857142857 263.3142857142857 385.34285714285716 257.4Q391.77142857142854 251.4857142857143 391.77142857142854 241.54285714285714Q391.77142857142854 235.2 388.85714285714283 230.48571428571427Q385.9428571428571 225.77142857142857 380.37142857142857 221.82857142857142Q374.8 217.8857142857143 364.51428571428573 212.4Q353.54285714285714 206.4 347.7142857142857 202.2Q341.8857142857143 198.0 338.2857142857143 192.0857142857143Q334.68571428571425 186.17142857142858 334.68571428571425 177.42857142857144Q334.68571428571425 163.8857142857143 343.1714285714286 156.25714285714287Q351.65714285714284 148.62857142857143 366.0571428571428 148.62857142857143Q381.65714285714284 148.62857142857143 390.74285714285713 157.1142857142857Q399.8285714285714 165.6 399.8285714285714 179.65714285714284V183.77142857142857Q399.8285714285714 185.48571428571427 398.1142857142857 185.48571428571427H392.45714285714286Q390.74285714285713 185.48571428571427 390.74285714285713 183.77142857142857V180.0Q390.74285714285713 169.37142857142857 384.0571428571428 163.0285714285714Q377.37142857142857 156.68571428571428 365.8857142857143 156.68571428571428Q355.42857142857144 156.68571428571428 349.51428571428573 162.0857142857143Q343.59999999999997 167.48571428571427 343.59999999999997 177.42857142857144Q343.59999999999997 183.77142857142857 346.25714285714287 188.05714285714288Q348.9142857142857 192.34285714285716 353.97142857142853 195.77142857142857Q359.0285714285714 199.2 369.48571428571427 204.85714285714286Q380.97142857142853 211.2 387.4 215.82857142857142Q393.8285714285714 220.45714285714286 397.34285714285716 226.37142857142857Q400.85714285714283 232.28571428571428 400.85714285714283 240.68571428571428Q400.85714285714283 254.57142857142858 391.85714285714283 262.9714285714286Q382.85714285714283 271.37142857142857 367.59999999999997 271.37142857142857Q352.0 271.37142857142857 342.74285714285713 262.9714285714286Q333.48571428571427 254.57142857142858 333.48571428571427 240.85714285714286ZM420.9142857142857 268.2857142857143V185.31428571428572Q420.9142857142857 183.6 422.62857142857143 183.6H428.28571428571433Q430.0 183.6 430.0 185.31428571428572V268.2857142857143Q430.0 270.0 428.28571428571433 270.0H422.62857142857143Q420.9142857142857 270.0 420.9142857142857 268.2857142857143ZM554.9714285714286 210.68571428571428V268.2857142857143Q554.9714285714286 270.0 553.2571428571429 270.0H547.7714285714286Q546.0571428571429 270.0 546.0571428571429 268.2857142857143V211.8857142857143Q546.0571428571429 201.94285714285712 541.0857142857144 196.2Q536.1142857142858 190.45714285714286 527.8857142857144 190.45714285714286Q519.3142857142857 190.45714285714286 514.1714285714286 196.1142857142857Q509.02857142857147 201.77142857142857 509.02857142857147 211.54285714285714V268.2857142857143Q509.02857142857147 270.0 507.31428571428575 270.0H501.8285714285714Q500.11428571428576 270.0 500.11428571428576 268.2857142857143V211.8857142857143Q500.11428571428576 201.94285714285712 495.14285714285717 196.2Q490.1714285714286 190.45714285714286 482.11428571428576 190.45714285714286Q473.54285714285714 190.45714285714286 468.4 196.1142857142857Q463.25714285714287 201.77142857142857 463.25714285714287 211.54285714285714V268.2857142857143Q463.25714285714287 270.0 461.54285714285714 270.0H456.0571428571429Q454.34285714285716 270.0 454.34285714285716 268.2857142857143V185.31428571428572Q454.34285714285716 183.6 456.0571428571429 183.6H461.54285714285714Q463.25714285714287 183.6 463.25714285714287 185.31428571428572V192.51428571428573Q463.25714285714287 193.0285714285714 463.6 193.1142857142857Q463.9428571428572 193.2 464.11428571428576 192.68571428571428Q467.54285714285714 187.54285714285714 472.9428571428572 184.9714285714286Q478.34285714285716 182.4 484.8571428571429 182.4Q492.5714285714286 182.4 498.14285714285717 186.0857142857143Q503.7142857142857 189.77142857142857 506.4571428571429 196.45714285714286Q506.8 197.31428571428572 507.31428571428575 196.28571428571428Q510.5714285714286 189.25714285714287 516.7428571428571 185.82857142857142Q522.9142857142857 182.4 530.6285714285715 182.4Q541.7714285714286 182.4 548.3714285714286 189.94285714285712Q554.9714285714286 197.48571428571427 554.9714285714286 210.68571428571428Z" fill="#1a1d21"/><path d="M425.4,158.4 L425.4,120.4" stroke="#1a1d21" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(425.4,120.4)"><g fill="#c0399a" transform="scale(5.1064) translate(-0.000,8.480)"><path d="M4.70,-9.03 L4.69,-9.09 L4.68,-9.13 L4.68,-9.18 L4.67,-9.22 L4.67,-9.27 L4.66,-9.32 L4.65,-9.38 L4.63,-9.44 L4.61,-9.50 L4.59,-9.57 L4.56,-9.64 L4.53,-9.71 L4.50,-9.78 L4.47,-9.86 L4.43,-9.95 L4.39,-10.05 L4.33,-10.16 L4.28,-10.27 L4.21,-10.39 L4.14,-10.51 L4.05,-10.64 L3.96,-10.76 L3.86,-10.89 L3.74,-11.01 L3.63,-11.11 L3.52,-11.21 L3.40,-11.29 L3.28,-11.38 L3.16,-11.46 L3.04,-11.53 L2.92,-11.60 L2.80,-11.66 L2.67,-11.72 L2.55,-11.78 L2.43,-11.83 L2.30,-11.88 L2.16,-11.93 L2.02,-11.98 L1.88,-12.01 L1.75,-12.05 L1.61,-12.07 L1.48,-12.10 L1.35,-12.12 L1.23,-12.14 L1.10,-12.16 L0.98,-12.17 L0.87,-12.18 L0.75,-12.19 L0.63,-12.20 L0.50,-12.21 L0.38,-12.22 L0.25,-12.23 L0.13,-12.23 L0.00,-12.23 L-0.13,-12.23 L-0.25,-12.23 L-0.38,-12.22 L-0.50,-12.21 L-0.63,-12.20 L-0.75,-12.19 L-0.87,-12.18 L-0.98,-12.17 L-1.10,-12.16 L-1.23,-12.14 L-1.35,-12.12 L-1.48,-12.10 L-1.61,-12.07 L-1.75,-12.05 L-1.88,-12.01 L-2.02,-11.98 L-2.16,-11.93 L-2.30,-11.88 L-2.43,-11.83 L-2.55,-11.78 L-2.67,-11.72 L-2.80,-11.66 L-2.92,-11.60 L-3.04,-11.53 L-3.16,-11.46 L-3.28,-11.38 L-3.40,-11.29 L-3.52,-11.21 L-3.63,-11.11 L-3.74,-11.01 L-3.86,-10.89 L-3.96,-10.76 L-4.05,-10.64 L-4.14,-10.51 L-4.21,-10.39 L-4.28,-10.27 L-4.33,-10.16 L-4.39,-10.05 L-4.43,-9.95 L-4.47,-9.86 L-4.50,-9.78 L-4.53,-9.71 L-4.56,-9.64 L-4.59,-9.57 L-4.61,-9.50 L-4.63,-9.44 L-4.65,-9.38 L-4.66,-9.32 L-4.67,-9.27 L-4.67,-9.22 L-4.68,-9.18 L-4.68,-9.13 L-4.69,-9.09 L-4.70,-9.03 L-3.91,-8.48 L-3.86,-8.52 L-3.81,-8.55 L-3.77,-8.57 L-3.73,-8.60 L-3.69,-8.62 L-3.64,-8.64 L-3.60,-8.66 L-3.56,-8.69 L-3.52,-8.71 L-3.47,-8.74 L-3.42,-8.77 L-3.36,-8.82 L-3.28,-8.89 L-3.21,-8.96 L-3.13,-9.03 L-3.05,-9.11 L-2.98,-9.18 L-2.90,-9.25 L-2.83,-9.32 L-2.76,-9.38 L-2.69,-9.43 L-2.63,-9.47 L-2.57,-9.50 L-2.52,-9.53 L-2.47,-9.55 L-2.40,-9.58 L-2.34,-9.61 L-2.27,-9.64 L-2.19,-9.67 L-2.12,-9.70 L-2.04,-9.73 L-1.96,-9.76 L-1.88,-9.78 L-1.80,-9.81 L-1.72,-9.83 L-1.64,-9.85 L-1.57,-9.87 L-1.50,-9.88 L-1.42,-9.89 L-1.34,-9.90 L-1.26,-9.91 L-1.17,-9.92 L-1.08,-9.93 L-0.99,-9.93 L-0.89,-9.94 L-0.79,-9.95 L-0.68,-9.95 L-0.58,-9.96 L-0.48,-9.97 L-0.39,-9.97 L-0.29,-9.97 L-0.19,-9.97 L-0.10,-9.98 L0.00,-9.98 L0.10,-9.98 L0.19,-9.97 L0.29,-9.97 L0.39,-9.97 L0.48,-9.97 L0.58,-9.96 L0.68,-9.95 L0.79,-9.95 L0.89,-9.94 L0.99,-9.93 L1.08,-9.93 L1.17,-9.92 L1.26,-9.91 L1.34,-9.90 L1.42,-9.89 L1.50,-9.88 L1.57,-9.87 L1.64,-9.85 L1.72,-9.83 L1.80,-9.81 L1.88,-9.78 L1.96,-9.76 L2.04,-9.73 L2.12,-9.70 L2.19,-9.67 L2.27,-9.64 L2.34,-9.61 L2.40,-9.58 L2.47,-9.55 L2.52,-9.53 L2.57,-9.50 L2.63,-9.47 L2.69,-9.43 L2.76,-9.38 L2.83,-9.32 L2.90,-9.25 L2.98,-9.18 L3.05,-9.11 L3.13,-9.03 L3.21,-8.96 L3.28,-8.89 L3.36,-8.82 L3.42,-8.77 L3.47,-8.74 L3.52,-8.71 L3.56,-8.69 L3.60,-8.66 L3.64,-8.64 L3.69,-8.62 L3.73,-8.60 L3.77,-8.57 L3.81,-8.55 L3.86,-8.52 L3.91,-8.48ZM3.82,-8.76 a0.48,0.48 0 1 0 0.96,0 a0.48,0.48 0 1 0 -0.96,0ZM-4.78,-8.76 a0.48,0.48 0 1 0 0.96,0 a0.48,0.48 0 1 0 -0.96,0Z"/></g></g><circle cx="425.4" cy="158.4" r="7.5" fill="#c0399a"/></svg></template>
+<script>document.querySelector("#veil .ld").prepend(document.getElementById("logo-src").content.cloneNode(true));</script>
 <div id="menu" style="display:none"><div id="m-win" class="win">
   <nav id="m-rail">
     <div data-logo></div>
+    <div class="cap">Airborne Wind Energy Simulator</div>
     <button class="mb" data-go="setup">Flight setup <span class="kc"><span>S</span></span></button>
     <div class="mpair">
-      <button class="mb" data-go="tutorial">Tutorial <span class="kc"><span>T</span></span></button>
-      <button class="mb" data-go="background">Background <span class="kc"><span>B</span></span></button>
+      <button class="mb" data-go="tutorial">Tutorial</button>
+      <button class="mb" data-go="background">Background</button>
+      <button class="mb" data-go="log">Flight log</button>
+      <button class="mb" data-go="credits">Credits</button>
     </div>
     <div class="wfoot"><span data-tud title="TU Delft"></span><span>v1.4.0</span></div>
   </nav>
   <div id="m-page">
     <section id="m-setup" data-page="setup">
       <h2>Flight setup</h2>
-      <div class="sec">Kite <span class="kc"><span>K</span></span></div>
+      <div class="sec">Kite</div>
       <div id="m-kites"></div>
       <div class="two">
-        <div><div class="sec">Run <span class="kc"><span>R</span></span></div>
+        <div><div class="sec">Run</div>
           <div class="mopts"><button class="mopt" data-run="300">Timed</button><button class="mopt" data-run="0">Free flight</button></div></div>
-        <div><div class="sec">Pilot <span class="kc"><span>D</span></span></div>
+        <div><div class="sec">Pilot</div>
           <div class="mopts"><button class="mopt" data-mode="easy">Easy</button><button class="mopt" data-mode="hard">Hard</button><button class="mopt" data-mode="auto">Autopilot</button></div></div>
-        <div id="m-ghost-box"><div class="sec">Ghost <span class="kc"><span>G</span></span></div>
+        <div id="m-ghost-box"><div class="sec">Ghost</div>
           <div class="mopts"><button class="mopt" data-ghost="1">On</button><button class="mopt" data-ghost="0">Off</button></div></div>
       </div>
       <div class="two wrow">
@@ -624,24 +756,54 @@
       <div class="wact"><button class="mb on" data-go="fly">Fly <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="tutorial">
-      <h2>Tutorial</h2>
-      <div class="sub">Five short steps. Placeholder text.</div>
-      <div class="tstep"><span class="n">1</span><div>Launch<div class="lab">The kite starts at the edge of the wind window.</div></div></div>
-      <div class="tstep on"><span class="n">2</span><div>Fly figure eights<div class="lab">Steer with the arrow keys to cross the wind.</div></div></div>
-      <div class="tstep"><span class="n">3</span><div>Reel out<div class="lab">Pull hard while the tether pays out: this makes the power.</div></div></div>
-      <div class="tstep"><span class="n">4</span><div>Reel in<div class="lab">Depower and bring the kite back with little force.</div></div></div>
-      <div class="tstep"><span class="n">5</span><div>Repeat<div class="lab">Each pumping cycle should give net energy.</div></div></div>
-      <div class="wact"><button class="mb on" data-go="fly">Try it <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="thead"><h2>Tutorial</h2><button class="mopt" data-lesson="-1">Previous</button><button class="mopt" data-lesson="1">Next</button></div>
+      <svg class="tpic" viewBox="0 0 540 196"></svg>
+      <div class="tbar"></div>
+      <div class="tsteps"></div>
+      <div class="wact"><button class="mb on" data-go="fly">Start tutorial <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="background">
       <h2>Background</h2>
-      <div class="sub">Placeholder text.</div>
-      <div class="bg-cols"><div>
-        <p>An airborne wind energy system flies a tethered kite in crosswind patterns, high above where a turbine can reach.</p>
-        <p>In the pumping cycle the kite pulls the tether off a drum to drive a generator, then is depowered and reeled back in using a fraction of that energy.</p>
-        <p>AWESim lets you fly that cycle yourself and compares your result with the optimum.</p>
-      </div><div class="bg-ph">pumping cycle diagram</div></div>
-      <div class="wact"><button class="mb on" data-go="more">Read more <span class="kc"><span>M</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="bg-text">
+        <p>An airborne wind energy system generates power with a kite on a tether. The kite flies figure eights across the wind, because a fast kite pulls much harder than one that hangs still.</p>
+        <p>The kite pulls the tether off a drum, and the drum drives a generator. When the tether is long, the kite is depowered and reeled back in, which uses part of the energy. This is one pumping cycle.</p>
+        <p>AWESim simulates this cycle, flown by hand or by the autopilot. With the V3 kite, the power is compared with the calculated optimum.</p>
+      </div>
+      <div class="wact"><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+    </section>
+    <section data-page="log">
+      <h2>Flight log</h2>
+      <div class="sub"><span class="lclear"></span></div>
+      <div class="lrow lhead"><span></span><span>Date</span><span>Kite</span><span>Pilot</span><span>Wind</span><span>Status</span><span>Time</span><span>Optimum</span></div>
+      <div class="llist"></div>
+      <div class="lsel"><div class="sec">Selected flight</div><div class="lnum"></div></div>
+      <p class="lnone">No flights yet.</p>
+      <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="review">Review flight <span class="kc"><span>F</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+    </section>
+    <section data-page="credits">
+      <h2>Credits</h2>
+      <div class="mopts cview"><button class="mopt on" data-credits="people">People and licences</button><button class="mopt" data-credits="refs">References</button></div>
+      <div class="cpeople">
+        <div class="sec">AWESim</div>
+        <div class="crg">
+        <span class="k">Author</span><span><a href="https://github.com/ocayon" target="_blank" rel="noopener">Oriol Cayon</a></span>
+        <span class="k">Contributor</span><span><a href="https://github.com/dft18160" target="_blank" rel="noopener">Dario dos Santos Rocha</a></span>
+        <span class="k">Institution</span><span>Delft University of Technology<small>Faculty of Aerospace Engineering</small></span>
+        <span class="k">Source code</span><span><a href="https://github.com/ocayon/awesim" target="_blank" rel="noopener">github.com/ocayon/awesim</a></span>
+        <span class="k">Methods and sources</span><span><a href="https://github.com/ocayon/awesim/blob/main/docs/methods.md" target="_blank" rel="noopener">docs/methods.md</a></span>
+        </div>
+        <div class="sec">Licences</div>
+        <div class="crg">
+        <span class="k">AWESim</span><span>MIT, © 2026 Oriol Cayon, Delft University of Technology</span>
+        <span class="k">AWETrim</span><span>Apache 2.0, Oriol Cayon, TU Delft</span>
+        <span class="k">MegAWES</span><span>Apache 2.0, © 2021 Delft University of Technology</span>
+        <span class="k">three.js r170</span><span>MIT, © three.js authors</span>
+        <span class="k">Barlow Semi Condensed</span><span>SIL Open Font License 1.1, © The Barlow Project Authors</span>
+        <span class="k">Sky photo</span><span>“Kloofendal 48d Partly Cloudy (Pure Sky)”, Poly Haven, CC0</span>
+        </div>
+      </div>
+      <div class="crefs"></div>
+      <div class="wact"><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
   </div>
 </div>
@@ -652,10 +814,10 @@
     <div class="rcol rflight"><div class="sec">Flight</div><div class="rflt"></div></div>
     <div class="rcol rctl"><div class="sec">Controls</div><div class="rkeys"></div></div>
   </div>
-  <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="s">Flight setup <span class="kc"><span>S</span></span></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
+  <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
 </div></div>
 <div id="side">
-  <div class="tabs"><button data-tab="winch">Winch</button><button data-tab="kite">Kite</button><button data-tab="cycle">Cycle</button><button data-tab="wind">Wind</button><button data-tab="view">View</button><span class="kc"><span>Tab</span></span><button class="ib sx" tabindex="-1" title="close (L or 1)">✕</button></div>
+  <div class="tabs"><button data-tab="winch"><span class="bt" data-t="Winch">Winch</span></button><button data-tab="kite"><span class="bt" data-t="Kite">Kite</span></button><button data-tab="cycle"><span class="bt" data-t="Cycle">Cycle</span></button><button data-tab="wind"><span class="bt" data-t="Wind">Wind</span></button><button data-tab="view"><span class="bt" data-t="View">View</span></button><span class="kc"><span>Tab</span></span><button class="ib sx" tabindex="-1" title="close (L or 1)">✕</button></div>
   <section data-tab="winch"><h3>Winch</h3></section>
   <section data-tab="kite"><h3>Aerodynamics</h3></section>
   <section data-tab="cycle"><h3>Power</h3></section>
@@ -667,6 +829,7 @@
   <div class="shead"><h2>Paused</h2><div data-logo></div></div>
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
   <button class="mb" data-act="R">Restart run <span class="kc"><span>R</span></span></button>
+  <button class="mb" data-act="F">Review flight <span class="kc"><span>F</span></span></button>
   <button class="mb" data-act="S">Flight setup <span class="kc"><span>S</span></span></button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
@@ -676,6 +839,8 @@
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="results" style="display:none"></div>
+<div id="review" style="display:none"></div>
+<div id="tour" style="display:none"></div>
 <div id="centre"></div><div id="warn-l" class="wstack"></div><div id="warn-r" class="wstack"></div>
 <div id="strip">
   <div class="gap"></div>
@@ -686,11 +851,30 @@
 <script src="kites/ap2.js"></script>
 <script src="kites/megawes.js"></script>
 <script src="physics.js"></script>
+<script src="references.js"></script>
 <script src="autopilot.js"></script>
 <script type="importmap">
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "awesim/scenery": "./scenery.js",
+    "awesim/battery": "./battery.js",
+    "awesim/workshop": "./workshop.js",
+    "awesim/parts": "./parts.js",
+    "awesim/station": "./station.js",
+    "awesim/kite": "./kite.js",
+    "awesim/trails": "./trails.js",
+    "awesim/views": "./views.js",
+    "awesim/wind": "./wind.js",
+    "awesim/kcucam": "./kcucam.js",
+    "awesim/rover": "./rover.js",
+    "awesim/tutorial": "./tutorial.js",
+    "awesim/flightlog": "./flightlog.js",
+    "awesim/recorder": "./recorder.js",
+    "awesim/replay": "./replay.js",
+    "awesim/plots": "./plots.js",
+    "awesim/review": "./review.js",
+    "awesim/layout": "./scenery/layout.js"
 } }
 </script>
 <script type="module" src="game.js"></script>
