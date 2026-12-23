@@ -387,6 +387,7 @@
   .kcard { flex: 1 1 0; min-width: 0; height: 208px; position: relative; overflow: hidden; transition: flex-grow 0.2s ease;
            display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; text-align: left; cursor: pointer;
            background: #fff; border: 1px solid var(--b-line-2); border-radius: 2px; font-family: var(--font-b); color: var(--b-label-2); }
+  @media (max-height: 700px) { .kcard { height: 154px; } }   /* a short window: Fly and Back stay inside it */
   .kcard.on { border-color: var(--b-ink); box-shadow: inset 0 0 0 1px var(--b-ink); color: var(--b-ink); }
   /* the drawing fills the room above the name; the details, when open, take room from it */
   .kcard .pw { flex: 1 1 auto; min-height: 0; position: relative; margin: 14px 0 4px; }
@@ -408,6 +409,7 @@
   .mopt.on { border: 2px solid var(--b-ink); color: var(--b-ink); font-weight: 600; }
   .mopt { transition: background-color 0.12s; } .mopt:hover, .mstp button:hover { background: #e9ebee; }   /* hover only: selected stays the ink border */
   #m-setup .two { display: grid; grid-template-columns: 180px auto 1fr; gap: 24px; }   /* one column line for both rows */
+  #m-setup [data-path] { padding: 0 9px; }     /* three in the first column */
   #m-setup #m-ghost-box { justify-self: end; }   /* Ghost flush right, in line with the plot's right edge */
   /* the wind profile beside the wind speed, across the Pilot and Ghost columns */
   /* the profile fills the free height down to Fly, from 92 px (the spec's, too thin on its own) up to 190 px: 190 at
@@ -745,12 +747,14 @@
           <div class="mopts"><button class="mopt" data-run="300">Timed</button><button class="mopt" data-run="0">Free flight</button></div></div>
         <div><div class="sec">Pilot</div>
           <div class="mopts"><button class="mopt" data-mode="easy">Easy</button><button class="mopt" data-mode="hard">Hard</button><button class="mopt" data-mode="auto">Autopilot</button></div></div>
-        <div id="m-ghost-box"><div class="sec">Ghost</div>
+        <div id="m-ghost-box" class="m-opt"><div class="sec">Ghost</div>
           <div class="mopts"><button class="mopt" data-ghost="1">On</button><button class="mopt" data-ghost="0">Off</button></div></div>
       </div>
       <div class="two wrow">
         <div><div class="sec">Wind speed</div>
-          <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div></div>
+          <div class="mstp"><button id="m-wind-down">−</button><span class="fv"><span id="m-wind">8</span><small>m/s</small></span><button id="m-wind-up">+</button></div>
+          <div class="m-opt"><div class="sec">Optimum path</div>
+            <div class="mopts"><button class="mopt" data-path="part">Partial</button><button class="mopt" data-path="full">Full</button><button class="mopt" data-path="none">None</button></div></div></div>
         <div class="wcell"><svg id="m-wplot" class="wplot"></svg></div>
       </div>
       <div class="wact"><button class="mb on" data-go="fly">Fly <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
@@ -787,7 +791,7 @@
         <div class="sec">AWESim</div>
         <div class="crg">
         <span class="k">Author</span><span><a href="https://github.com/ocayon" target="_blank" rel="noopener">Oriol Cayon</a></span>
-        <span class="k">Contributor</span><span><a href="https://github.com/dft18160" target="_blank" rel="noopener">Dario dos Santos Rocha</a></span>
+        <span class="k">Contributor</span><span><a href="https://github.com/dft18160" target="_blank" rel="noopener">Dario Rocha</a></span>
         <span class="k">Institution</span><span>Delft University of Technology<small>Faculty of Aerospace Engineering</small></span>
         <span class="k">Source code</span><span><a href="https://github.com/ocayon/awesim" target="_blank" rel="noopener">github.com/ocayon/awesim</a></span>
         <span class="k">Methods and sources</span><span><a href="https://github.com/ocayon/awesim/blob/main/docs/methods.md" target="_blank" rel="noopener">docs/methods.md</a></span>
