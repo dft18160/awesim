@@ -21,7 +21,7 @@ export function buildReplayBar(el, { keycap, fmtTime, on }) {
   el.innerHTML = `<div><button class="pp" data-r="play"></button>${keycap("Space")}</div><div class="tm"><span></span><small></small></div>
     <div class="tl"><svg><g></g><rect class="done" x="0" y="${TOP + H - 4}" height="4"/><rect class="at" y="${TOP - 5}" width="5" height="${H + 10}"/></svg></div>
     <div class="sp">${SPEEDS.map(([v, t]) => `<button data-r="speed" data-v="${v}">${t}×</button>`).join("")}</div>
-    <div><button data-r="view"><span>View: <span class="vw"></span></span>${keycap("C")}</button></div><div><button data-r="info">Info ${keycap("L")}</button></div><div><button data-r="close">Close ${keycap("Esc")}</button></div>`;
+    <div><button data-r="view"><span>View: <span class="vw"></span></span>${keycap("C")}</button></div><div><button data-r="info">Info ${keycap("I")}</button></div><div><button data-r="close">Close ${keycap("Esc")}</button></div>`;
   const $ = (s) => el.querySelector(s), pp = $(".pp"), now = $(".tm span"), end = $(".tm small"), track = $(".tl"), svg = $(".tl svg"), still = $(".tl g"), done = $(".done"), at = $(".at"), view = $(".vw");
   let rec = null, W = 0, shown = {};
   const x = (t) => W * (t - rec.t0) / Math.max(rec.t1 - rec.t0, 1e-3);

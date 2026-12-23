@@ -26,18 +26,19 @@ From a clone, `play.bat` serves `web/` locally and opens it (Python 3).
 - **Free flight**: launch from the ground and fly as long as you like, no score.
 
 **Modes**: the winch is automatic in both (the optimal cycle's force–speed line on the
-reel-out, its tension on the reel-in). Hold `Space` to reel in, release it to reel out. The power plot (`2`, *Cycle* tab) traces the drum's power over
+reel-out, its tension on the reel-in). Hold `Space` to reel in, release it to reel out. The power plot (`I`, Detailed, *Cycle* tab) traces the drum's power over
 the cycle: the reel-out in green, the reel-in in blue, the previous cycle faint behind it,
-the cycle's net mean so far and the optimum. The winch plot (`2`, *Winch* tab) shows
-the reel-out curve (`W/S` scale it) against the optimum's and the reel-in setpoint:
-constant force or constant speed (`V`).
+the cycle's net mean so far and the optimum. The winch plot (`I`, Detailed, *Winch* tab) shows
+the reel-out curve (scaled in the tab's settings) against the optimum's and the reel-in setpoint:
+constant force or constant speed (also in the settings).
 *Easy*: the depower is automatic too; you steer. *Hard*: the depower is yours (`↑/↓`):
 power up for the reel-out, depower for the reel-in. Chasing the optimum,
 the HUD shows the recommended tether span (the optimum's) and counts down to its ends.
 The tether can be reeled in to nothing and out to its full length (415 m for the
 LEI-V3); paid out to the end, it runs off the drum and snaps there.
 
-Steer with `←/→` or `A/D`. `Tab` details, `C` camera, `Esc` menu, `H` help.
+Steer with `←/→` or `A/D`. `C` camera, `B` ground station view, `O` optimum path,
+`G` ghost, `I` info (standard, detailed, minimal), `X` break the tether, `P` pause, `Esc` menu, `H` help. Everything else has a button.
 
 **Scene** (Flight setup): day, dusk or a clear moonlit night, with the station, the kite and
 the land lit. Only the look changes, not the wind or the physics.
@@ -52,7 +53,7 @@ optimum's reel-out length. Reel-in: the drum holds the optimum's tension along t
 (at least its minimum reel-in force), the KCU its depower. AWESim's own choices (marked
 in `web/autopilot.js`): see the changelog, v1.3.0.
 
-**Tether break (training)**: `B` releases the weak link at the KCU, `Shift+B` ruptures
+**Tether break (training)**, in the *Winch* tab's settings: *At kite* (or `X`) releases the weak link at the KCU, *Along it* ruptures
 the tether somewhere along its length (the kite carries the piece above the break).
 The ground station trips the drum and the depower is yours. Steer the free kite down clear of people; the run
 ends at touchdown with where, how fast and how quickly the drum was stopped. The free

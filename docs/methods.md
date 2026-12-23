@@ -309,8 +309,9 @@ rate on the sphere.
 
 ## Tether break (training)
 
-- **Releases:** `B` releases the weak link at the KCU. `Shift+B` ruptures the tether
-  at a random point; the kite carries the piece above the break.
+- **Releases** (*Winch* tab, settings): *At kite* releases the weak link at the KCU.
+  *Along it* ruptures the tether at a random point; the kite carries the piece above
+  the break.
 - **Ground station:** detects the lost line after 0.5 s and trips the drum.
 - **Free flight:** the free kite flies the same rigid body under its aerodynamics,
   gravity and KCU drag. It passes outside the tables' grids, so this flight is

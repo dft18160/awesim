@@ -16,7 +16,7 @@ import { C3, PW, ptsOf, axText, minus, niceStep, subscr, hl, vl, DOTTED, DASHED,
 import { buildReview } from "awesim/review";
 import { flights, addFlight, removeFlight, clearFlights, flightDate, statusWord } from "awesim/flightlog";
 import { buildRecorder, saveRecording, removeRecording, recording, recorded, dropOldest, clearRecordings, openRecording } from "awesim/recorder";
-import { buildReplayBar, SPEEDS } from "awesim/replay";
+import { buildReplayBar } from "awesim/replay";
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // physics frame: z up, x downwind
 const DATA = globalThis.KITE_DATA;
@@ -566,35 +566,21 @@ window.addEventListener("keydown", (e) => {
   }
   if (tour && tourKey(e)) return;
   // Esc mid-run (06 step 107): paused, "Leave this run?"; Esc again leaves, P resumes, nothing else
-  if (leaveAsk) { if (e.key === "Escape") showMenu(); else if (e.key.toLowerCase() === "v") saveFlight(); else if (e.key.toLowerCase() === "p") resume(); return; }
+  if (leaveAsk) { if (e.key === "Escape") showMenu(); else if (e.key.toLowerCase() === "p") resume(); return; }
   if (e.key === "Escape" && !paused && !run.over) { paused = true; leaveAsk = true; return; }
-  const pump = sim.cmd.pump;
-  if ((paused || run.over) && e.key.toLowerCase() === "s") { showMenu("setup"); return; }
-  if ((paused || run.over) && e.key.toLowerCase() === "f") { reviewFlight(); return; }
-  if ((paused || run.over) && e.key.toLowerCase() === "v") { saveFlight(); return; }
   if (run.over && e.key === "Enter") { relaunch(); return; }
-  if (run.over && flown && e.key.toLowerCase() === "t") { startReplay(flown, "card"); return; }
+  // a key for what is needed with the hands on the kite; the rest has a button (the sidebar's settings, the cards)
   switch (e.key.toLowerCase()) {
-    case "w": scaleWinch(sim.phase, 1); break;         // more tension at a given reel speed (this phase)
-    case "s": scaleWinch(sim.phase, -1); break;
-    case "b": breakLine(!e.shiftKey); break;
     case "p": if (!run.over) { if (paused) resume(); else paused = true; } break;
     case "escape": showMenu(); break;
-    case "+": case "=": changeWind(1, "+"); break;
-    case "-": case "_": changeWind(-1, "−"); break;
-    case "tab": if (sideOn()) setTab(SIDE_TABS[(SIDE_TABS.indexOf(sideTab) + (e.shiftKey ? SIDE_TABS.length - 1 : 1)) % SIDE_TABS.length]); break;
-    case "r": relaunch(); break;
+    case "r": if (paused || run.over) relaunch(); break;   // (only from a card: a flight not saved is gone)
     case "c": setCam(freeLook ? camMode : (camMode + 1) % CAM_MODES.length); break;   // out of the free look: back to the view it was
-    case "k": sim.cmd.rateScale = sim.cmd.rateScale === 1 ? 3 : 1; break;
-    case "v": pump.inMode = pump.inMode === "speed" ? "force" : "speed";
-      keyNote("V", `Reel-in at constant ${pump.inMode === "speed" ? "speed" : "force"}`); break;
     case "g": toggleGhost(); break;
     case "o": stepPath(); break;
-    case "i": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1;   // on -> off (with view 2: 1 -> 2 -> off)
+    case "b": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1;   // on -> off (with view 2: 1 -> 2 -> off)
       if (insetView < 0) insetBig = false; break;
-    case "u": toggleKcu(); break;
-    case "l": setLayer(infoLayer % 3 + 1); keyNote("L", `Info: ${LAYER_TEXT[infoLayer]}`); break;
-    case "1": case "2": case "3": setLayer(+e.key); keyNote(e.key, `Info: ${LAYER_TEXT[infoLayer]}`); break;   // straight to a layer
+    case "i": setLayer(infoLayer % 3 + 1); keyNote("I", `Info: ${LAYER_TEXT[infoLayer]}`); break;
+    case "x": if (!PLANE) breakLine(true); break;      // (soft kite only, as its button)
     case "h": setHelpOpen(!helpOpen); break;
   }
 });
@@ -683,8 +669,8 @@ function sizeView() {
   }
 }
 
-// Training: break the tether. B: the weak link at the KCU; Shift+B: a rupture
-// somewhere along the line (the kite carries the piece above it off).
+// Training: break the tether, with the sidebar's buttons. At kite (X too): the weak link at the KCU; Along it: a
+// rupture somewhere along the line (the kite carries the piece above it off).
 // The ground station trips the drum by itself and the depower is yours (↑/↓).
 function breakLine(atKcu) {
   if (run.over || paused || sim.crashed || sim.broken !== null) return;
@@ -742,7 +728,7 @@ const OVERLOAD_TRIP = 1.1;                                                     /
 let runLength = 300;                                   // [s]; 0 = free flight
 // Information layers: 1 = the strip with the kite and ground-station rows (the
 // default), 2 = also the sidebar's tabs, 3 = the clear view (the strip only).
-// L, 1 / 2 / 3 or the Info button; remembered. The key was "awesim-layer" before
+// I or the Info button; remembered. The key was "awesim-layer" before
 // the 19 Dec renumbering: a new key, so everyone starts on the new layer 1.
 // (The rows' code is named l2… from the old numbering.)
 let infoLayer = 1;                                     // every run starts at 1, standard (step 54: not saved)
@@ -773,17 +759,17 @@ function setShown(el, on, wait = 0) {                 // wait [ms]: open only af
     el._ovT = setTimeout(() => { el.style.display = "none"; el.dataset.ov = "off"; }, motionOff ? 0 : OV_OUT);
   }
 }
-// "Info [L]  Help [H]", floating above the strip at the right (the Ground station bar is at the top, 06 step 103);
+// "Info [I]  Help [H]", floating above the strip at the right (the Ground station bar is at the top, 06 step 103);
 // the buttons take no focus, or Space would press them
 const infoBtn = document.getElementById("btn-info"), helpBtn = document.getElementById("btn-help");
 for (const b of [infoBtn, helpBtn]) b.addEventListener("mousedown", (e) => e.preventDefault());
-infoBtn.addEventListener("click", () => { setLayer(infoLayer % 3 + 1); keyNote("L", `Info: ${LAYER_TEXT[infoLayer]}`); });
+infoBtn.addEventListener("click", () => { setLayer(infoLayer % 3 + 1); keyNote("I", `Info: ${LAYER_TEXT[infoLayer]}`); });
 helpBtn.addEventListener("click", () => setHelpOpen(!helpOpen));
 // Key feedback: a keycap and a word to the left of Info and Help for 1.5 s (not on the message line)
 const keyNoteEl = document.getElementById("keynote");
 let keyNoteTimer = null;
 function keyNote(key, text) {
-  keyNoteEl.innerHTML = `${keycap(key)}<span>${text}</span>`; keyNoteEl.style.opacity = 1;
+  keyNoteEl.innerHTML = `${key ? keycap(key) : ""}<span>${text}</span>`; keyNoteEl.style.opacity = 1;
   clearTimeout(keyNoteTimer); keyNoteTimer = setTimeout(() => { keyNoteEl.style.opacity = 0; }, 1500);
 }
 // the UI scale, in UI_STEP steps from UI_MIN to UI_MAX: the page's zoom, the view's pixels to match
@@ -921,7 +907,7 @@ const LAST_CYCLE_K = 1.5, LAST_CYCLE_PLANE = 120;
 const lastCycleLimit = () => sim.optimum ? LAST_CYCLE_K * sim.optimum.at("cycle_time", sim.cmd.windRef) : LAST_CYCLE_PLANE;
 // ---- the stop cards (06 menus; _dev/references/06-B/menus, M-06 to M-11): one template for every way a run ends ----
 // A heading row (a red square or the strike blocks, the title, the logo), columns of label-and-field rows,
-// then [R] (ink; Enter too), Flight setup [S], Main menu [Esc] below a line. Complete adds the power of
+// then [R] (ink; Enter too), Flight setup, Main menu [Esc] below a line. Complete adds the power of
 // every cycle as bars against the optimum. Beyond the references: the crash cause, "New best", and why a
 // cycle was not counted (decided 19 Dec).
 const fvBox = (val, unit = "", cls = "") => `<span class="fv${cls}">${val}${unit ? `<small>${unit}</small>` : ""}</span>`;
@@ -929,7 +915,8 @@ const fld = (lab, val, unit = "") => `<span class="lab">${lab}</span>${fvBox(val
 const fcol = (head, rows) => `<div class="fcol">${head ? `<div class="sec">${head}</div>` : ""}${rows.filter(Boolean).join("")}</div>`;
 const ICON_STOP = '<i class="stop-sq"></i>';
 const strikeBlocks = (n) => `<span class="pips big">${Array.from({ length: STRIKES_MAX }, (_, i) => `<i${i < n ? ' class="used"' : ""}></i>`).join("")}</span>`;
-const cardKey = (k, label) => `<button class="mb${k === "R" ? " on" : ""}" data-act="${k}">${label} ${keycap(k)}</button>`;
+const cardKey = (k, label) => `<button class="mb${k === "R" ? " on" : ""}" data-act="${k}">${label}${CARD_KEYS.includes(k) ? ` ${keycap(k)}` : ""}</button>`;
+const CARD_KEYS = ["R", "Esc"];                         // (the others are only clicked)
 // the crash cause in a few words (physics' collapseReason; a rigid wing has none: it hit the ground)
 function causeWords(r) {
   return !r ? "Hit the ground" : r.includes("sideslip") ? "Out of the window" : r === "no airspeed" ? "No airspeed"
@@ -996,11 +983,11 @@ function endRun(kind) {
   drawSave(); setShown(results, true);
 }
 // ---- the flight log (issue 19; flightlog.js): only the flights the player saves, from the stop card, the Paused card or
-// "Leave this run?" [V]. A flight saved while paused and then flown on can be saved again: the new one takes its place ----
+// "Leave this run?". A flight saved while paused and then flown on can be saved again: the new one takes its place ----
 let saveNote = "";                                     // the button's text: this one, until the flight goes on
 function drawSave() {
   document.querySelectorAll('[data-act="V"]').forEach((b) => {
-    const html = saveNote || `Save flight ${keycap("V")}`;
+    const html = saveNote || "Save flight";
     if (b.dataset.now !== html) { b.dataset.now = html; b.innerHTML = html; }
     b.disabled = !!saveNote; b.style.display = tour ? "none" : "";   // (the guided flight isn't saved)
   });
@@ -1095,31 +1082,28 @@ const helpHead = (who, text) => `<div class="hhead"><b>${who}:</b> ${text}</div>
 const helpCol = (title, rows) => `<div class="hcol"><div class="hsec">${title}</div>${rows.join("")}</div>`;
 const helpBody = (head, fly, view, run) => head + `<div class="hcols">${helpCol("Fly", fly)}${helpCol("View", view)}${helpCol("Run", run)}</div>`;
 const H_STEER = helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "steer"), H_SPACE = helpKey(helpCaps("Space"), "hold to reel in"),
-      H_WS = helpKey(helpCaps("W", "S"), "winch setting up / down (this phase)"), H_V = helpKey(helpCaps("V"), "reel in at a set force / speed");
-const H_VIEW = [helpKey(helpCaps("C"), "camera"), helpKey(helpCaps("I"), "ground station view"), ...(PLANE ? [] : [helpKey(helpCaps("U"), "KCU camera")]), helpKey(helpCaps("L"), "info layer"), helpKey(helpCaps("1", "2", "3"), "standard / detailed / minimal")];
+      H_BREAK = helpKey(helpCaps("X"), "break the tether (training)");
+const H_VIEW = [helpKey(helpCaps("C"), "camera"), helpKey(helpCaps("B"), "ground station view"), helpKey(helpCaps("I"), "info: standard / detailed / minimal")];
 const H_GHOST = [helpKey(helpCaps("O"), "optimum path"), helpKey(helpCaps("G"), "ghost")];
-const H_RUN = (restart, more = []) => [helpKey(helpCaps("P"), "pause"), helpKey(helpCaps("R"), restart), ...more,
-  helpKey(helpCaps("F"), "review the flight (when paused)"),
+const H_RUN = [helpKey(helpCaps("P"), "pause"), helpKey(helpCaps("R"), "restart run (when paused)"),
   helpKey(helpCaps("H"), "help"), helpKey(helpCaps("Esc"), "menu")];
-const H_WIND = helpKey(helpCaps("+", "−"), "wind (free flight)"), H_BREAK = helpKey(helpCaps("B"), "break the tether (training)");
-const H_KCU = helpKey(helpCaps("K"), "control unit (KCU) speed ×1 / ×3");
 const HELP = {
   easy: helpBody(helpHead("Easy", "Manual steering, reel-in and reel-out. Automatic winch force and depower."),
-    [H_STEER, H_SPACE, H_WS, H_V, H_KCU], [...H_VIEW, ...H_GHOST], H_RUN("restart run", [H_WIND, H_BREAK])),
+    [H_STEER, H_SPACE, H_BREAK], [...H_VIEW, ...H_GHOST], H_RUN),
   hard: helpBody(helpHead("Hard", "Manual steering, depower, reel-in and reel-out. Automatic winch force."),
-    [H_STEER, helpKey(helpCaps("↑", "↓"), "power / depower"), H_SPACE, H_WS, H_V, H_KCU], [...H_VIEW, ...H_GHOST], H_RUN("restart run", [H_WIND, H_BREAK])),
+    [H_STEER, helpKey(helpCaps("↑", "↓"), "power / depower"), H_SPACE, H_BREAK], [...H_VIEW, ...H_GHOST], H_RUN),
 };
 if (PLANE) {
   HELP.easy = helpBody(helpHead(`${PLANE_TEXT.short}, Easy`, "Manual turning, reel-in and reel-out. An assist sets the bank and the angle of attack."),
-    [helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "turn (seen from the ground)"), H_SPACE, H_WS], H_VIEW, H_RUN("restart run", [H_WIND]));
+    [helpKey(`${helpCaps("←", "→")} or ${helpCaps("A", "D")}`, "turn (seen from the ground)"), H_SPACE], H_VIEW, H_RUN);
   HELP.hard = helpBody(helpHead(`${PLANE_TEXT.short}, Hard`, "Manual control surfaces, reel-in and reel-out. No assist."),
     [helpKey(helpCaps("←", "→"), "aileron"), helpKey(helpCaps("↑", "↓"), "elevator trim (stays)"), helpKey(helpCaps("Q", "E"), "rudder"),
-     H_SPACE, H_WS], H_VIEW, H_RUN("restart run", [H_WIND]));
+     H_SPACE], H_VIEW, H_RUN);
 }
 HELP.auto = helpBody(helpHead("Autopilot", "The autopilot flies the optimum cycle."),
-  [helpKey(helpCaps("←", "→"), "correct the steering")], [...H_VIEW, ...H_GHOST], H_RUN("restart run"));
+  [helpKey(helpCaps("←", "→"), "correct the steering"), H_BREAK], [...H_VIEW, ...H_GHOST], H_RUN);
 HELP.replay = helpBody(helpHead("Replay", "A recorded flight."),
-  [helpKey(helpCaps("Space"), "play / pause"), helpKey(helpCaps("←", "→"), "5 s back / forward"), helpKey(helpCaps("−", "+"), "slower / faster")],
+  [helpKey(helpCaps("Space"), "play / pause"), helpKey(helpCaps("←", "→"), "5 s back / forward")],
   [...H_VIEW, ...H_GHOST], [helpKey(helpCaps("H"), "help"), helpKey(helpCaps("Esc"), "close")]).replace(">Fly<", ">Play<").replace(">Run<", ">Replay<");
 // The keys: a list opened by H or the Help button.
 const helpEl = document.getElementById("help"), helpKeys = document.getElementById("help-keys");
@@ -1534,7 +1518,6 @@ function menuCamera(dt, o, p, kc) {
 // The menu window: the title (rail only) or a page beside the rail. Esc closes a page; Enter flies.
 let menuPage = null;
 document.fonts.ready.then(() => { if (inMenu) sizeTitle(); });   // the rail's height with the real font
-const MENU_KEYS = { s: "setup", t: "tutorial", b: "background" };
 // Opening a page (06 menus step 16): the window grows (CSS, 0.25 s), then the page fades in (0.15 s); closing it
 // fades the page out, then the window shrinks; page to page fades out, swaps, fades in. Reduced motion: all at once.
 const winEl = document.getElementById("m-win"), railEl = document.getElementById("m-rail"), pageEl = document.getElementById("m-page");
@@ -1592,20 +1575,12 @@ function menuKey(e) {
   if (readyOpen()) { readyKey(k); return; }
   if (k === "enter") { if (!menuPage) openPage("setup"); else if (menuPage === "log") openLogged("replay"); else if (menuPage !== "credits") fly(); return; }   // the title: Enter opens Flight setup (no Fly there)
   if (k === "escape") { if (menuPage) openPage(null); return; }
-  if (menuPage === "log" && k === "f") { openLogged("review"); return; }
-  if (MENU_KEYS[k]) { openPage(MENU_KEYS[k]); return; }
   if (menuPage === "tutorial" && (k === "arrowup" || k === "arrowdown")) { selectLesson(lesson + (k === "arrowup" ? -1 : 1)); return; }
   if (menuPage === "log" && (k === "arrowup" || k === "arrowdown")) { selectFlight(flight + (k === "arrowup" ? -1 : 1)); return; }
   if (menuPage !== "setup") return;
   switch (k) {
-    case "k": pickKite(KITE_ORDER[(KITE_ORDER.indexOf(pickedKite) + 1) % KITE_ORDER.length]); break;
-    case "r": selectRun(runLength > 0 ? 0 : 300); break;
-    case "d": { const pl = pilotsOf(pickedKite); selectMode(pl[(pl.indexOf(mode) + 1) % pl.length]); break; }
-    case "g": if (hasGhost(pickedKite)) selectGhost(!ghostOn); break;
-    case "o": if (hasGhost(pickedKite)) selectPath(nextPath()); break;
-    case "n": { const all = Object.keys(TIME_TEXT); selectTime(all[(all.indexOf(pickedTime) + 1) % all.length]); break; }
-    case "arrowleft": case "-": case "_": setMenuWind(menuWind - 1); break;
-    case "arrowright": case "+": case "=": setMenuWind(menuWind + 1); break;
+    case "arrowleft": setMenuWind(menuWind - 1); break;
+    case "arrowright": setMenuWind(menuWind + 1); break;
   }
 }
 // keep: the form as set (back from the Ready card or its countdown); else the standard form
@@ -1765,7 +1740,7 @@ function readyKeys(plane) {
   else if (plane) r.push(row(["←", "→"], "turn"));
   else { r.push(row(["←", "→"], "steer the kite")); if (mode === "hard") r.push(row(["↑", "↓"], "power / depower")); }
   if (mode !== "auto") r.push(row(["Space"], "hold to reel in"));
-  r.push(row(["C"], "camera"), row(["I"], "ground station view"), row(["L"], "info layer"), row(["P"], "pause"), row(["H"], "help"));
+  r.push(row(["C"], "camera"), row(["B"], "ground station view"), row(["I"], "info layer"), row(["P"], "pause"), row(["H"], "help"));
   return r.join("");
 }
 function showReady() {
@@ -1925,8 +1900,7 @@ function tourKey(e) {
   if (k === "escape") tourLeave();
   else if (flying()) { if (!e.repeat) { sceneFade(); flyT0 = null; } }
   else if (k === "enter") { if (tour.held && !e.repeat) tourGo(); }
-  else if (k === "n" && tour.i < LESSONS.length) { if (!e.repeat) tourLesson(tour.i + 1); }
-  else return tour.held && !"ciul123h".includes(k);
+  else return tour.held && !"cbih".includes(k);
   return true;
 }
 function updateTour(o) {
@@ -1943,7 +1917,7 @@ function updateTour(o) {
 }
 function drawTour() {
   const { i, held, at, stop, flown } = tour, end = i >= LESSONS.length, l = LESSONS[i];
-  const keyed = (t) => t.replace(/\[(.+?)\]/g, (_, k) => keycap(k)), btn = (k, what) => `<button data-tour="${k}">${keycap(k)}${what}</button>`;
+  const keyed = (t) => t.replace(/\[(.+?)\]/g, (_, k) => keycap(k)), btn = (k, what) => `<button data-tour="${k}">${k === "skip" ? "" : keycap(k)}${what}</button>`;
   let title = l?.title, text = l?.flight, say = held ? "Paused" : at.say;
   if (stop) { text = stop; say = "Same lesson again, from take-off"; }
   if (end) {
@@ -1954,7 +1928,7 @@ function drawTour() {
       : `It consumed ${E} more than it generated. Fly faster figure eights while reeling out to generate more.`;
   }
   const keys = end ? btn("Enter", "set up a timed run") + btn("Esc", "main menu")
-    : (held ? btn("Enter", stop ? "try again" : "continue") : "") + btn("N", "skip") + btn("Esc", "leave");
+    : (held ? btn("Enter", stop ? "try again" : "continue") : "") + btn("skip", "skip") + btn("Esc", "leave");
   const html = `<div class="th"><b>${title}</b><span>${end ? "" : `Lesson ${i + 1} of ${LESSONS.length}`}</span></div><p>${keyed(text)}</p>` +
     `<div class="tb">${LESSONS.map(() => "<i></i>").join("")}</div><div class="tf"><span>${keyed(say)}</span><div>${keys}</div></div>`;
   if (tour.html !== html) { tour.html = html; tourEl.innerHTML = html; }
@@ -1962,7 +1936,7 @@ function drawTour() {
   tourEl.querySelectorAll(".tb i").forEach((b, j) => b.style.setProperty("--k", j < i ? 1 : j === i ? at.k.toFixed(3) : 0));
 }
 tourEl.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
-tourEl.addEventListener("click", (e) => { const b = e.target.closest("[data-tour]"); if (b && tour) tourKey({ key: { Enter: "enter", Esc: "escape", N: "n" }[b.dataset.tour] }); });
+tourEl.addEventListener("click", (e) => { const b = e.target.closest("[data-tour]"); if (!b || !tour) return; if (b.dataset.tour === "skip") tourLesson(tour.i + 1); else tourKey({ key: { Enter: "enter", Esc: "escape" }[b.dataset.tour] }); });
 
 // debug URL options ?mode=easy|hard &warm=SECONDS skip the entry screen
 if (params.has("run")) selectRun(+params.get("run"));   // 0: free flight
@@ -2043,7 +2017,7 @@ function readInputs() {
 // ---------------- the replay (issue 23) ----------------
 // A recorded flight (recorder.js) played in the scene: every frame the simulation's state is taken from the recording
 // (playReplay) instead of from sim.step(), so all that draws a flight draws this one. What the replay changes is kept and put
-// back when it closes. It opens in the Pilot view with no panels; L brings them, with that moment's values.
+// back when it closes. It opens in the Pilot view with no panels; I brings them, with that moment's values.
 const HANDS_OFF = 3;                                   // [s] without the mouse or a key: the time bar fades
 const SKIP = 5;                                        // [s] an arrow key's jump
 const SIM_KEPT = ["x", "L", "up", "us", "t", "broken", "cycle", "out", "crashed", "phase"];
@@ -2116,21 +2090,15 @@ function replayDo(act, v) {
 }
 function replayKey(e) {
   replay.moved = performance.now();
-  const k = e.key.toLowerCase(), i = SPEEDS.findIndex(([v]) => v === replay.speed), to = (n) => replayDo("speed", SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, n))][0]);
-  switch (k) {
+  switch (e.key.toLowerCase()) {
     case " ": if (!e.repeat) replayDo("play"); break;
     case "arrowleft": seekReplay(replay.t - SKIP); break;
     case "arrowright": seekReplay(replay.t + SKIP); break;
-    case "-": case "_": to(i - 1); break;
-    case "+": case "=": to(i + 1); break;
     case "c": replayDo("view"); break;
-    case "l": replayDo("info"); break;
-    case "1": case "2": case "3": setLayer(+k); break;
-    case "tab": if (sideOn()) setTab(SIDE_TABS[(SIDE_TABS.indexOf(sideTab) + (e.shiftKey ? SIDE_TABS.length - 1 : 1)) % SIDE_TABS.length]); break;
+    case "i": replayDo("info"); break;
     case "g": toggleGhost(); break;
     case "o": stepPath(); break;
-    case "i": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1; if (insetView < 0) insetBig = false; break;
-    case "u": toggleKcu(); break;
+    case "b": insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1; if (insetView < 0) insetBig = false; break;
     case "h": setHelpOpen(!helpOpen); break;
     case "escape": replayDo("close"); break;
   }
@@ -2146,9 +2114,9 @@ const FRD_TO_SHAPE = new THREE.Quaternion(0, 1, 0, 0);   // pi about y: (x, y, z
 
 // ground-station inset: the scene rendered again from a fixed camera into a small top-right box,
 // or enlarged into a centred one. I shows and hides it. A white frame around the picture, a
-// "Ground station [I]" tab on its top edge; enlarge and close sit in the picture's bottom-right corner;
+// "Ground station [B]" tab on its top edge; enlarge and close sit in the picture's bottom-right corner;
 // the same tab alone brings it back when hidden. A second view (from inside the housing) is
-// off for now: DRUM_VIEW_2 = true brings it back, with [1] [2] boxes on the tab and I cycling. Parked (06 consistency C4;
+// off for now: DRUM_VIEW_2 = true brings it back, with [1] [2] boxes on the tab and B cycling. Parked (06 consistency C4;
 // a close-up for the award video, Oriol's shot ideas): its tab predates the step-103 Ground station bar and needs reworking first.
 const INSET_W = 224, INSET_H = 119, INSET_M = 10;                    // [CSS px] picture size and margin
 const INSET_FRAME = 4, INSET_TAB = 32;                               // [CSS px] frame (3 padding + 1 line), tab height
@@ -2175,18 +2143,18 @@ const insetTab = document.createElement("div");
 insetTab.className = "itab"; insetTab.innerHTML = "<span>Ground station</span>";
 const insetViewBtns = insetViews.length > 1 ? insetViews.map((v, i) => insetButton(String(i + 1), v.name, () => { insetView = i; })) : [];
 if (insetViewBtns.length) insetTab.append(...insetViewBtns);
-else insetTab.insertAdjacentHTML("beforeend", keycap("I"));
+else insetTab.insertAdjacentHTML("beforeend", keycap("B"));
 const insetBar = document.createElement("div");
 insetBar.className = "inset-bts";
 const insetBigBtn = insetButton("⤢", "enlarge", () => { insetBig = !insetBig; if (insetBig && kcuBig) kcuSmaller(); });
 insetBar.append(insetBigBtn);                            // (no ✕: the Ground station bar hides it)
-insetFrame.append(...(insetViewBtns.length ? [insetTab] : []), insetBar);   // one view: no tab ("Ground station [I]" is with Info / Help)
-// the Ground station bar (06 step 103): always at the top right, the inset's width; a click (or I) opens the
+insetFrame.append(...(insetViewBtns.length ? [insetTab] : []), insetBar);   // one view: no tab ("Ground station [B]" is with Info / Help)
+// the Ground station bar (06 step 103): always at the top right, the inset's width; a click (or B) opens the
 // view, which slides down from under it (insetK), and closes it, sliding back up; the rows below follow
 const GS_H = 36;                                                     // [CSS px] the bar's height, as the kite's head
 const gsBar = document.createElement("button");
-gsBar.className = "l2h gsbar"; gsBar.tabIndex = -1; gsBar.title = "the ground-station view (I)";
-gsBar.innerHTML = `<b>Ground station</b><span class="gsk"><span class="chev"></span>${keycap("I")}</span>`;
+gsBar.className = "l2h gsbar"; gsBar.tabIndex = -1; gsBar.title = "the ground-station view (B)";
+gsBar.innerHTML = `<b>Ground station</b><span class="gsk"><span class="chev"></span>${keycap("B")}</span>`;
 gsBar.addEventListener("mousedown", (e) => e.preventDefault());     // no focus, or Space would press it
 gsBar.addEventListener("click", () => { insetView = insetView + 1 < insetViews.length ? insetView + 1 : -1; if (insetView < 0) insetBig = false; });
 document.body.insertBefore(gsBar, document.getElementById("results"));
@@ -2198,8 +2166,8 @@ const WHO_TOP = 14, WHO_H = 48;                                       // [CSS px
 // [CSS px] the drum view's bottom edge (white frame and grey ring included)
 const insetBottom = () => INSET_M + insetTabH() + INSET_FRAME + Math.round(INSET_H * insetScale()) + 3 + 1;
 document.body.insertBefore(insetFrame, document.getElementById("results"));   // under the end-of-run dimming, like the rest
-// The sidebar (layer 2): five tabs (Winch, Kite, Cycle, Wind, View); a click or Tab
-// switches them (Shift+Tab back); each run opens on the first.
+// The sidebar (layer 2): five tabs (Winch, Kite, Cycle, Wind, View): a click
+// switches them; each run opens on the first.
 const sideEl = document.getElementById("side");
 const SIDE_TABS = ["winch", "kite", "cycle", "wind", "view"];
 let sideTab = SIDE_TABS[0];                            // not saved: each run opens on Winch (step 54)
@@ -2823,7 +2791,7 @@ const l2Kite = document.getElementById("l2kite"), l2Gs = document.getElementById
 // the kite's name above the position dome (06 step 103): the column's head, shown at every layer (the rows ladder in
 // from under it); in the column so it scales with it when the sidebar opens
 const kiteHead = document.createElement("div");
-kiteHead.className = "l2h"; kiteHead.innerHTML = `<b>${KITE_CARD[KITE][0]}</b><span class="lab">${READY_DESC[KITE] || ""}</span>${PLANE ? "" : `<span class="gsk"><span class="chev"></span>${keycap("U")}</span>`}`;   // (chevron and key: Minimal only, there it opens the KCU's picture)
+kiteHead.className = "l2h"; kiteHead.innerHTML = `<b>${KITE_CARD[KITE][0]}</b><span class="lab">${READY_DESC[KITE] || ""}</span>${PLANE ? "" : `<span class="gsk"><span class="chev"></span></span>`}`;   // (chevron: Minimal only, there it opens the KCU's picture)
 l2Kite.appendChild(kiteHead);
 // [px] 232 column - row padding (9 + 4) and lines - 72 number box - gap 6 - box lines and padding (4 + 4) = 129, less 1 px:
 // at UI 0.9 the 1 px lines round up to a whole screen pixel, and a 129 px bar pushed its row's number box 0.4 px right (06 step 70)
@@ -2909,11 +2877,9 @@ kcuFrame.append(kcuBar); document.body.insertBefore(kcuFrame, insetFrame);
 if (kcuCam) { const b = insetButton("⤢", "enlarge", () => setKcu(true, true)); b.classList.add("kcu-big"); domeRow.el.append(b); }
 setKcu(false);
 const kcuSmaller = () => setKcu(kcuOn);
-function toggleKcu() {                                 // U, and in Minimal a click on the kite's head
+function toggleKcu() {                                 // in Minimal, a click on the kite's head
   if (!kcuCam) return;
-  if (rowsOn()) { setKcu(!kcuOn); keyNote("U", kcuOn ? "KCU camera" : "Kite position"); return; }
   kcuMini = !kcuMini; if (!kcuMini && kcuBig) kcuSmaller();
-  keyNote("U", kcuMini ? "KCU camera" : "KCU camera off");
 }
 kiteHead.addEventListener("mousedown", (e) => e.preventDefault());
 kiteHead.addEventListener("click", () => { if (!rowsOn()) toggleKcu(); });
@@ -3214,9 +3180,10 @@ secOf("winch").innerHTML = `<h3>Winch curve</h3>
   <div class="sub">${toggles("tw")}</div>${plotBox("winch")}
   ${pair("Tether length", "tetherL", "m", "Phase", "phaseW", "", "l1")}
   <div class="sh">Settings</div><div class="sbox">
-    ${srow("Reel-out curve", ["W", "S"], stepper("out"))}
-    ${PLANE ? "" : srow("Reel-in", ["V"], segs("inmode", [["force", "Force"], ["speed", "Speed"]]))}
-    ${srow("Reel-in level", ["W", "S"], stepper("in"))}</div>`;
+    ${srow("Reel-out curve", [], stepper("out"))}
+    ${PLANE ? "" : srow("Reel-in", [], segs("inmode", [["force", "Force"], ["speed", "Speed"]]))}
+    ${srow("Reel-in level", [], stepper("in"))}
+    ${PLANE ? "" : srow("Break tether", ["X"], segs("break", [["kcu", "At kite"], ["line", "Along it"]]))}</div>`;   // (for training: the weak link at the KCU, or a rupture)
 secOf("kite").innerHTML = `<div class="ttl"><h3>Polar</h3>${PLANE ? "" : `<span class="sg" data-seg="phase"><span class="so" data-v="out">${boldRoom("Reel-out")}</span><span class="so" data-v="in">${boldRoom("Reel-in")}</span></span>`}</div>${plotBox("polar")}
   ${pair("α", "alpha", "°", "L/D", "ld", "")}${pair("C<sub>L</sub>", "cl", "", "C<sub>D</sub>", "cd", "")}
   <h3>Attitude</h3>
@@ -3224,7 +3191,7 @@ secOf("kite").innerHTML = `<div class="ttl"><h3>Polar</h3>${PLANE ? "" : `<span 
   ${pair("Roll", "roll", "°", "Turn", "turn", "°/s")}
   <h3>Speeds and tether</h3>
   ${pair("Kite", "vkite", "m/s", "Apparent", "va", "m/s")}${pair("Force at ground", "tground", "kN", "Sag", "sag", "m")}
-  ${PLANE ? "" : `<div class="sh">Settings</div><div class="sbox">${srow("KCU speed", ["K"], stepper("kcu"))}</div>`}`;
+  ${PLANE ? "" : `<div class="sh">Settings</div><div class="sbox">${srow("KCU speed", [], stepper("kcu"))}</div>`}`;
 secOf("cycle").innerHTML = `<h3>Power</h3>
   <div class="sub">${toggles("tp")}${OPT_KEY}</div>${plotBox("power")}
   <div class="tbl"><span></span><span class="hd">Current</span><span class="hd">Last</span>
@@ -3233,11 +3200,11 @@ secOf("cycle").innerHTML = `<h3>Power</h3>
   <div class="ttl"><h3>Mean power per cycle</h3>${OPT_KEY}</div>${plotBox("bars")}`;
 secOf("wind").innerHTML = `<h3>Wind profile</h3>${plotBox("wind")}
   ${pair("Wind at kite", "vw", "m/s", "Altitude", "zk", "m")}
-  <div class="sh">Settings</div><div class="sbox">${srow("Wind speed", ["−", "+"], stepper("wind"))}</div>`;
+  <div class="sh">Settings</div><div class="sbox">${srow("Wind speed", [], stepper("wind"))}</div>`;
 secOf("view").innerHTML = `<div class="sh" style="margin-top:14px">View</div><div class="sbox">
     ${srow("Camera", ["C"], stepper("cam", true))}
-    ${srow("Ground station", ["I"], stepper("drum", true))}
-    ${srow("Info layer", ["L"], stepper("layer", true))}
+    ${srow("Ground station", ["B"], stepper("drum", true))}
+    ${srow("Info layer", ["I"], stepper("layer", true))}
     ${GHOSTS.length ? srow("Optimum path", ["O"], stepper("path", true)) + srow("Ghost", ["G"], segs("ghost", [["true", "On"], ["false", "Off"]])) : ""}
     ${srow("UI scale", [], stepper("ui"))}
     ${srow("Quality", [], segs("quality", [["normal", "Normal"], ["high", "High"]]))}</div>`;
@@ -3269,8 +3236,8 @@ function scaleWinch(phase, dir) {
   if (phase === "out") pump.scaleOut = Math.min(Math.max(pump.scaleOut * k, 0.5), 2);   // more tension at a given reel speed
   else pump.scaleIn = Math.min(Math.max(pump.scaleIn * k, 0.5), 2);
 }
-function changeWind(dir, key) {
-  if (runLength > 0) { keyNote(key, "Wind fixed in a timed run"); return; }
+function changeWind(dir) {
+  if (runLength > 0) { keyNote("", "Wind fixed in a timed run"); return; }
   sim.cmd.windRef = Math.min(Math.max(sim.cmd.windRef + dir, 2), 20);
 }
 function setCam(i) { startGlide(); camMode = i; freeLook = false; firstFrame = true; }
@@ -3279,14 +3246,15 @@ sideEl.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   const v = b.dataset.v, pump = sim.cmd.pump, act = b.dataset.act;
-  if (replay && ["out", "in", "inmode", "kcu", "wind"].includes(act)) return;   // a recorded flight's settings are as they were
+  if (replay && ["out", "in", "inmode", "break", "kcu", "wind"].includes(act)) return;   // a recorded flight's settings are as they were
   switch (act) {
     case "tw": case "tp": show3[act][v] = !show3[act][v]; b.classList.toggle("on", show3[act][v]); break;
     case "out": scaleWinch("out", +v); break;
     case "in": scaleWinch("in", +v); break;
     case "inmode": pump.inMode = v; break;
+    case "break": breakLine(v === "kcu"); break;
     case "kcu": sim.cmd.rateScale = +v > 0 ? 3 : 1; break;
-    case "wind": changeWind(+v, +v > 0 ? "+" : "−"); break;
+    case "wind": changeWind(+v); break;
     case "cam": setCam(wrapStep(camMode, +v, CAM_MODES.length)); break;
     case "drum": insetView = wrapStep(insetView + 1, +v, insetViews.length + 1) - 1; if (insetView < 0) insetBig = false; break;   // off, then the views
     case "layer": setLayer(wrapStep(infoLayer - 1, +v, 3) + 1); break;
@@ -3432,7 +3400,7 @@ sideEl.querySelector('[data-bar="beta"]').appendChild(betaBar.svg);
 // the sidebar's ✕: back to the standard layer, as the 1 key
 const sideClose = sideEl.querySelector(".tabs .sx");
 sideClose.addEventListener("mousedown", (e) => e.preventDefault());   // no focus, or Space would press it
-sideClose.addEventListener("click", () => { setLayer(1); keyNote("1", `Info: ${LAYER_TEXT[infoLayer]}`); });
+sideClose.addEventListener("click", () => { setLayer(1); keyNote("I", `Info: ${LAYER_TEXT[infoLayer]}`); });
 
 // (Power 190 px, the bars 155, the polar 210: the Cycle and Kite tabs fit 720 px at the default 90 % UI scale;
 // at 100 % they scroll a little. The Winch curve is as tall as the Wind profile, 300 px.)
@@ -3642,7 +3610,7 @@ function openReview(rec, from) {
   if (!rec) return;
   reviewFrom = from;
   if (from === "card") hideResults(); else if (from === "log") setShown(menu, false);
-  review.show(openRecording(rec), { back: { card: "Back to results", log: "Back to the log", pause: "Back" }[from], next: from === "log" ? ["t", "Watch replay", "T"] : ["r", "Restart run", "R"], kite: KITE_CARD[rec.kite][0], pilot: PILOT_TEXT[rec.pilot] });
+  review.show(openRecording(rec), { back: { card: "Back to results", log: "Back to the log", pause: "Back" }[from], next: from === "log" ? ["t", "Watch replay"] : ["r", "Restart run", "R"], kite: KITE_CARD[rec.kite][0], pilot: PILOT_TEXT[rec.pilot] });
   fillLogos(); setShown(reviewEl, true, OV_OUT); review.draw();
 }
 const reviewFlight = () => run.over ? openReview(flown, "card") : openReview(recordingNow("In flight"), "pause");
@@ -3658,7 +3626,7 @@ function reviewDo(act) {
 function reviewKey(e) {
   const k = e.key.toLowerCase();
   if (k === "escape") { if (!review.closeList()) closeReview(); }
-  else if (k === (reviewFrom === "log" ? "t" : "r")) { if (!e.repeat) reviewDo(k); }
+  else if (k === "r" && reviewFrom !== "log") { if (!e.repeat) reviewDo(k); }
   else if (k === "arrowup" || k === "arrowdown") review.step(k === "arrowup" ? -1 : 1);
   else if (k === "arrowleft" || k === "arrowright") review.range(k === "arrowleft" ? -1 : 1);
   else if (k === "enter" || k === " ") review.closeList();

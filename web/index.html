@@ -170,7 +170,7 @@
   #help .hcol { display: grid; grid-template-columns: max-content max-content; gap: 5px 10px; align-items: center; white-space: nowrap; }
   #help .hsec { grid-column: 1 / -1; font: 600 15px var(--font-b); }
   #help .hkc { display: flex; align-items: center; gap: 3px; }
-  /* "Ground station [I]  Info [L]  Help [H]": white words and keycaps floating above the strip at the right, no box;
+  /* "Ground station [B]  Info [I]  Help [H]": white words and keycaps floating above the strip at the right, no box;
      key feedback (a keycap and a word) shows to their left for 1.5 s */
   /* the logo above the strip's left end (06 step 62); hidden when it would meet the Help panel or a long kite column */
   #strip > #hud-logo { display: flex; align-items: center; padding: 0 12px; border-left: 1px solid var(--b-strip-line); }   /* a line after Time too */   /* the strip's right end (06 step 105) */
@@ -590,9 +590,8 @@
                        font: 500 15px var(--font-b); color: var(--b-label); }
   #side .tabs button:hover { color: var(--b-ink); }
   #side .tabs button.on { background: #fff; border-color: var(--b-ink); font-weight: 600; color: var(--b-ink); }
-  #side .tabs .kc { margin-left: auto; }
-  /* close: back to the standard layer; the drum view's ✕ box, as tall as the Tab key */
-  #side .tabs button.sx { margin-left: 8px; width: 22px; height: 22px; padding: 0; background: #fff; border: 1px solid var(--b-field-line);
+  /* close: back to the standard layer; the drum view's ✕ box */
+  #side .tabs button.sx { margin-left: auto; width: 22px; height: 22px; padding: 0; background: #fff; border: 1px solid var(--b-field-line);
                           border-radius: 3px; font: 600 13px var(--font-b); color: var(--b-ink); }
   #side .tabs button.sx:hover { background: var(--b-strip); }
   #side h3 { margin: calc(8px + var(--sg, 0px)) 0 2px; font: 600 16px var(--font-b); }   /* --sg: the tab's spare height in its gaps (game.js fitSide) */
@@ -720,7 +719,7 @@
   <nav id="m-rail">
     <div data-logo></div>
     <div class="cap">Airborne Wind Energy Simulator</div>
-    <button class="mb" data-go="setup">Flight setup <span class="kc"><span>S</span></span></button>
+    <button class="mb" data-go="setup">Flight setup</button>
     <div class="mpair">
       <button class="mb" data-go="tutorial">Tutorial</button>
       <button class="mb" data-go="background">Background</button>
@@ -777,7 +776,7 @@
       <div class="llist"></div>
       <div class="lsel"><div class="sec">Selected flight</div><div class="lnum"></div></div>
       <p class="lnone">No saved flights yet. Save one when it ends, or when you pause or leave it.</p>
-      <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="review">Review flight <span class="kc"><span>F</span></span></button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
+      <div class="wact"><button class="mb on" data-go="replay">Watch replay <span class="kc"><span>Enter</span></span></button><button class="mb" data-go="review">Review flight</button><button class="mb" data-go="back">Back <span class="kc"><span>Esc</span></span></button></div>
     </section>
     <section data-page="credits">
       <h2>Credits</h2>
@@ -816,7 +815,7 @@
   <div class="cact"><button class="mb on" data-ready="enter"><span class="rfl">Fly</span> <span class="kc"><span>Enter</span></span><i class="rbar"></i></button><button class="mb" data-ready="escape">Back <span class="kc"><span>Esc</span></span></button></div>
 </div></div>
 <div id="side">
-  <div class="tabs"><button data-tab="winch"><span class="bt" data-t="Winch">Winch</span></button><button data-tab="kite"><span class="bt" data-t="Kite">Kite</span></button><button data-tab="cycle"><span class="bt" data-t="Cycle">Cycle</span></button><button data-tab="wind"><span class="bt" data-t="Wind">Wind</span></button><button data-tab="view"><span class="bt" data-t="View">View</span></button><span class="kc"><span>Tab</span></span><button class="ib sx" tabindex="-1" title="close (L or 1)">✕</button></div>
+  <div class="tabs"><button data-tab="winch"><span class="bt" data-t="Winch">Winch</span></button><button data-tab="kite"><span class="bt" data-t="Kite">Kite</span></button><button data-tab="cycle"><span class="bt" data-t="Cycle">Cycle</span></button><button data-tab="wind"><span class="bt" data-t="Wind">Wind</span></button><button data-tab="view"><span class="bt" data-t="View">View</span></button><button class="ib sx" tabindex="-1" title="close">✕</button></div>
   <section data-tab="winch"><h3>Winch</h3></section>
   <section data-tab="kite"><h3>Aerodynamics</h3></section>
   <section data-tab="cycle"><h3>Power</h3></section>
@@ -828,15 +827,15 @@
   <div class="shead"><h2>Paused</h2><div data-logo></div></div>
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
   <button class="mb" data-act="R">Restart run <span class="kc"><span>R</span></span></button>
-  <button class="mb" data-act="F">Review flight <span class="kc"><span>F</span></span></button>
-  <button class="mb" data-act="V">Save flight <span class="kc"><span>V</span></span></button>
-  <button class="mb" data-act="S">Flight setup <span class="kc"><span>S</span></span></button>
+  <button class="mb" data-act="F">Review flight</button>
+  <button class="mb" data-act="V">Save flight</button>
+  <button class="mb" data-act="S">Flight setup</button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="leave" style="display:none"><div class="win pcard">
   <div class="shead"><h2>Leave this run?</h2><div data-logo></div></div>
   <button class="mb on" data-act="P">Resume <span class="kc"><span>P</span></span></button>
-  <button class="mb" data-act="V">Save flight <span class="kc"><span>V</span></span></button>
+  <button class="mb" data-act="V">Save flight</button>
   <button class="mb" data-act="Esc">Main menu <span class="kc"><span>Esc</span></span></button>
 </div></div>
 <div id="results" style="display:none"></div>
@@ -847,7 +846,7 @@
   <div class="gap"></div>
 </div>
 <div id="help" style="display:none"><div id="help-keys"></div></div>
-<div id="hud-logo" data-logo></div><div id="keys-float"><span id="keynote"></span><button id="btn-info" tabindex="-1" title="information layers (L, or 1 / 2 / 3)">Info <span class="kc"><span>L</span></span></button><button id="btn-help" tabindex="-1" title="all keys (H)">Help <span class="kc"><span>H</span></span></button></div>
+<div id="hud-logo" data-logo></div><div id="keys-float"><span id="keynote"></span><button id="btn-info" tabindex="-1" title="information layers (I)">Info <span class="kc"><span>I</span></span></button><button id="btn-help" tabindex="-1" title="all keys (H)">Help <span class="kc"><span>H</span></span></button></div>
 <script src="kites/v3.js"></script>
 <script src="kites/ap2.js"></script>
 <script src="kites/megawes.js"></script>
