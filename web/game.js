@@ -1899,9 +1899,9 @@ function stopCount() { countEnd = flyT0 = null; setShown(countEl, false); }
 
 // ---- the guided flight (issue 18): the five lessons of tutorial.js in one flight, with a card at the bottom ----
 // The flight is held at the start of every lesson (paused, without the Paused card) until Enter: a beginner who reads doesn't
-// crash. The V3, Easy, from the ground, free flight, no optimum path and no ghost. A crash or a broken tether: Enter flies the same lesson again.
+// crash. The V3, Easy, by day, from the ground, free flight, no optimum path and no ghost. A crash or a broken tether: Enter flies the same lesson again.
 const TOUR_FLY_IN = false;                             // true: the camera's fly-in plays first (not Dario's choice yet)
-const TOUR_WIND = 8;                                   // [m/s]
+const TOUR_WIND = 10;                                  // [m/s]
 const TOUR_QUIET = 1;                                  // [s] no stall warnings this long after take-off: the kite is stalled for its first half second, with nothing to press. 0: shown, as in every other flight
 const tourEl = document.getElementById("tour");
 let tour = null;                                       // { i: the lesson (past the last: the end), held, m: its memory, at: how far, stop: what ended the flight }
@@ -1910,7 +1910,8 @@ function startTour() {
   pickKite(FLIGHT_STD.kite, true);
   if (otherPage()) { reloadPicked("tour"); return; }
   selectRun(0); selectGhost(false); selectPath("none"); setMenuWind(TOUR_WIND);
-  startGame(mode, menuWind, true);
+  const scene = flownTime;                             // the player's own scene, for the next flight
+  selectTime("day"); startGame(mode, menuWind, true); flownTime = scene;
   tour = {}; tourLesson(0);
   if (!sim.out.er) sim.step(1 / 240);                 // a first state, so the scene and the rows are set up
   if (TOUR_FLY_IN && !motionOff) { camMode = 0; freeLook = false; flyT0 = performance.now(); }
