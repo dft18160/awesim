@@ -7,6 +7,7 @@
 //   station.update(o, dt)     once a frame: the drum turns, the wound band and the level wind follow the tether length o.L
 //   station.exit(L, dir)      where the tether leaves the guide rollers, going off in direction dir (both world); bends the drawn tether round them
 //   station.drum              the drum's centre (station axes), for the drum view's camera
+//   station.beacon            { at, lens }: the middle of the yellow warning beacon's lens (world), and its material; night.js makes it flash
 import * as THREE from "three";
 import { onLook } from "awesim/timeofday";
 
@@ -453,14 +454,12 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
       }) });
       add(new THREE.PlaneGeometry(0.2, 0.2), sign, xm, y - 0.014, DECK + 1.42).rotation.x = Math.PI / 2;
     }
-    // louvred vent low in the other end, amber beacon on the crown
+    // louvred vent low in the other end
     {
       const x = -0.55, y = E + 0.02;
       box(0.62, 0.03, 0.42, x, y, DECK + 0.36, std(0xffffff, 0.6, 0.4, { map: drawn(64, 128, (g) => { g.fillStyle = "#3a3f45"; g.fillRect(0, 0, 64, 128); for (let i = 0; i < 8; i++) { g.fillStyle = "#15171a"; g.fillRect(4, i * 16 + 9, 56, 6); g.fillStyle = "#5b6168"; g.fillRect(4, i * 16 + 6, 56, 3); } }) }));
       for (const z of [0.135, 0.585]) box(0.68, 0.045, 0.03, x, y, DECK + z, frame);
       for (const d of [-0.34, 0.34]) box(0.03, 0.045, 0.48, x + d, y, DECK + 0.36, frame);
-      const top = DECK + VAULT_Z;
-      cylZ(0.05, 0.03, 0, E, top + 0.035, black, G, 16); cylZ(0.04, 0.08, 0, E, top + 0.09, std(0xff9a14, 0.25, 0, { emissive: 0xff7a00, emissiveIntensity: 0.9 }), G, 16); cylZ(0.042, 0.01, 0, E, top + 0.135, black, G, 16);
     }
   }
 
@@ -470,6 +469,17 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     box(0.1, 0.3, 0.26, x, y, z, boxGrey); cylX(0.05, 0.09, x - 0.09, y + 0.05, z - 0.02, red, G, 16); cylX(0.058, 0.02, x - 0.055, y + 0.05, z - 0.02, rubber, G, 16);
     const ex = -DECK_W / 2 - 0.35, ey = 2.75;
     cylZ(0.011, 0.26, ex, ey, g + 0.11, copper, G, 8); tube([[ex, ey, g + 0.2], [ex + 0.12, ey - 0.03, g + 0.1], [ex + 0.26, ey - 0.05, g + 0.14]], 0.007, earthGreen);
+  }
+
+  // ---- warning beacon: on a post at the back left corner as the pilot sees it, just outside the glass and high enough to show over the bottom bar ----
+  const lens = std(0xffb000, 0.22, 0, { emissive: 0xff9500 }), beaconAt = new THREE.Vector3(-DECK_W / 2 + 0.03, DECK_L / 2 - 0.04, DECK + 1.2);
+  {
+    const { x, y, z } = beaconAt, foot = z - 0.115;
+    box(0.11, 0.07, 0.014, x + 0.005, y, DECK + 0.007, zinc); for (const e of [-1, 1]) bolt(x + 0.005 + e * 0.041, y, DECK + 0.02, "z", G, 0.009);
+    cylZ(0.019, foot - DECK, x, y, (DECK + foot) / 2, zinc, G, 16);
+    cylZ(0.05, 0.02, x, y, foot + 0.01, black); cylZ(0.078, 0.035, x, y, foot + 0.0375, black);
+    cylZ(0.068, 0.11, x, y, z - 0.005, lens, G, 32); add(new THREE.SphereGeometry(0.068, 32, 12, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.55, 1), lens, x, y, z + 0.05).rotation.x = Math.PI / 2;
+    for (const h of [-0.035, 0, 0.035]) add(new THREE.TorusGeometry(0.068, 0.004, 6, 32), lens, x, y, z + h);      // its ribs
   }
 
   for (const g of [G, drum, runner, chain.turn]) bake(g);
@@ -488,7 +498,7 @@ export function buildStation({ scene, renderer, tether, logo, tud }) {
     lastTurn.position.y = runner.position.y = last; carry(last);
   }
   return {
-    group: G, drum: new THREE.Vector3(DRUM_X, 0, DRUM_Z),
+    group: G, drum: new THREE.Vector3(DRUM_X, 0, DRUM_Z), beacon: { at: beaconAt.clone().setZ(beaconAt.z + LIFT), lens },
     update(o, dt) {
       follow(o.L);
       drum.rotation.y -= o.vWinch / rTurn * dt;          // rim speed = tether speed; the tether leaves from the bottom

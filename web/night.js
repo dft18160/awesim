@@ -1,11 +1,12 @@
 // What is lit at dusk and at night (issue 05): the kite, the station and its floodlights, the windsock, the warehouse, the
 // rover, the farms, the village and the turbines, and the stars at night. Rendering only. By day all of it is
-// there but hidden, and the kite's cloth unlit.
+// there but hidden, and the kite's cloth unlit; only the station's beacon flashes by day too.
 //
-//   const night = buildNight({ scene, renderer, crafts, rover, sock });
+//   const night = buildNight({ scene, renderer, crafts, rover, sock, beacon });
 //      crafts: what can fly, [{ group, kite }]: the soft kite, with its model (kite.js), and an aircraft, without; only the one that is visible has its lights on
-//      rover: rover.js, or null; sock: [x, y, z] of the windsock's red light
-//   night.update(dt)   once a frame, after what flies is placed; dt [s] real time (the flashing lights' clock)
+//      rover: rover.js, or null; sock: [x, y, z] of the windsock's red light; beacon: the station's (station.js)
+//   night.update(dt, active)   once a frame, after what flies is placed; dt [s] real time (the flashing lights' clock);
+//      active: is something flying (a run, a replay playing, the flight behind the menus)? Only then do the lights on the kite, the station and the rover flash
 //
 // Every lamp you see is a soft dot, all in one draw call; the stars are another. Only the lamps at the station and the warehouse
 // throw light on things (LIGHTS below): each of those costs time in every pixel, so keep them few. They throw no shadows.
@@ -22,20 +23,26 @@ import { bake, hoopAt } from "awesim/station";
 const WARM = 0xffc27a, WHITE = 0xfff2dc, RED = 0xff2a18, GREEN = 0x20ff70, FLASH = 0x30ff60, AMBER = 0xffa21a;
 const WINDOWS = [0xffb765, 0xffc987, 0xffa04a, 0xffe0b0];
 const FLOOD = 0xffe9cc, INSIDE = 0xe8f2ff;             // the floodlights' light, the strip's in the station
+const BEACON = [1.4, 0.16, 0], BEACON_ON = 2.6;        // the station's beacon: its blink (lampDots), and how brightly the lens shines when it is on
 const HIDDEN = -99;                                    // [m] the height a lamp that is away is kept at
 
 // ---------------- lamps as dots ----------------
 // A lamp: at [x, y, z], colour, size [m] (with its glow), px: never drawn smaller than about so many pixels,
-// blink: [period [s], share of it on, phase 0 to 1]
+// blink: [period [s], share of it on, phase 0 to 1]; without one it is steady. flash(on): those that blink, or none of them
+const STEADY = [1, 2, 0];
 function lampDots() {
   const list = [];
-  let place = null;                                    // their positions, once built
+  let place = null, blinks = null, flashing = true;    // their positions and blinks, once built
   return {
-    add(at, color, size = 1, px = 2, blink = [1, 2, 0]) { list.push({ at, color: new THREE.Color(color), size, px, blink }); return list.length - 1; },
+    add(at, color, size = 1, px = 2, blink = STEADY) { list.push({ at, color: new THREE.Color(color), size, px, blink }); return list.length - 1; },
     move(i, v) { place.setXYZ(i, v.x, v.y, v.z); place.needsUpdate = true; },
+    flash(on) {
+      if (on === flashing) return;
+      flashing = on; list.forEach((l, i) => { if (l.blink !== STEADY) blinks.setY(i, on ? l.blink[1] : -1); }); blinks.needsUpdate = true;
+    },
     build() {
       const g = new THREE.BufferGeometry(), put = (name, n, of) => { const a = new THREE.Float32BufferAttribute(list.flatMap(of), n); g.setAttribute(name, a); return a; };
-      place = put("position", 3, (l) => l.at); put("color", 3, (l) => l.color.toArray()); put("size", 2, (l) => [l.size, l.px]); put("blink", 3, (l) => l.blink);
+      place = put("position", 3, (l) => l.at); put("color", 3, (l) => l.color.toArray()); put("size", 2, (l) => [l.size, l.px]); blinks = put("blink", 3, (l) => l.blink);
       const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         uniforms: { height: { value: 1 }, time: { value: 0 }, haze: { value: 0 } },
         vertexShader: `
@@ -135,7 +142,7 @@ function endsOf(craft) {
   return out;
 }
 
-export function buildNight({ scene, renderer, crafts, rover, sock }) {
+export function buildNight({ scene, renderer, crafts, rover, sock, beacon }) {
   const dots = lampDots(), group = new THREE.Group();
   let seed = 9; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;     // the same windows lit on every visit
 
@@ -195,7 +202,7 @@ export function buildNight({ scene, renderer, crafts, rover, sock }) {
   }
   for (const l of lights) { l.layers.enableAll(); scene.add(l); }
   dots.add(sock, RED, 1.2, 4);
-  dots.add([-0.45, -1.5, 2.95], AMBER, 1.5, 4, [1.4, 0.16, 0]);                       // the station's beacon
+  dots.add(beacon.at.toArray(), AMBER, 1.5, 4, BEACON);
 
   // ---- the kite's or the aircraft's own lights, placed every frame; and a lamp that lights the kite's cloth from inside ----
   const away = [0, 0, HIDDEN], cloths = [];
@@ -229,9 +236,11 @@ export function buildNight({ scene, renderer, crafts, rover, sock }) {
   });
   const v = new THREE.Vector3(), size = new THREE.Vector2();
   return {
-    update(dt) {
+    update(dt, active) {
+      const time = uniforms.time.value += dt;
+      beacon.lens.emissiveIntensity = active && (time / BEACON[0] + BEACON[2]) % 1 <= BEACON[1] ? BEACON_ON : 0;
       if (!group.visible) return;
-      uniforms.time.value += dt; uniforms.height.value = renderer.getDrawingBufferSize(size).y;
+      dots.flash(active); uniforms.height.value = renderer.getDrawingBufferSize(size).y;
       for (const { craft, nav, lightsOf } of flyers) {
         craft.updateMatrixWorld();
         const at = lightsOf(); for (const name in nav) dots.move(nav[name], craft.visible ? v.copy(at[name]).applyMatrix4(craft.matrixWorld) : v.set(0, 0, HIDDEN));

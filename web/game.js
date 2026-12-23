@@ -2281,7 +2281,7 @@ function renderInset() {
 }
 
 // after dark: the lamps and the stars (night.js)
-const night = buildNight({ scene, renderer, crafts: [{ group: kite, kite: kiteModel }, ...(PLANE ? [{ group: plane }] : [])], rover, sock: [...SOCK_AT, SOCK_POLE + 0.3] });
+const night = buildNight({ scene, renderer, crafts: [{ group: kite, kite: kiteModel }, ...(PLANE ? [{ group: plane }] : [])], rover, sock: [...SOCK_AT, SOCK_POLE + 0.3], beacon: station.beacon });
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -2376,7 +2376,7 @@ function frame(now) {
   updatePhaseRing(o, shown);
   updateMessages(o, shown);
   if (windWindow.group.visible) windWindow.update(p, camera, canvas3d.clientWidth, canvas3d.clientHeight);
-  night.update(elapsed);
+  night.update(elapsed, replay ? replay.playing : inMenu || (!paused && !run.over));   // (the countdown holds the run paused)
   scenery.beforeRender(windDt, sim.cmd.windRef);
   streamers.group.visible = trail.group.visible = !inMenu;   // behind the menus only what is really there (the optimum and the grid are hidden in updateGhost and showGrid)
   if (warming) warmPicture();
