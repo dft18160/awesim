@@ -179,7 +179,7 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
     const [above, below, strength] = look.hemisphere; hemisphere.color.set(above); hemisphere.groundColor.set(below); hemisphere.intensity = strength;
     sun.color.set(look.sun[0]); sun.intensity = look.sun[1];
     clouds.value = look.clouds; grey.value = look.grey; siteMap.value = sites[look.painted ? 0 : 1];
-    greenhouse.emissiveIntensity = look.greenhouse; shadeMats.forEach((m) => { m.opacity = look.kiteShadow; });
+    shadeMats.forEach((m) => { m.opacity = look.kiteShadow; });
     landReady();
   }
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, bottom: -SHADOW_HALF, top: SHADOW_HALF, near: 20, far: 100 });
@@ -405,18 +405,6 @@ export function buildScenery({ scene, renderer, camera, logo, logoDark }) {
       place(trees, i, X + 1.7 * r * Math.cos(a), Y + r * Math.sin(a), 0, 2 * Math.PI * rnd(), h, h, h); trees.setColorAt(i, tint.setRGB(b, b, b));
     }
     add(trees);
-  }
-
-  // greenhouses: long glass ridges, light bars on top
-  const greenhouse = clouded(mat(0xffffff, { vertexColors: true, roughness: 0.25, metalness: 0.3, emissive: 0xff8a3c }), "solid");
-  {
-    const glass = [];
-    for (const [x, y, n, length, turn] of [[1480, -420, 14, 120, 0.12], [1650, -330, 9, 90, 0.12], [-1750, 250, 12, 110, 1.5]]) for (let i = 0; i < n; i++) {
-      const c = Math.cos(turn), s = Math.sin(turn), gx = x + 8 * i * c, gy = y + 8 * i * s;
-      glass.push([pulled([[-4, 0], [4, 0], [4, 4.2], [0, 5.6], [-4, 4.2]], length).rotateZ(turn + Math.PI / 2).translate(gx, gy, 0), lin(0xb9cfd4)]);
-      moved([[box(length, 0.25, 0.25).translate(0, 0, 5.65), lin(0xe8ecec)]], gx, gy, turn + Math.PI / 2);
-    }
-    add(new THREE.Mesh(merged(glass), greenhouse));
   }
 
   // the bridge over the river: a white bowstring arch with ramps
